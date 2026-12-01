@@ -557,6 +557,70 @@
     padding-top: 4px;
 }
 
+/* Share: preview of the summary image and the actions in the footer */
+.calc-share-preview {
+    background: var(--yy-surface-muted);
+    border: 1px solid var(--yy-border-soft);
+    border-radius: 12px;
+    padding: 12px;
+    text-align: center;
+}
+
+.calc-share-image {
+    display: block;
+    width: 100%;
+    max-width: 560px;
+    height: auto;
+    margin: 0 auto;
+    background: #fff;
+    border-radius: 8px;
+    box-shadow: 0 2px 12px rgba(0, 0, 0, 0.12);
+}
+
+.calc-share-image:not([src]) {
+    visibility: hidden;
+    min-height: 240px;
+}
+
+.calc-share-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+    width: 100%;
+}
+
+.calc-share-actions .btn {
+    white-space: nowrap;
+}
+
+.calc-back {
+    font-size: 1.25rem;
+    line-height: 1;
+}
+
+.calc-flash-ok,
+.calc-flash-ok:hover {
+    color: var(--bs-success);
+    border-color: var(--bs-success);
+}
+
+.calc-flash-failed,
+.calc-flash-failed:hover {
+    color: var(--bs-danger);
+    border-color: var(--bs-danger);
+}
+
+/* Off-screen field for copying text where the clipboard API is not allowed (plain HTTP) */
+.calc-copy-field {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+}
+
 @media (max-width: 575.98px) {
     .calc-filter {
         flex-direction: column;

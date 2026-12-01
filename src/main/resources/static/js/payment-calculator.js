@@ -11,6 +11,10 @@
  * browser; nothing is saved on the server. The filters (and the debt switches) are
  * remembered per browser in localStorage, unticked payments only while the page is open.
  *
+ * "Share" turns what is ticked into a short summary for the person being paid: an image
+ * drawn on a canvas (PNG, to send, copy or save) and the same as text, without filters,
+ * links or unticked rows.
+ *
  * Opens via the "Calculator" button, the shortcut Alt+C (⌥C on a Mac) or the link
  * /orders/dashboard?calculator (the parameter survives both login steps).
  */
@@ -51,6 +55,8 @@
     var orderViews = [];    // rendered orders: {head, checkbox, amountEl, rows: [{payment, row, checkbox}]}
     var debtViews = [];     // rendered debts: {debt, row, checkbox}
     var owedViews = [];     // rendered amounts owed to the viewer: {item, row, checkbox}
+    var shareDetail = 'people'; // shared summary: 'people' (one line per person) or 'orders'
+    var shareMode = false;      // the dialog shows the share preview instead of the list
 
     function byId(id) {
         return document.getElementById(id);
@@ -140,13 +146,17 @@
             filters.unpaid = saved.unpaid === true;
             debtsOn = saved.debts === true;
             owedOn = saved.owed === true;
+            shareDetail = saved.shareDetail === 'orders' ? 'orders' : 'people';
         } catch (e) {
             // Blocked storage or broken entry: start without filters
         }
     }
 
     function saveSettings() {
-        var data = {from: filters.from, to: filters.to, archived: filters.archived, unpaid: filters.unpaid, debts: debtsOn, owed: owedOn};
+        var data = {
+            from: filters.from, to: filters.to, archived: filters.archived, unpaid: filters.unpaid,
+            debts: debtsOn, owed: owedOn, shareDetail: shareDetail
+        };
         FACETS.forEach(function (facet) {
             data[facet] = Object.keys(filters[facet]);
         });
@@ -588,11 +598,58 @@
         return isFinite(value) ? Math.round(value * 100) : 0;
     }
 
+    // What is ticked right now and what it adds up to. The footer and the shared
+    // summary both come from here, so they always show the same total.
+    function collect() {
+        var s = {
+            orders: [], debts: [], owed: [],
+            paymentCount: 0, paymentsTotal: 0,
+            unpaidCount: 0, unpaidTotal: 0,
+            debtsTotal: 0, owedTotal: 0,
+            adjustment: adjustmentCents()
+        };
+        orderViews.forEach(function (view) {
+            var rows = view.rows.map(function (r) { return r.payment; })
+                .filter(function (p) { return !excluded[p.id]; });
+            var sum = 0;
+            rows.forEach(function (p) {
+                sum += p.amountCents;
+                if (p.open) {
+                    s.unpaidCount++;
+                    s.unpaidTotal += p.amountCents;
+                } else {
+                    s.paymentCount++;
+                    s.paymentsTotal += p.amountCents;
+                }
+            });
+            if (rows.length) {
+                s.orders.push({order: rows[0], rows: rows, amountCents: sum});
+            }
+        });
+        if (debtsOn) {
+            debtViews.forEach(function (view) {
+                if (!excludedDebts[view.debt.orderId]) {
+                    s.debts.push(view.debt);
+                    s.debtsTotal += view.debt.amountCents;
+                }
+            });
+        }
+        if (owedOn) {
+            owedViews.forEach(function (view) {
+                if (!excludedOwed[view.item.id]) {
+                    s.owed.push(view.item);
+                    s.owedTotal += view.item.amountCents;
+                }
+            });
+        }
+        // The viewer's own debts are added (paid along with the rest),
+        // what others owe the viewer is subtracted
+        s.total = s.paymentsTotal + s.unpaidTotal + s.debtsTotal - s.owedTotal + s.adjustment;
+        s.empty = !s.orders.length && !s.debts.length && !s.owed.length && !s.adjustment;
+        return s;
+    }
+
     function update() {
-        var count = 0;
-        var paymentsTotal = 0;
-        var unpaidCount = 0;
-        var unpaidTotal = 0;
         orderViews.forEach(function (view) {
             var included = 0;
             var sum = 0;
@@ -600,17 +657,9 @@
                 var on = !excluded[r.payment.id];
                 r.checkbox.checked = on;
                 r.row.classList.toggle('calc-off', !on);
-                if (!on) {
-                    return;
-                }
-                included++;
-                sum += r.payment.amountCents;
-                if (r.payment.open) {
-                    unpaidCount++;
-                    unpaidTotal += r.payment.amountCents;
-                } else {
-                    count++;
-                    paymentsTotal += r.payment.amountCents;
+                if (on) {
+                    included++;
+                    sum += r.payment.amountCents;
                 }
             });
             view.checkbox.checked = included === view.rows.length;
@@ -618,59 +667,515 @@
             view.head.classList.toggle('calc-off', included === 0);
             view.amountEl.textContent = money(sum);
         });
-
-        var debtCount = 0;
-        var debtsTotal = 0;
         debtViews.forEach(function (view) {
             var on = !excludedDebts[view.debt.orderId];
             view.checkbox.checked = on;
             view.row.classList.toggle('calc-off', !on);
-            if (debtsOn && on) {
-                debtCount++;
-                debtsTotal += view.debt.amountCents;
-            }
         });
-
-        var owedCount = 0;
-        var owedTotal = 0;
         owedViews.forEach(function (view) {
             var on = !excludedOwed[view.item.id];
             view.checkbox.checked = on;
             view.row.classList.toggle('calc-off', !on);
-            if (owedOn && on) {
-                owedCount++;
-                owedTotal += view.item.amountCents;
-            }
         });
 
-        var adjustment = adjustmentCents();
-        // The viewer's own debts are added (paid along with the rest),
-        // what others owe the viewer is subtracted
-        var total = paymentsTotal + unpaidTotal + debtsTotal - owedTotal + adjustment;
-
-        byId('calcPaymentCount').textContent = '(' + count + ')';
-        byId('calcPaymentsTotal').textContent = money(paymentsTotal);
+        var s = collect();
+        byId('calcPaymentCount').textContent = '(' + s.paymentCount + ')';
+        byId('calcPaymentsTotal').textContent = money(s.paymentsTotal);
         byId('calcUnpaidLine').classList.toggle('d-none', !filters.unpaid);
-        byId('calcUnpaidCount').textContent = '(' + unpaidCount + ')';
-        byId('calcUnpaidTotal').textContent = money(unpaidTotal);
+        byId('calcUnpaidCount').textContent = '(' + s.unpaidCount + ')';
+        byId('calcUnpaidTotal').textContent = money(s.unpaidTotal);
         byId('calcDebtsLine').classList.toggle('d-none', !debtsOn);
-        byId('calcDebtCount').textContent = '(' + debtCount + ')';
-        byId('calcDebtsTotal').textContent = money(debtsTotal, true);
+        byId('calcDebtCount').textContent = '(' + s.debts.length + ')';
+        byId('calcDebtsTotal').textContent = money(s.debtsTotal, true);
         byId('calcOwedLine').classList.toggle('d-none', !owedOn);
-        byId('calcOwedCount').textContent = '(' + owedCount + ')';
-        byId('calcOwedTotal').textContent = money(-owedTotal);
-        byId('calcAdjustLine').classList.toggle('d-none', adjustment === 0);
-        byId('calcAdjustTotal').textContent = money(adjustment, true);
-        byId('calcTotal').textContent = money(total);
-        byId('calcTotal').classList.toggle('text-danger', total < 0);
+        byId('calcOwedCount').textContent = '(' + s.owed.length + ')';
+        byId('calcOwedTotal').textContent = money(-s.owedTotal);
+        byId('calcAdjustLine').classList.toggle('d-none', s.adjustment === 0);
+        byId('calcAdjustTotal').textContent = money(s.adjustment, true);
+        byId('calcTotal').textContent = money(s.total);
+        byId('calcTotal').classList.toggle('text-danger', s.total < 0);
+
+        // Nothing ticked: nothing to share
+        var shareBtn = byId('calcShareOpen');
+        shareBtn.disabled = s.empty;
+        shareBtn.title = s.empty
+            ? 'Tick something first, then share a summary of it'
+            : 'Share a short summary of what is ticked and the total';
+        if (shareMode) {
+            renderShare(); // the data was reloaded while the preview is open
+        }
+    }
+
+    // ── Share: a short summary for the person being paid ──
+    //
+    // Only what is ticked, grouped like in the dialog, and how it adds up to the total:
+    // no filters, links, checkboxes or unticked rows. Drawn on a canvas as a PNG (shows
+    // up as a picture in chats) and also offered as plain text.
+
+    var SHARE_WIDTH = 560;           // CSS pixels; the PNG is drawn at twice that
+    var SHARE_SCALE = 2;
+    var SHARE_MAX_AREA = 16000000;   // canvas pixels; mobile Safari refuses larger canvases
+    var SHARE_MAX_SIDE = 32000;
+    var SHARE_FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
+    // Always light, whatever look the viewer uses: it is sent to someone else
+    var INK = {
+        paper: '#ffffff', text: '#212529', soft: '#495057', muted: '#6c757d',
+        rule: '#dee2e6', ruleSoft: '#eef0f2', unpaid: '#b45309', negative: '#dc3545',
+        accent: '#667eea', accent2: '#764ba2'
+    };
+    // Part of logo.png with the dish and the lettering, as fractions of the image
+    var LOGO_CROP = {x: 0.06, y: 0.14, w: 0.88, h: 0.68};
+    var LOGO_HEIGHT = 60;
+
+    var userName = (modalEl.getAttribute('data-user') || '').trim();
+    var logoUrl = modalEl.getAttribute('data-logo');
+    var logo = null;                 // Image, set once it has loaded
+    var share = {token: 0, blob: null, file: null, url: null, name: '', text: ''};
+
+    function pad2(n) {
+        return (n < 10 ? '0' : '') + n;
+    }
+
+    function isoToday() {
+        var d = new Date();
+        return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+    }
+
+    // The payment type next to a person; nothing for old rows without one
+    function shareMethod(p) {
+        if (p.open) {
+            return 'not paid yet';
+        }
+        return p.typeKey === UNKNOWN_TYPE.key ? '' : typeInfo(p.typeKey).label;
+    }
+
+    // What the summary says, independent of how it is shown (image or text)
+    function summaryDoc(s, withPeople) {
+        var doc = {
+            title: 'Payment summary',
+            subtitle: (userName ? 'from ' + userName + ' · ' : '') + formatDate(isoToday()),
+            sections: [],
+            parts: [],
+            total: money(s.total),
+            negative: s.total < 0
+        };
+        if (s.orders.length) {
+            doc.sections.push({
+                title: 'Orders',
+                items: s.orders.map(function (o) {
+                    var count = o.rows.length;
+                    return {
+                        title: o.order.place,
+                        meta: formatDate(o.order.orderDate)
+                            + (withPeople ? '' : ' · ' + (count === 1 ? '1 person' : count + ' people')),
+                        amount: money(o.amountCents),
+                        rows: !withPeople ? [] : o.rows.map(function (p) {
+                            return {name: p.participant, note: shareMethod(p), unpaid: p.open, amount: money(p.amountCents)};
+                        })
+                    };
+                })
+            });
+        }
+        if (s.debts.length) {
+            doc.sections.push({
+                title: 'My debts',
+                items: s.debts.map(function (d) {
+                    return {title: d.place, meta: formatDate(d.orderDate) + ' · to ' + d.payee,
+                        amount: money(d.amountCents, true), rows: []};
+                })
+            });
+        }
+        if (s.owed.length) {
+            doc.sections.push({
+                title: 'Owed to me',
+                items: s.owed.map(function (o) {
+                    return {title: o.place, meta: formatDate(o.orderDate) + ' · from ' + o.debtor,
+                        amount: money(-o.amountCents), rows: []};
+                })
+            });
+        }
+
+        // How the total comes together; a single part would only repeat the total.
+        // The adjustment is listed nowhere else, so it always shows.
+        var parts = [];
+        if (s.paymentCount) {
+            parts.push({label: 'Payments (' + s.paymentCount + ')', amount: money(s.paymentsTotal)});
+        }
+        if (s.unpaidCount) {
+            parts.push({label: 'Not paid yet (' + s.unpaidCount + ')', amount: money(s.unpaidTotal)});
+        }
+        if (s.debts.length) {
+            parts.push({label: 'My debts (' + s.debts.length + ')', amount: money(s.debtsTotal, true)});
+        }
+        if (s.owed.length) {
+            parts.push({label: 'Owed to me (' + s.owed.length + ')', amount: money(-s.owedTotal)});
+        }
+        if (s.adjustment) {
+            parts.push({label: 'Adjustment', amount: money(s.adjustment, true)});
+        }
+        doc.parts = parts.length > 1 || s.adjustment ? parts : [];
+        return doc;
+    }
+
+    function summaryText(doc) {
+        var lines = [doc.title + ' – ' + doc.subtitle, ''];
+        doc.sections.forEach(function (section) {
+            lines.push(section.title + ':');
+            section.items.forEach(function (item) {
+                lines.push('• ' + item.title + ' (' + item.meta + '): ' + item.amount);
+                item.rows.forEach(function (row) {
+                    lines.push('    – ' + row.name + (row.note ? ' (' + row.note + ')' : '') + ': ' + row.amount);
+                });
+            });
+            lines.push('');
+        });
+        doc.parts.forEach(function (part) {
+            lines.push(part.label + ': ' + part.amount);
+        });
+        lines.push('Total: ' + doc.total);
+        return lines.join('\n');
+    }
+
+    // Cuts text to the width with "…", by characters (not UTF-16 halves of an emoji)
+    function fitText(ctx, text, maxWidth) {
+        if (ctx.measureText(text).width <= maxWidth) {
+            return text;
+        }
+        var chars = Array.from(text);
+        var lo = 0;
+        var hi = chars.length;
+        while (lo < hi) {
+            var mid = (lo + hi + 1) >> 1;
+            if (ctx.measureText(chars.slice(0, mid).join('') + '…').width <= maxWidth) {
+                lo = mid;
+            } else {
+                hi = mid - 1;
+            }
+        }
+        return chars.slice(0, lo).join('').replace(/\s+$/, '') + '…';
+    }
+
+    // Lays out the summary and, with draw set, paints it; returns the height in CSS pixels.
+    // Called once to measure (on a throwaway canvas) and once to draw.
+    function paintSummary(ctx, doc, draw) {
+        var W = SHARE_WIDTH;
+        var L = 28;          // left edge of the text
+        var R = W - 28;      // right edge, amounts are aligned to it
+        var y = 0;
+
+        function font(size, weight) {
+            ctx.font = (weight || 400) + ' ' + size + 'px ' + SHARE_FONT;
+        }
+        function width(text) {
+            return ctx.measureText(text).width;
+        }
+        function text(str, x, baseline, color, align) {
+            if (draw) {
+                ctx.fillStyle = color;
+                ctx.textAlign = align || 'left';
+                ctx.fillText(str, x, baseline);
+            }
+        }
+        function rule(top, color, height) {
+            if (draw) {
+                ctx.fillStyle = color;
+                ctx.fillRect(L, top, R - L, height || 1);
+            }
+        }
+
+        // Accent band in the app's colours
+        if (draw) {
+            var band = ctx.createLinearGradient(0, 0, W, 0);
+            band.addColorStop(0, INK.accent);
+            band.addColorStop(1, INK.accent2);
+            ctx.fillStyle = band;
+            ctx.fillRect(0, 0, W, 6);
+        }
+        y = 28;
+
+        // Header: logo, title, from whom and when
+        var x = L;
+        if (logo) {
+            var sw = logo.naturalWidth * LOGO_CROP.w;
+            var sh = logo.naturalHeight * LOGO_CROP.h;
+            var lw = Math.round(LOGO_HEIGHT * sw / sh);
+            if (draw) {
+                ctx.drawImage(logo, logo.naturalWidth * LOGO_CROP.x, logo.naturalHeight * LOGO_CROP.y, sw, sh,
+                    L, y - 4, lw, LOGO_HEIGHT);
+            }
+            x += lw + 16;
+        }
+        font(22, 700);
+        text(fitText(ctx, doc.title, R - x), x, y + 22, INK.text);
+        font(14);
+        text(fitText(ctx, doc.subtitle, R - x), x, y + 44, INK.muted);
+        y += LOGO_HEIGHT + 16;
+
+        doc.sections.forEach(function (section) {
+            font(11, 700);
+            if ('letterSpacing' in ctx) {
+                ctx.letterSpacing = '1px';
+            }
+            text(section.title.toUpperCase(), L, y + 12, INK.muted);
+            if ('letterSpacing' in ctx) {
+                ctx.letterSpacing = '0px';
+            }
+            y += 19;
+            rule(y, INK.rule);
+            y += 1;
+
+            section.items.forEach(function (item, i) {
+                if (i > 0) {
+                    rule(y, INK.ruleSoft);
+                }
+                y += 9;
+                font(15, 700);
+                var amountWidth = width(item.amount);
+                var titleWidth = width(item.title);
+                var room = R - L - amountWidth - 16;
+                text(item.amount, R, y + 15, INK.text, 'right');
+                font(13);
+                var metaWidth = width(item.meta);
+                if (titleWidth + 10 + metaWidth <= room) {
+                    // Title and date on one line
+                    font(15, 700);
+                    text(item.title, L, y + 15, INK.text);
+                    font(13);
+                    text(item.meta, L + titleWidth + 10, y + 15, INK.muted);
+                    y += 22;
+                } else {
+                    // Too long: the date goes below the title
+                    font(15, 700);
+                    text(fitText(ctx, item.title, room), L, y + 15, INK.text);
+                    font(13);
+                    text(fitText(ctx, item.meta, room), L, y + 34, INK.muted);
+                    y += 41;
+                }
+
+                item.rows.forEach(function (row) {
+                    var left = L + 16;
+                    font(14);
+                    var rowAmountWidth = width(row.amount);
+                    text(row.amount, R, y + 15, INK.soft, 'right');
+                    var space = R - left - rowAmountWidth - 16;
+                    font(13);
+                    var noteWidth = row.note ? width(row.note) + 8 : 0;
+                    font(14);
+                    var name = fitText(ctx, row.name, Math.max(space - noteWidth, space / 2));
+                    text(name, left, y + 15, INK.text);
+                    if (row.note) {
+                        var noteLeft = left + width(name) + 8;
+                        font(13);
+                        text(fitText(ctx, row.note, left + space - noteLeft), noteLeft, y + 15,
+                            row.unpaid ? INK.unpaid : INK.muted);
+                    }
+                    y += 22;
+                });
+                y += 5;
+            });
+            y += 14;
+        });
+
+        // How it adds up
+        doc.parts.forEach(function (part) {
+            font(14);
+            text(part.label, L, y + 15, INK.muted);
+            text(part.amount, R, y + 15, INK.soft, 'right');
+            y += 22;
+        });
+        if (doc.parts.length) {
+            y += 4;
+        }
+
+        rule(y, INK.text, 2);
+        y += 14;
+        font(20, 700);
+        text('Total', L, y + 20, INK.text);
+        text(doc.total, R, y + 20, doc.negative ? INK.negative : INK.text, 'right');
+        return y + 20 + 28;
+    }
+
+    function drawSummary(doc) {
+        var height = paintSummary(document.createElement('canvas').getContext('2d'), doc, false);
+        // Long lists are drawn smaller instead of failing on the canvas size limit
+        var scale = Math.min(SHARE_SCALE,
+            Math.sqrt(SHARE_MAX_AREA / (SHARE_WIDTH * height)), SHARE_MAX_SIDE / height);
+        var canvas = document.createElement('canvas');
+        canvas.width = Math.floor(SHARE_WIDTH * scale);
+        canvas.height = Math.floor(height * scale);
+        var ctx = canvas.getContext('2d');
+        ctx.scale(scale, scale);
+        ctx.fillStyle = INK.paper;
+        ctx.fillRect(0, 0, SHARE_WIDTH, height);
+        ctx.textBaseline = 'alphabetic';
+        paintSummary(ctx, doc, true);
+        return canvas;
+    }
+
+    // The logo is loaded on the first share; until then (or if it fails) there is none
+    function withLogo(callback) {
+        if (logo || !logoUrl || withLogo.failed) {
+            callback();
+            return;
+        }
+        var img = new Image();
+        img.onload = function () {
+            logo = img;
+            callback();
+        };
+        img.onerror = function () {
+            withLogo.failed = true;
+            callback();
+        };
+        img.src = logoUrl;
+    }
+
+    function canShareFile() {
+        try {
+            return !!(share.file && navigator.canShare && navigator.share && navigator.canShare({files: [share.file]}));
+        } catch (e) {
+            return false;
+        }
+    }
+
+    function canCopyImage() {
+        return !!(window.ClipboardItem && navigator.clipboard && navigator.clipboard.write);
+    }
+
+    // Buttons stay disabled while the image is being drawn, so nothing outdated is sent
+    function setShareReady(ready) {
+        ['calcShareSend', 'calcShareCopy', 'calcShareText'].forEach(function (id) {
+            byId(id).disabled = !ready;
+        });
+        var download = byId('calcShareDownload');
+        download.classList.toggle('disabled', !ready);
+        download.setAttribute('aria-disabled', String(!ready));
+    }
+
+    function renderShare() {
+        var token = ++share.token;
+        setShareReady(false);
+        withLogo(function () {
+            if (token !== share.token) {
+                return;
+            }
+            var doc = summaryDoc(collect(), shareDetail === 'people');
+            share.text = summaryText(doc);
+            drawSummary(doc).toBlob(function (blob) {
+                if (token !== share.token) {
+                    return;
+                }
+                if (!blob) {
+                    flash(byId('calcShareDownload'), 'Image failed', true);
+                    return;
+                }
+                if (share.url) {
+                    URL.revokeObjectURL(share.url);
+                }
+                share.blob = blob;
+                share.url = URL.createObjectURL(blob);
+                share.name = 'payment-summary-' + isoToday() + '.png';
+                try {
+                    share.file = new File([blob], share.name, {type: 'image/png'});
+                } catch (e) {
+                    share.file = null; // old browsers without the File constructor
+                }
+
+                var image = byId('calcShareImage');
+                image.src = share.url;
+                image.alt = share.text;
+                var download = byId('calcShareDownload');
+                download.href = share.url;
+                download.setAttribute('download', share.name);
+                // On phones the share sheet can copy the image itself, so one button less
+                var canShare = canShareFile();
+                var touch = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+                byId('calcShareSend').classList.toggle('d-none', !canShare);
+                byId('calcShareCopy').classList.toggle('d-none', !canCopyImage() || (canShare && touch));
+                setShareReady(true);
+            }, 'image/png');
+        });
+    }
+
+    // Short feedback in the button itself ("Copied", "Copy failed")
+    function flash(button, message, failed) {
+        var label = button.querySelector('span');
+        if (!label) {
+            return;
+        }
+        if (!button.hasAttribute('data-label')) {
+            button.setAttribute('data-label', label.textContent);
+        }
+        label.textContent = message;
+        button.classList.toggle('calc-flash-ok', !failed);
+        button.classList.toggle('calc-flash-failed', !!failed);
+        window.clearTimeout(button.flashTimer);
+        button.flashTimer = window.setTimeout(function () {
+            label.textContent = button.getAttribute('data-label');
+            button.classList.remove('calc-flash-ok', 'calc-flash-failed');
+        }, 2000);
+    }
+
+    // Clipboard API where allowed (HTTPS), otherwise the old way via a hidden text field
+    // inside the dialog (the dialog keeps the focus to itself)
+    function copyText(text) {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            return navigator.clipboard.writeText(text);
+        }
+        return new Promise(function (resolve, reject) {
+            var field = el('textarea', {className: 'calc-copy-field', readOnly: true, value: text});
+            modalEl.appendChild(field);
+            field.select();
+            var ok = false;
+            try {
+                ok = document.execCommand('copy');
+            } catch (e) {
+                ok = false;
+            }
+            modalEl.removeChild(field);
+            if (ok) {
+                resolve();
+            } else {
+                reject(new Error('copy failed'));
+            }
+        });
+    }
+
+    function showShare(on) {
+        shareMode = on;
+        byId('calcContent').classList.toggle('d-none', on || !loaded);
+        byId('calcShareView').classList.toggle('d-none', !on);
+        byId('calcIntro').classList.toggle('d-none', on);
+        byId('calcSummary').classList.toggle('d-none', on);
+        byId('calcShareActions').classList.toggle('d-none', !on);
+        byId('calcTitleMain').classList.toggle('d-none', on);
+        byId('calcTitleShare').classList.toggle('d-none', !on);
+        byId('calcShareOpen').classList.toggle('d-none', on);
+        byId('calcShareBack').classList.toggle('d-none', !on);
+        byId(shareDetail === 'orders' ? 'calcShareDetailOrders' : 'calcShareDetailPeople').checked = true;
+        modalEl.querySelector('.modal-body').scrollTop = 0;
+        var visible = modalEl.classList.contains('show'); // not while the dialog closes
+        if (on) {
+            renderShare();
+            byId('calcShareBack').focus();
+        } else {
+            share.token++; // drop an image that is still being drawn
+            if (visible) {
+                byId('calcShareOpen').focus();
+            }
+        }
     }
 
     // ── Loading ──
 
     function showState(state) {
+        if (state === 'error' && shareMode) {
+            showShare(false);
+        }
         byId('calcLoading').classList.toggle('d-none', state !== 'loading');
         byId('calcError').classList.toggle('d-none', state !== 'error');
-        byId('calcContent').classList.toggle('d-none', state !== 'content');
+        byId('calcContent').classList.toggle('d-none', state !== 'content' || shareMode);
+        byId('calcShareOpen').classList.toggle('d-none', state !== 'content' || shareMode);
     }
 
     function preparePayment(p) {
@@ -798,6 +1303,77 @@
     });
 
     byId('calcAdjust').addEventListener('input', update);
+
+    // Share
+    byId('calcShareOpen').addEventListener('click', function () {
+        showShare(true);
+    });
+
+    byId('calcShareBack').addEventListener('click', function () {
+        showShare(false);
+    });
+
+    // Next time the dialog opens with the list again
+    modalEl.addEventListener('hidden.bs.modal', function () {
+        if (shareMode) {
+            showShare(false);
+        }
+    });
+
+    ['calcShareDetailPeople', 'calcShareDetailOrders'].forEach(function (id) {
+        byId(id).addEventListener('change', function () {
+            shareDetail = byId('calcShareDetailOrders').checked ? 'orders' : 'people';
+            saveSettings();
+            renderShare();
+        });
+    });
+
+    // The file is ready before the click: Safari only shares right inside the click
+    byId('calcShareSend').addEventListener('click', function () {
+        var button = this;
+        if (!canShareFile()) {
+            return;
+        }
+        navigator.share({files: [share.file], title: 'Payment summary'}).catch(function (e) {
+            if (!e || e.name !== 'AbortError') {
+                flash(button, 'Sharing failed', true);
+            }
+        });
+    });
+
+    byId('calcShareCopy').addEventListener('click', function () {
+        var button = this;
+        if (!share.blob) {
+            return;
+        }
+        var item;
+        try {
+            item = new window.ClipboardItem({'image/png': share.blob});
+        } catch (e) {
+            flash(button, 'Copy failed', true);
+            return;
+        }
+        navigator.clipboard.write([item]).then(function () {
+            flash(button, 'Copied');
+        }, function () {
+            flash(button, 'Copy failed', true);
+        });
+    });
+
+    byId('calcShareText').addEventListener('click', function () {
+        var button = this;
+        copyText(share.text).then(function () {
+            flash(button, 'Copied');
+        }, function () {
+            flash(button, 'Copy failed', true);
+        });
+    });
+
+    byId('calcShareDownload').addEventListener('click', function (e) {
+        if (!share.url) {
+            e.preventDefault();
+        }
+    });
 
     // Shortcut Alt+C (⌥C on a Mac, where e.key is "ç" — hence the check on e.code)
     document.addEventListener('keydown', function (e) {

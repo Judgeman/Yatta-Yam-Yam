@@ -1,6 +1,6 @@
 # Yatta-Yam-Yam – Technische Dokumentation
 
-**Version:** 1.13.0  
+**Version:** 1.14.0  
 **Stand:** November 2026
 
 ---
@@ -446,8 +446,11 @@ Der Knopf „Calculator“ neben „New Order“ öffnet ein Pop-up, das Zahlung
 - **Was andere mir schulden** (optional, Schalter „Subtract what others owe me“): noch nicht bezahlte Teilnahmen anderer an Bestellungen im Status CLOSED, bei denen der Betrachter Empfänger ist (`getPayee`), einzeln abwählbar. Bei gesetztem „Paid by“-Filter zählen nur die Beträge der gewählten Personen – hier ist der Schuldner gemeint, nicht der Empfänger. So stehen bei „Paid by: Max“ die eigenen Schulden bei Max (+) und Max' Schulden beim Betrachter (−) in derselben Rechnung. Die Beträge werden von der Summe abgezogen; solange der Schalter an ist, erscheinen die Schuldner auch als „Paid by“-Chips.
 - **Adjustment (±):** freier Betrag, z. B. bereits bar übergebenes Geld (negativ).
 - **Ergebnis:** Payments + Not paid yet + My debts − Owed to me ± Adjustment = Total (negativ in Rot), fest am unteren Rand des Pop-ups.
+- **Teilen:** Der Knopf „Share“ im Kopf des Pop-ups (deaktiviert, solange nichts angehakt und kein Adjustment eingetragen ist) schaltet auf eine Vorschau einer kurzen Zusammenfassung für die Person, die das Geld bekommt; der Pfeil neben dem Titel führt zurück zur Liste. Die Zusammenfassung enthält nur, was angehakt ist: „Orders“ (Ort, Datum und Betrag je Bestellung; mit „With people“ zusätzlich je Teilnehmer eine Zeile mit Zahlungsart bzw. „not paid yet“, mit „Orders only“ nur die Zahl der Personen), „My debts“ (… · to *Empfänger*) und „Owed to me“ (… · from *Schuldner*), wenn ihre Schalter an sind, die Bestandteile der Summe (nur bei mehr als einem, das Adjustment immer) und die Summe. Oben stehen, von wem sie ist (Name des Betrachters), und das Datum; Filter, Links, Checkboxen, Ersteller und abgewählte Zeilen fehlen. Aktionen, jeweils nur, wenn der Browser sie kann: *Share…* (Web Share API mit der PNG-Datei, z. B. auf dem Handy in einen Messenger), *Copy image* (Clipboard API; auf Touch-Geräten mit Teilen ausgeblendet, das Teilen-Menü kann selbst kopieren), *Save image* (Download `payment-summary-<Datum>.png`) und *Copy text* (dieselbe Zusammenfassung als Text; ohne Clipboard API, etwa über reines HTTP, über ein verstecktes Textfeld). Schließen des Pop-ups führt zurück zur Liste.
 
 Technik: Das Pop-up ist das Fragment `fragments/payment-calculator.html`, die Logik steckt in `static/js/payment-calculator.js`. Bei jedem Öffnen lädt es `GET /orders/payment-calculator/data` (`PaymentCalculatorService`; Beträge in Cent, damit der Browser ohne Rundungsfehler rechnet); gefiltert und summiert wird im Browser. Filter und Schalter merkt sich der Browser in `localStorage` (`yy-payment-calculator`), abgewählte Zahlungen nur, solange die Seite offen ist. Auf dem Handy ist der Filterbereich anfangs eingeklappt; ein Badge zeigt die Zahl aktiver Filter.
+
+Fußzeile und geteilte Zusammenfassung holen ihre Zahlen beide aus `collect()` und zeigen so immer dieselbe Summe. Die Zusammenfassung zeichnet der Browser auf ein Canvas (`paintSummary`, 560 CSS-Pixel breit in doppelter Auflösung, immer hell, egal welcher Look aktiv ist, mit einem Ausschnitt aus `logo.png`; sehr lange Listen werden mit geringerer Auflösung gezeichnet, damit das Canvas unter dem Größenlimit von Safari auf dem Handy bleibt) und hält sie schon vor dem Klick als PNG-`Blob` bereit, weil Safari nur direkt im Klick teilt. Kein Server, keine Bibliothek. Die Wahl „With people“/„Orders only“ steht im selben `localStorage`-Eintrag (`shareDetail`). Den Namen des Betrachters liefert das Attribut `data-user` am Pop-up.
 
 ### Nutzerstatistiken
 
@@ -648,7 +651,7 @@ Yatta-Yam-Yam/
         │       ├── mario.js                  # Mario-Besucher: Pixel-Koch, Brokkoli, Vogel mit Pizza, Ziegelblock
         │       ├── muertos.js                # Día-de-los-Muertos-Besucher: Monarchfalter, Catrina, Skelett mit Gitarre
         │       ├── pasta.js                  # Pasta-Besucher: Farfalle, Fleischbällchen, Nudel-Parade
-        │       ├── payment-calculator.js     # Zahlungsrechner auf dem Dashboard: Filter, Abwahl, Summen
+        │       ├── payment-calculator.js     # Zahlungsrechner auf dem Dashboard: Filter, Abwahl, Summen, Teilen
         │       ├── pelmeni.js                # Pelmeni-Besucher: Löffel-Surfer, Teigtaschen-Parade, Gabel
         │       ├── pokemon.js                # Pokémon-Besucher: erfundene Pixel-Essensmonster, Grillhähnchen, Spielmodul
         │       ├── pizza.js                  # Pizza-Besucher: fliegende Pizza, Pizzastück, Pizzabäcker
