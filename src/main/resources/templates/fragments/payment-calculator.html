@@ -19,11 +19,13 @@
                         title="Back to the calculator" aria-label="Back to the calculator">
                     <i class="bi bi-arrow-left"></i>
                 </button>
-                <h5 class="modal-title fw-bold" id="paymentCalculatorTitle">
+                <!-- me-auto on the title keeps Share and the close button on the right,
+                     also in the share view where Share is hidden -->
+                <h5 class="modal-title fw-bold me-auto" id="paymentCalculatorTitle">
                     <span id="calcTitleMain"><i class="bi bi-calculator"></i> Payment calculator</span>
                     <span id="calcTitleShare" class="d-none">Share summary</span>
                 </h5>
-                <button type="button" id="calcShareOpen" class="btn btn-outline-primary btn-sm ms-auto"
+                <button type="button" id="calcShareOpen" class="btn btn-outline-primary btn-sm"
                         title="Share a short summary of what is ticked and the total" disabled>
                     <i class="bi bi-share"></i> Share
                 </button>
