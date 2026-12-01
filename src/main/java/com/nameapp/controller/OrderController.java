@@ -5,6 +5,7 @@ import com.nameapp.service.AppUserService;
 import com.nameapp.service.ContactService;
 import com.nameapp.service.OrderService;
 import com.nameapp.service.PaymentCalculatorService;
+import com.nameapp.service.TransactionService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.CacheControl;
@@ -27,13 +28,16 @@ public class OrderController {
     private final AppUserService userService;
     private final ContactService contactService;
     private final PaymentCalculatorService paymentCalculatorService;
+    private final TransactionService transactionService;
 
     public OrderController(OrderService orderService, AppUserService userService,
-                           ContactService contactService, PaymentCalculatorService paymentCalculatorService) {
+                           ContactService contactService, PaymentCalculatorService paymentCalculatorService,
+                           TransactionService transactionService) {
         this.orderService = orderService;
         this.userService = userService;
         this.contactService = contactService;
         this.paymentCalculatorService = paymentCalculatorService;
+        this.transactionService = transactionService;
     }
 
     // ── Helper: redirect to home, preserving the intended URL in session ────────
@@ -164,6 +168,40 @@ public class OrderController {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(paymentCalculatorService.getData(user.get()));
+    }
+
+    // ── Last transactions (hidden page, not linked anywhere) ──────────────────
+    // Who marked what as paid and when, to check it against PayPal, Wero or the cash box.
+
+    @GetMapping("/last-transactions")
+    public String lastTransactions(HttpServletRequest request, Model model,
+                                   @RequestParam(required = false) String days,
+                                   @RequestParam(required = false) String payee,
+                                   @RequestParam(required = false) String method) {
+        Optional<AppUser> user = currentUser(request);
+        if (user.isEmpty()) return redirectToHome(request);
+
+        int period = TransactionService.DEFAULT_DAYS;
+        if (days != null && !days.isBlank()) {
+            try {
+                int parsed = Integer.parseInt(days.trim());
+                if (TransactionService.PERIODS.contains(parsed)) period = parsed;
+            } catch (NumberFormatException ignored) {}
+        }
+        String payeeFilter = payee != null && !payee.isBlank() ? payee.trim() : null;
+        UserOrderSelection.PaymentMethod methodFilter = null;
+        if (method != null && !method.isBlank()) {
+            try { methodFilter = UserOrderSelection.PaymentMethod.valueOf(method.trim().toUpperCase()); } catch (IllegalArgumentException ignored) {}
+        }
+
+        model.addAttribute("user", user.get());
+        model.addAttribute("data", transactionService.getTransactions(period, payeeFilter, methodFilter));
+        model.addAttribute("periods", TransactionService.PERIODS);
+        model.addAttribute("selectedDays", period);
+        model.addAttribute("selectedPayee", payeeFilter);
+        model.addAttribute("selectedMethod", methodFilter);
+        model.addAttribute("paymentMethods", UserOrderSelection.PaymentMethod.values());
+        return "last-transactions";
     }
 
     // ── Archive ───────────────────────────────────────────────────────────────
