@@ -287,6 +287,9 @@ The cookie has an expiry of `Integer.MAX_VALUE` seconds (~68 years), is `HttpOnl
 | GET    | `/version`           | Version page (public)                               |
 | GET    | `/users`             | User statistics (logged-in users only)              |
 | GET    | `/themes`            | All looks with preview links (hidden page, not linked anywhere; logged-in users only) |
+| GET    | `/links`             | Overview of all hidden pages, links with parameters and secret inputs (hidden page, not linked anywhere; logged-in users only) |
+
+Whoever adds a new hidden page or feature lists it in `links.html` too, so the overview at `/links` stays complete.
 
 ### Year-end review (`WrappedController`)
 
@@ -620,7 +623,7 @@ Yatta-Yam-Yam/
     │   ├── controller/
     │   │   ├── ChatController.java           # Chat of the Symbolics command line (JSON)
     │   │   ├── ContactController.java        # Contact book: list, create, edit, delete
-    │   │   ├── LoginController.java          # Cookie login, user flow, /users, /version
+    │   │   ├── LoginController.java          # Cookie login, user flow, /users, /version, /themes, /links
     │   │   ├── OrderController.java          # Orders, selections, payments, item management
     │   │   └── WrappedController.java        # Year-end review /wrapped
     │   ├── model/
@@ -712,6 +715,7 @@ Yatta-Yam-Yam/
             ├── contacts.html                 # Contact book (list with location filter)
             ├── contact-edit.html             # Create / edit contact
             ├── itemlists.html                # Hidden page: all menu lists + visibility toggle
+            ├── links.html                    # Hidden page: overview of all hidden pages and features
             ├── last-transactions.html        # Hidden page: latest markings as paid and take-backs
             ├── themes.html                   # Hidden page: all looks with preview links
             ├── users.html                    # User statistics

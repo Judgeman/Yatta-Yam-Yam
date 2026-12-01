@@ -287,6 +287,9 @@ Der Cookie hat eine Ablaufzeit von `Integer.MAX_VALUE` Sekunden (~68 Jahre), ist
 | GET     | `/version`         | Versionsseite (öffentlich)                         |
 | GET     | `/users`           | Nutzerstatistiken (nur für eingeloggte Nutzer)     |
 | GET     | `/themes`          | Alle Looks mit Vorschau-Links (versteckte Seite, nirgends verlinkt; nur für eingeloggte Nutzer) |
+| GET     | `/links`           | Übersicht aller versteckten Seiten, Links mit Parametern und geheimen Eingaben (versteckte Seite, nirgends verlinkt; nur für eingeloggte Nutzer) |
+
+Wer eine neue versteckte Seite oder Funktion einbaut, trägt sie auch in `links.html` ein, damit die Übersicht `/links` vollständig bleibt.
 
 ### Jahresrückblick (`WrappedController`)
 
@@ -620,7 +623,7 @@ Yatta-Yam-Yam/
     │   ├── controller/
     │   │   ├── ChatController.java           # Chat der Symbolics-Kommandozeile (JSON)
     │   │   ├── ContactController.java        # Kontaktbuch: Liste, Anlegen, Bearbeiten, Löschen
-    │   │   ├── LoginController.java          # Cookie-Login, Nutzer-Flow, /users, /version
+    │   │   ├── LoginController.java          # Cookie-Login, Nutzer-Flow, /users, /version, /themes, /links
     │   │   ├── OrderController.java          # Bestellungen, Auswahl, Zahlungen, Artikelverwaltung
     │   │   └── WrappedController.java        # Jahresrückblick /wrapped
     │   ├── model/
@@ -712,6 +715,7 @@ Yatta-Yam-Yam/
             ├── contacts.html                 # Kontaktbuch (Liste mit Standortfilter)
             ├── contact-edit.html             # Kontakt anlegen / bearbeiten
             ├── itemlists.html                # Versteckte Seite: alle Menülisten + Sichtbarkeitsschalter
+            ├── links.html                    # Versteckte Seite: Übersicht aller versteckten Seiten und Funktionen
             ├── last-transactions.html        # Versteckte Seite: letzte Bezahlt-Markierungen und Rücknahmen
             ├── themes.html                   # Versteckte Seite: alle Looks mit Vorschau-Links
             ├── users.html                    # Nutzerstatistiken
