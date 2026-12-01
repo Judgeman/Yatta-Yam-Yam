@@ -10,6 +10,7 @@ import java.io.IOException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.nio.file.*;
+import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.util.*;
 
@@ -167,14 +168,17 @@ public class OrderService {
 
     // ── Items ─────────────────────────────────────────────────────────────────
 
-    public Item addItem(Long itemListId, String name, BigDecimal price,
+    public Item addItem(Long itemListId, String name, BigDecimal price, String description,
+                        Collection<DayOfWeek> days,
                         String imageUrl, MultipartFile imageFile) throws IOException {
         ItemList list = itemListRepo.findById(itemListId)
                 .orElseThrow(() -> new IllegalArgumentException("ItemList not found"));
 
         Item item = new Item();
-        item.setName(name);
+        item.setName(name.trim());
         item.setPrice(price);
+        item.setDescription(blankToNull(description));
+        item.setAvailableDaySet(days);
         item.setItemList(list);
 
         // Handle image: file upload takes priority over URL
@@ -190,6 +194,45 @@ public class OrderService {
         }
 
         return itemRepo.save(item);
+    }
+
+    /** An item read from a scanned menu, after the user reviewed it. */
+    public static class NewItem {
+        private final String name;
+        private final BigDecimal price;
+        private final String description;
+        private final Collection<DayOfWeek> days;
+
+        public NewItem(String name, BigDecimal price, String description, Collection<DayOfWeek> days) {
+            this.name = name;
+            this.price = price;
+            this.description = description;
+            this.days = days;
+        }
+    }
+
+    /** Adds several items at once (menu import); returns how many were added. */
+    public int addItems(Long itemListId, List<NewItem> newItems) {
+        ItemList list = itemListRepo.findById(itemListId)
+                .orElseThrow(() -> new IllegalArgumentException("ItemList not found"));
+        for (NewItem n : newItems) {
+            Item item = new Item();
+            item.setName(n.name.trim());
+            item.setPrice(n.price);
+            item.setDescription(blankToNull(n.description));
+            item.setAvailableDaySet(n.days);
+            item.setItemList(list);
+            list.getItems().add(item);
+        }
+        itemListRepo.save(list);
+        return newItems.size();
+    }
+
+    // Optional text fields (description): trimmed, empty → null, at most the column's 500 characters
+    private static String blankToNull(String value) {
+        if (value == null || value.isBlank()) return null;
+        String trimmed = value.trim();
+        return trimmed.length() <= 500 ? trimmed : trimmed.substring(0, 500).trim();
     }
 
     public boolean canDeleteItem(Long itemId) {
@@ -431,11 +474,14 @@ public class OrderService {
         return itemListRepo.findAllByOrderByIdDesc();
     }
 
-    public void updateItem(Long itemId, String name, BigDecimal price,
+    public void updateItem(Long itemId, String name, BigDecimal price, String description,
+                           Collection<DayOfWeek> days,
                            String imageUrl, MultipartFile imageFile) throws IOException {
         itemRepo.findById(itemId).ifPresent(item -> {
-            item.setName(name);
+            item.setName(name.trim());
             item.setPrice(price);
+            item.setDescription(blankToNull(description));
+            item.setAvailableDaySet(days);
             try {
                 if (imageFile != null && !imageFile.isEmpty()) {
                     String filename = UUID.randomUUID() + "_" + imageFile.getOriginalFilename();

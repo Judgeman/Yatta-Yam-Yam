@@ -12,7 +12,7 @@
     </parent>
 
     <groupId>de.yatta-yam-yam</groupId>
-    <version>1.13.0</version>
+    <version>1.14.0</version>
     <artifactId>yatta-yam-yam</artifactId>
     <name>yatta-yam-yam</name>
     <description>Yatta-Yam-Yam food ordering app</description>
@@ -48,6 +48,23 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-security</artifactId>
+        </dependency>
+
+        <!-- Menu import: read PDFs, websites and (with Claude) photos of menus -->
+        <dependency>
+            <groupId>com.anthropic</groupId>
+            <artifactId>anthropic-java</artifactId>
+            <version>3.9.0</version>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.pdfbox</groupId>
+            <artifactId>pdfbox</artifactId>
+            <version>3.0.8</version>
+        </dependency>
+        <dependency>
+            <groupId>org.jsoup</groupId>
+            <artifactId>jsoup</artifactId>
+            <version>1.23.2</version>
         </dependency>
 
         <!-- Test -->

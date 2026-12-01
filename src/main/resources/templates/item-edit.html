@@ -48,6 +48,26 @@
                 </div>
             </div>
 
+            <div class="mb-3">
+                <label class="form-label fw-semibold">
+                    Description
+                    <span class="text-muted fw-normal small">(optional, e.g. ingredients)</span>
+                </label>
+                <input type="text" name="description" class="form-control"
+                       th:value="${item.description}" maxlength="500"/>
+            </div>
+
+            <div class="mb-3">
+                <label class="form-label fw-semibold mb-1">
+                    Offered On
+                    <span class="text-muted fw-normal small">(none ticked = every day)</span>
+                </label>
+                <div th:replace="~{fragments/weekdays :: toggles('days', 'editDays', ${item.availableDaySet})}"></div>
+                <small class="text-muted d-block mt-1">
+                    Items for certain days only show up in orders on those weekdays.
+                </small>
+            </div>
+
             <!-- Current image preview -->
             <div th:if="${item.imageUrl != null and !item.imageUrl.isEmpty()}" class="mb-3">
                 <label class="form-label fw-semibold">Current Image</label>

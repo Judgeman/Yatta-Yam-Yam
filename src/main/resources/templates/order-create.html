@@ -60,7 +60,7 @@
 
             <div class="mb-4">
                 <label class="form-label fw-semibold">Order Date</label>
-                <input type="date" name="orderDate" class="form-control form-control-lg"
+                <input type="date" name="orderDate" id="orderDate" class="form-control form-control-lg"
                        th:value="${today}" required/>
             </div>
 
@@ -106,6 +106,12 @@
                                 <span class="fw-semibold" th:text="${list.name}">List name</span>
                                 <span class="text-muted small ms-2"
                                       th:text="${list.items.size()} + ' items'"></span>
+                                <!-- Lists with items for certain days: how many are on the menu that day -->
+                                <span th:if="${itemListDayCounts.containsKey(list.id)}"
+                                      class="badge item-days-badge ms-1 list-day-count"
+                                      th:attr="data-day-counts=${itemListDayCounts.get(list.id)}">
+                                    <i class="bi bi-calendar-week"></i> <span class="list-day-count-text">varies by day</span>
+                                </span>
                             </label>
                         </div>
                     </div>
@@ -127,6 +133,18 @@
                     <input type="text" name="newListName" class="form-control"
                            placeholder="List name, e.g. Pizza Menu"/>
                     <small class="text-muted">You can add items after creating the order.</small>
+
+                    <div class="form-check mt-3">
+                        <input class="form-check-input" type="checkbox" name="importMenu"
+                               value="true" id="importMenu"/>
+                        <label class="form-check-label" for="importMenu">
+                            <i class="bi bi-file-earmark-arrow-up"></i> Fill it from a menu right away
+                        </label>
+                        <div class="text-muted small">
+                            Read the items from a PDF, a photo of the menu or the restaurant's website
+                            after creating the order. You check them before they are added.
+                        </div>
+                    </div>
 
                     <div class="form-check mt-3">
                         <input class="form-check-input" type="checkbox" name="reuseList"
@@ -211,6 +229,22 @@
         radio.addEventListener('change', updateOrderType);
     });
     updateOrderType();
+
+    // Lists with items for certain weekdays: show how many are on the menu on the order date
+    const dayNames = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+    function updateDayCounts() {
+        const value = document.getElementById('orderDate').value;
+        const date = value ? new Date(value + 'T12:00:00') : null;
+        document.querySelectorAll('.list-day-count').forEach(function (badge) {
+            const text = badge.querySelector('.list-day-count-text');
+            if (!date || isNaN(date)) { text.textContent = 'varies by day'; return; }
+            const index = (date.getDay() + 6) % 7;   // JS: 0 = Sunday; ours: 0 = Monday
+            const count = parseInt(badge.dataset.dayCounts.split(',')[index], 10) || 0;
+            text.textContent = count + ' on ' + dayNames[index];
+        });
+    }
+    document.getElementById('orderDate').addEventListener('change', updateDayCounts);
+    updateDayCounts();
 </script>
 </body>
 </html>

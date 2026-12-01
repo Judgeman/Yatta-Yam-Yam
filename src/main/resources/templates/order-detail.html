@@ -210,6 +210,15 @@
                 </div>
             </div>
 
+            <div th:if="${menuImported != null}" class="alert alert-dismissible fade show" role="alert"
+                 th:classappend="${menuImported > 0} ? 'alert-success' : 'alert-warning'">
+                <i class="bi" th:classappend="${menuImported > 0} ? 'bi-check-circle' : 'bi-exclamation-triangle'"></i>
+                <span th:if="${menuImported == 1}">1 item was added from the menu import.</span>
+                <span th:if="${menuImported > 1}" th:text="${menuImported} + ' items were added from the menu import.'">Items added.</span>
+                <span th:if="${menuImported == 0}">No items were added — none was ticked, or a price was missing.</span>
+                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+            </div>
+
             <!-- No item list warning -->
             <div th:if="${!order.splitOrder and order.itemList == null}" class="alert alert-warning">
                 <i class="bi bi-exclamation-triangle"></i>
@@ -228,11 +237,16 @@
                                 <i class="bi bi-list-ul"></i>
                                 <span th:text="${order.itemList.name}">List</span>
                             </span>
-                            <div class="d-flex gap-2">
+                            <div class="d-flex gap-2 flex-wrap justify-content-end">
                                 <button class="btn btn-outline-secondary btn-sm" data-bs-toggle="collapse"
-                                        data-bs-target="#renameListForm">
+                                        data-bs-target="#renameListForm" title="Rename list">
                                     <i class="bi bi-pencil"></i>
                                 </button>
+                                <a class="btn btn-outline-primary btn-sm"
+                                   th:href="@{'/orders/itemlist/' + ${order.itemList.id} + '/import'(orderId=${order.id})}"
+                                   title="Read items from a PDF, photo or website">
+                                    <i class="bi bi-file-earmark-arrow-up"></i> Import Menu
+                                </a>
                                 <button class="btn btn-outline-primary btn-sm" data-bs-toggle="collapse"
                                         data-bs-target="#addItemForm">
                                     <i class="bi bi-plus"></i> Add Item
@@ -271,6 +285,16 @@
                                                placeholder="Image URL (optional)"/>
                                     </div>
                                     <div class="col-12">
+                                        <input type="text" name="description" class="form-control form-control-sm"
+                                               placeholder="Description, e.g. ingredients (optional)" maxlength="500"/>
+                                    </div>
+                                    <div class="col-12">
+                                        <label class="form-label small text-muted mb-1">
+                                            Only on certain days? <span class="fw-normal">(none ticked = every day)</span>
+                                        </label>
+                                        <div th:replace="~{fragments/weekdays :: toggles('days', 'addDays', null)}"></div>
+                                    </div>
+                                    <div class="col-12">
                                         <label class="form-label small text-muted">Or upload image:</label>
                                         <input type="file" name="imageFile" class="form-control form-control-sm"
                                                accept="image/*" onchange="checkFileSize(this, 100)"/>
@@ -293,11 +317,15 @@
                 <div th:if="${order.status.name() == 'OPEN' or order.status.name() == 'ORDERED'}" >
                     <h5 class="fw-bold mb-3">
                         <i class="bi bi-basket"></i> Select Your Items
+                        <span th:if="${listHasDayItems}" class="badge item-days-badge align-middle ms-1"
+                              th:title="'The list has items for certain days only; this is the menu for ' + ${orderDayName}">
+                            <i class="bi bi-calendar-week"></i> <span th:text="${orderDayName} + ' menu'">Monday menu</span>
+                        </span>
                     </h5>
                     <form th:action="@{'/orders/' + ${order.id} + '/select'}" method="post" id="selectionForm">
                         <input type="hidden" name="confirmedOrdered" id="confirmedOrderedInput" value=""/>
                         <div class="row g-3 mb-3">
-                            <div class="col-sm-6 col-lg-6" th:each="item : ${order.itemList.items}">
+                            <div class="col-sm-6 col-lg-6" th:each="item : ${menuItems}">
                                 <div class="item-card">
                                     <!-- Thumbnail opens the large preview (#itemImageModal) -->
                                     <button th:if="${item.imageUrl != null and !item.imageUrl.isEmpty()}"
@@ -317,7 +345,15 @@
                                     </div>
                                     <div class="item-info">
                                         <div class="fw-semibold" th:text="${item.name}">Item</div>
+                                        <div th:if="${item.description != null and !item.description.isEmpty()}"
+                                             class="item-description" th:text="${item.description}">Description</div>
                                         <div class="text-primary fw-bold" th:text="'€' + ${#numbers.formatDecimal(item.price,1,2)}">€0.00</div>
+                                        <span th:if="${!item.everyDay}" class="badge item-days-badge"
+                                              th:classappend="${item.isAvailableOn(orderDay)} ? '' : 'item-days-off'"
+                                              th:title="${item.isAvailableOn(orderDay)} ? 'Offered on these days' : 'Not offered on ' + ${orderDayName} + ' — you picked it before the date changed'">
+                                            <i class="bi bi-calendar-week"></i>
+                                            <span th:text="${item.availableDaysLabel}">Mon</span>
+                                        </span>
                                     </div>
                                     <!-- Quantity and owner buttons move to their own row as one group
                                          when the name would get too narrow (see .item-actions) -->
@@ -351,19 +387,62 @@
 
                         <div th:if="${order.itemList.items.empty}" class="text-muted text-center py-3">
                             <i class="bi bi-basket2"></i> No items yet.
-                            <span th:if="${isOwner}"> Use "Add Item" above to get started.</span>
+                            <span th:if="${isOwner}"> Use "Add Item" or "Import Menu" above to get started.</span>
+                        </div>
+                        <div th:if="${menuItems.empty and !order.itemList.items.empty}" class="text-muted text-center py-3">
+                            <i class="bi bi-calendar-x"></i>
+                            Nothing on the menu for <span th:text="${orderDayName}">Monday</span>.
+                            <span th:if="${isOwner}"> Add items for this day or change the order date.</span>
                         </div>
 
-                        <button th:if="${!order.itemList.items.empty and order.status.name() != 'ORDERED'}"
+                        <button th:if="${!menuItems.empty and order.status.name() != 'ORDERED'}"
                                 type="submit" class="btn btn-primary">
                             <i class="bi bi-check-lg"></i> Save My Selection
                         </button>
-                        <button th:if="${!order.itemList.items.empty and order.status.name() == 'ORDERED'}"
+                        <button th:if="${!menuItems.empty and order.status.name() == 'ORDERED'}"
                                 type="button" class="btn btn-warning"
                                 data-bs-toggle="modal" data-bs-target="#confirmSelectionModal">
                             <i class="bi bi-check-lg"></i> Save My Selection
                         </button>
                     </form>
+                </div>
+
+                <!-- Owner: items of the list that are not offered on the order's weekday -->
+                <div th:if="${isOwner and !otherDayItems.empty}" class="card shadow-sm mt-3 mb-3">
+                    <button class="card-header d-flex justify-content-between align-items-center border-0 w-100 text-start bg-transparent"
+                            type="button" data-bs-toggle="collapse" data-bs-target="#otherDayItems"
+                            aria-expanded="false" aria-controls="otherDayItems">
+                        <span class="fw-semibold">
+                            <i class="bi bi-calendar-week"></i>
+                            Not on <span th:text="${orderDayName}">Monday</span>
+                            <span class="text-muted fw-normal small" th:text="'(' + ${otherDayItems.size()} + ' items, hidden for this order)'">(3 items)</span>
+                        </span>
+                        <i class="bi bi-chevron-down"></i>
+                    </button>
+                    <div class="collapse" id="otherDayItems">
+                        <ul class="list-group list-group-flush">
+                            <li th:each="item : ${otherDayItems}"
+                                class="list-group-item d-flex align-items-center gap-2 flex-wrap">
+                                <div class="flex-grow-1" style="min-width: 0">
+                                    <span class="fw-semibold" th:text="${item.name}">Item</span>
+                                    <span class="text-muted small ms-1" th:text="'€' + ${#numbers.formatDecimal(item.price,1,2)}">€0.00</span>
+                                    <span class="badge item-days-badge ms-1">
+                                        <i class="bi bi-calendar-week"></i>
+                                        <span th:text="${item.availableDaysLabel}">Tue</span>
+                                    </span>
+                                </div>
+                                <a th:href="@{'/orders/itemlist/' + ${order.itemList.id} + '/items/' + ${item.id} + '/edit?orderId=' + ${order.id}}"
+                                   class="btn btn-outline-secondary btn-sm py-0" title="Edit">
+                                    <i class="bi bi-pencil"></i>
+                                </a>
+                                <button type="button" class="btn btn-outline-danger btn-sm py-0" title="Delete"
+                                        th:attr="data-list-id=${order.itemList.id}, data-item-id=${item.id}, data-order-id=${order.id}, data-item-name=${item.name}"
+                                        onclick="deleteItem(this)">
+                                    <i class="bi bi-trash"></i>
+                                </button>
+                            </li>
+                        </ul>
+                    </div>
                 </div>
 
                 <!-- Closed: show user's selection read-only -->

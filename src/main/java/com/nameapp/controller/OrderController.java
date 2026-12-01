@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.math.BigDecimal;
+import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.util.*;
 
@@ -245,8 +246,23 @@ public class OrderController {
         // Pre-fill PayPal and Wero links from the creator's last order
         Optional<FoodOrder> lastOrder = orderService.findLastOrderByCreator(user.get());
 
+        List<ItemList> itemLists = orderService.getVisibleItemLists();
+
+        // Lists whose items depend on the weekday: number of items per day (Mon..Sun),
+        // so the form can show how many there are on the chosen order date
+        Map<Long, String> dayCounts = new HashMap<>();
+        for (ItemList list : itemLists) {
+            if (list.getItems().stream().allMatch(Item::isEveryDay)) continue;
+            StringJoiner counts = new StringJoiner(",");
+            for (DayOfWeek day : DayOfWeek.values()) {
+                counts.add(String.valueOf(list.getItems().stream().filter(i -> i.isAvailableOn(day)).count()));
+            }
+            dayCounts.put(list.getId(), counts.toString());
+        }
+
         model.addAttribute("user", user.get());
-        model.addAttribute("itemLists", orderService.getVisibleItemLists());
+        model.addAttribute("itemLists", itemLists);
+        model.addAttribute("itemListDayCounts", dayCounts);
         model.addAttribute("today", LocalDate.now());
         model.addAttribute("locations", FoodOrder.Location.values());
         model.addAttribute("lastPaypalLink", lastOrder.map(FoodOrder::getPaypalLink).orElse(null));
@@ -266,6 +282,7 @@ public class OrderController {
                               @RequestParam(required = false) String paidByName,
                               @RequestParam(required = false) String orderType,
                               @RequestParam(required = false) BigDecimal splitTotal,
+                              @RequestParam(required = false, defaultValue = "false") boolean importMenu,
                               HttpServletRequest request) {
         Optional<AppUser> user = currentUser(request);
         if (user.isEmpty()) return "redirect:/";
@@ -292,6 +309,12 @@ public class OrderController {
 
         FoodOrder order = orderService.createOrder(placeName, orderDate, user.get(), listId, loc,
                 paypalLink, weroLink, paidByName, type, splitTotal);
+
+        // "Fill the new list from a PDF, photo or website": continue with the menu import
+        if (importMenu && order.getItemList() != null
+                && order.getItemList().getCreator().getId().equals(user.get().getId())) {
+            return "redirect:/orders/itemlist/" + order.getItemList().getId() + "/import?orderId=" + order.getId();
+        }
         return "redirect:/orders/" + order.getId();
     }
 
@@ -462,6 +485,8 @@ public class OrderController {
     public String addItem(@PathVariable Long listId,
                           @RequestParam String name,
                           @RequestParam BigDecimal price,
+                          @RequestParam(required = false) String description,
+                          @RequestParam(required = false) List<DayOfWeek> days,
                           @RequestParam(required = false) String imageUrl,
                           @RequestParam(required = false) MultipartFile imageFile,
                           @RequestParam(required = false) Long orderId,
@@ -469,7 +494,7 @@ public class OrderController {
         Optional<AppUser> user = currentUser(request);
         if (user.isEmpty()) return "redirect:/";
 
-        orderService.addItem(listId, name, price, imageUrl, imageFile);
+        orderService.addItem(listId, name, price, description, days, imageUrl, imageFile);
 
         if (orderId != null) return "redirect:/orders/" + orderId;
         return "redirect:/orders/itemlist/" + listId + "/items";
@@ -590,6 +615,24 @@ public class OrderController {
         mySelection.ifPresent(sel ->
                 sel.getItems().forEach(si -> itemQuantities.put(si.getItem().getId(), si.getQuantity()))
         );
+        // Menu of the order's weekday: items offered that day, plus anything the current
+        // user already picked (e.g. before the date was changed) so it can't vanish
+        // silently on the next save. The rest is listed for the owner only.
+        DayOfWeek orderDay = order.getOrderDate().getDayOfWeek();
+        List<Item> menuItems = new ArrayList<>();
+        List<Item> otherDayItems = new ArrayList<>();
+        boolean listHasDayItems = false;
+        if (order.getItemList() != null) {
+            for (Item item : order.getItemList().getItems()) {
+                if (!item.isEveryDay()) listHasDayItems = true;
+                if (item.isAvailableOn(orderDay) || itemQuantities.containsKey(item.getId())) {
+                    menuItems.add(item);
+                } else {
+                    otherDayItems.add(item);
+                }
+            }
+        }
+
         Map<Long, java.math.BigDecimal> lineTotals = new java.util.HashMap<>();
         mySelection.ifPresent(sel ->
                 sel.getItems().forEach(si ->
@@ -647,6 +690,12 @@ public class OrderController {
         model.addAttribute("iParticipate", mySelection.map(orderService::isParticipant).orElse(false));
         model.addAttribute("splitShare", orderService.getSplitShare(order));
         model.addAttribute("itemQuantities", itemQuantities);
+        model.addAttribute("menuItems", menuItems);
+        model.addAttribute("otherDayItems", otherDayItems);
+        model.addAttribute("listHasDayItems", listHasDayItems);
+        model.addAttribute("orderDay", orderDay);
+        model.addAttribute("orderDayName", Weekdays.fullName(orderDay));
+        model.addAttribute("weekdayOptions", Weekdays.OPTIONS);
         model.addAttribute("lineTotals", lineTotals);
         model.addAttribute("participantTotals", participantTotals);
         model.addAttribute("grandTotal", total.add(order.getTipAmount() != null ? order.getTipAmount() : java.math.BigDecimal.ZERO));
@@ -739,6 +788,7 @@ public class OrderController {
         model.addAttribute("itemList", listOpt.get());
         model.addAttribute("item", itemOpt.get());
         model.addAttribute("orderId", orderId);
+        model.addAttribute("weekdayOptions", Weekdays.OPTIONS);
         return "item-edit";
     }
 
@@ -747,6 +797,8 @@ public class OrderController {
                            @PathVariable Long itemId,
                            @RequestParam String name,
                            @RequestParam BigDecimal price,
+                           @RequestParam(required = false) String description,
+                           @RequestParam(required = false) List<DayOfWeek> days,
                            @RequestParam(required = false) String imageUrl,
                            @RequestParam(required = false) MultipartFile imageFile,
                            @RequestParam(required = false) Long orderId,
@@ -756,7 +808,7 @@ public class OrderController {
 
         Optional<ItemList> listOpt = orderService.findItemList(listId);
         if (listOpt.isPresent() && listOpt.get().getCreator().getId().equals(user.get().getId())) {
-            orderService.updateItem(itemId, name, price, imageUrl, imageFile);
+            orderService.updateItem(itemId, name, price, description, days, imageUrl, imageFile);
         }
 
         if (orderId != null) return "redirect:/orders/" + orderId;
