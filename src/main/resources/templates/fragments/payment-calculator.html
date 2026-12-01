@@ -6,21 +6,34 @@
      an order (PayPal, Wero, cash), filters it and adds it up. Opened by the
      "Calculator" button, the shortcut Alt+C (⌥C on a Mac) or the link
      /orders/dashboard?calculator. Data comes from /orders/payment-calculator/data when
-     the dialog opens; js/payment-calculator.js does the rest. Nothing is saved. -->
+     the dialog opens; js/payment-calculator.js does the rest. Nothing is saved.
+     "Share" switches the dialog to a preview of a short summary (an image drawn in the
+     browser, plus the same as text) that only lists what is ticked and the total. -->
 <div th:fragment="modal" class="modal fade" id="paymentCalculatorModal" tabindex="-1"
      aria-labelledby="paymentCalculatorTitle" aria-hidden="true"
-     th:attr="data-url=@{/orders/payment-calculator/data},data-order-url=@{/orders/}">
+     th:attr="data-url=@{/orders/payment-calculator/data},data-order-url=@{/orders/},data-user=${user?.name},data-logo=@{/images/logo.png}">
     <div class="modal-dialog modal-lg modal-dialog-scrollable modal-fullscreen-sm-down">
         <div class="modal-content">
             <div class="modal-header">
-                <h5 class="modal-title fw-bold" id="paymentCalculatorTitle">
-                    <i class="bi bi-calculator"></i> Payment calculator
+                <button type="button" id="calcShareBack" class="btn btn-link p-0 me-2 text-reset calc-back d-none"
+                        title="Back to the calculator" aria-label="Back to the calculator">
+                    <i class="bi bi-arrow-left"></i>
+                </button>
+                <!-- me-auto on the title keeps Share and the close button on the right,
+                     also in the share view where Share is hidden -->
+                <h5 class="modal-title fw-bold me-auto" id="paymentCalculatorTitle">
+                    <span id="calcTitleMain"><i class="bi bi-calculator"></i> Payment calculator</span>
+                    <span id="calcTitleShare" class="d-none">Share summary</span>
                 </h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                <button type="button" id="calcShareOpen" class="btn btn-outline-primary btn-sm"
+                        title="Share a short summary of what is ticked and the total" disabled>
+                    <i class="bi bi-share"></i> Share
+                </button>
+                <button type="button" class="btn-close ms-2" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
 
             <div class="modal-body">
-                <div class="calc-intro small mb-3">
+                <div class="calc-intro small mb-3" id="calcIntro">
                     <i class="bi bi-info-circle"></i>
                     Filter and add up payments from orders, e.g. to see how much money was paid to you
                     via PayPal, Wero or cash and still needs to be passed on.
@@ -147,19 +160,46 @@
                     <!-- Free amount: the "calculator" part -->
                     <div class="calc-section">
                         <label for="calcAdjust" class="form-label fw-semibold mb-1">Adjustment (±)</label>
-                        <div class="input-group input-group-sm calc-adjust">
-                            <span class="input-group-text">€</span>
-                            <input type="number" step="0.01" inputmode="decimal" id="calcAdjust"
-                                   class="form-control" placeholder="e.g. -20.00"/>
+                        <div class="calc-adjust-row">
+                            <div class="input-group input-group-sm calc-adjust">
+                                <span class="input-group-text">€</span>
+                                <input type="number" step="0.01" inputmode="decimal" id="calcAdjust"
+                                       class="form-control" placeholder="e.g. -20.00"/>
+                            </div>
+                            <label class="visually-hidden" for="calcAdjustNote">Note for the adjustment</label>
+                            <input type="text" id="calcAdjustNote" class="form-control form-control-sm calc-adjust-note"
+                                   maxlength="80" autocomplete="off"
+                                   placeholder="Note (optional), e.g. cash handed over on Friday"/>
                         </div>
-                        <div class="form-text">For example, cash you already handed over (negative) or an extra amount.</div>
+                        <div class="form-text">
+                            For example, cash you already handed over (negative) or an extra amount.
+                            The note is shown next to it, also in the shared summary.
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Share: preview of the summary for the person you pay (drawn by the script) -->
+                <div id="calcShareView" class="d-none">
+                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+                        <span class="small text-muted">Only what is ticked, and how it adds up to the total.</span>
+                        <div class="d-flex flex-wrap gap-2" role="radiogroup" aria-label="Detail">
+                            <input type="radio" class="btn-check" name="calcShareDetail" id="calcShareDetailPeople"
+                                   value="people" autocomplete="off"/>
+                            <label class="btn btn-outline-secondary calc-chip" for="calcShareDetailPeople">With people</label>
+                            <input type="radio" class="btn-check" name="calcShareDetail" id="calcShareDetailOrders"
+                                   value="orders" autocomplete="off"/>
+                            <label class="btn btn-outline-secondary calc-chip" for="calcShareDetailOrders">Orders only</label>
+                        </div>
+                    </div>
+                    <div class="calc-share-preview">
+                        <img id="calcShareImage" class="calc-share-image" alt="Payment summary"/>
                     </div>
                 </div>
             </div>
 
             <!-- Result, always visible below the scrolling list -->
             <div class="modal-footer calc-footer">
-                <div class="calc-summary w-100">
+                <div class="calc-summary w-100" id="calcSummary">
                     <div class="calc-summary-line">
                         <span>Payments <span class="text-muted" id="calcPaymentCount"></span></span>
                         <span id="calcPaymentsTotal">€0.00</span>
@@ -177,13 +217,38 @@
                         <span id="calcOwedTotal">€0.00</span>
                     </div>
                     <div class="calc-summary-line d-none" id="calcAdjustLine">
-                        <span>Adjustment</span>
+                        <span class="calc-summary-label">Adjustment <span class="text-muted fst-italic" id="calcAdjustNoteText"></span></span>
                         <span id="calcAdjustTotal">€0.00</span>
                     </div>
                     <div class="calc-summary-total">
                         <span>Total</span>
                         <span id="calcTotal">€0.00</span>
                     </div>
+                    <!-- Who pays whom: the total in words, without a minus -->
+                    <div class="calc-payout d-none" id="calcPayoutLine">
+                        <span class="calc-summary-label"><i class="bi bi-arrow-right"></i> <span id="calcPayoutText"></span></span>
+                        <span id="calcPayoutAmount"></span>
+                    </div>
+                </div>
+
+                <!-- Share actions; each button only shows when the browser supports it -->
+                <div class="calc-share-actions d-none" id="calcShareActions">
+                    <button type="button" id="calcShareText" class="btn btn-outline-secondary btn-sm"
+                            title="Copy the summary as text, e.g. for a chat message">
+                        <i class="bi bi-card-text"></i> <span>Copy text</span>
+                    </button>
+                    <a id="calcShareDownload" class="btn btn-outline-secondary btn-sm" download="payment-summary.png"
+                       href="#" title="Save the summary as an image (PNG)">
+                        <i class="bi bi-download"></i> <span>Save image</span>
+                    </a>
+                    <button type="button" id="calcShareCopy" class="btn btn-outline-secondary btn-sm d-none"
+                            title="Copy the image, then paste it into a chat or an email">
+                        <i class="bi bi-copy"></i> <span>Copy image</span>
+                    </button>
+                    <button type="button" id="calcShareSend" class="btn btn-primary btn-sm d-none"
+                            title="Send the image with another app">
+                        <i class="bi bi-box-arrow-up"></i> <span>Share…</span>
+                    </button>
                 </div>
             </div>
         </div>
