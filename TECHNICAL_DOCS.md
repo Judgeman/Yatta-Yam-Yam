@@ -226,6 +226,23 @@ Nachricht im Chat `#lunch` der Symbolics-Kommandozeile (siehe [Easter Egg: Symbo
 | `text`      | String        | Eine Zeile, höchstens 500 Zeichen, ohne Steuerzeichen          |
 | `createdAt` | LocalDateTime | Automatisch gesetzt via `@PrePersist`                          |
 
+### PaymentEvent
+
+Eine Änderung des Zahlungsstatus einer Teilnahme, für die versteckte Seite [Letzte Transaktionen](#letzte-transaktionen-versteckte-seite). `OrderService` schreibt sie bei jeder Bezahlt-Markierung und jeder Rücknahme (`/pay`, `/unpay`, `/owner-paid`, `/owner-unpaid`); ein erneuter Klick, der nichts ändert, wird nicht gespeichert. Namen und Betrag werden so gespeichert, wie sie in dem Moment waren.
+
+| Feld          | Typ            | Beschreibung                                                    |
+|---------------|----------------|-----------------------------------------------------------------|
+| `id`          | Long (PK)      |                                                                 |
+| `createdAt`   | LocalDateTime  | Automatisch gesetzt via `@PrePersist`                           |
+| `order`       | FoodOrder (FK) | Zugehörige Bestellung                                           |
+| `selectionId` | Long           | ID der `UserOrderSelection`, bewusst ohne Fremdschlüssel: eine Auswahl kann später gelöscht werden (alle Artikel entfernt, Cost split verlassen) |
+| `participant` | String         | Wessen Anteil                                                   |
+| `markedBy`    | String         | Wer geklickt hat: der Teilnehmer selbst oder der Ersteller      |
+| `payee`       | String         | Empfänger des Geldes (`OrderService.getPayee`)                  |
+| `amount`      | BigDecimal     | Eigene Artikel + Trinkgeld- bzw. Kostenanteil in diesem Moment  |
+| `method`      | PaymentMethod  | Zahlungsart; bei einer Rücknahme die zurückgenommene            |
+| `action`      | Action         | `PAID` (selbst markiert), `PAID_BY_OWNER` (vom Ersteller markiert), `UNDONE` (selbst zurückgenommen), `UNDONE_BY_OWNER` (vom Ersteller zurückgenommen) |
+
 ---
 
 ## 5. Authentifizierung & Session
@@ -285,6 +302,9 @@ Der Cookie hat eine Ablaufzeit von `Integer.MAX_VALUE` Sekunden (~68 Jahre), ist
 | GET     | `/version`         | Versionsseite (öffentlich)                         |
 | GET     | `/users`           | Nutzerstatistiken (nur für eingeloggte Nutzer)     |
 | GET     | `/themes`          | Alle Looks mit Vorschau-Links (versteckte Seite, nirgends verlinkt; nur für eingeloggte Nutzer) |
+| GET     | `/links`           | Übersicht aller versteckten Seiten, Links mit Parametern und geheimen Eingaben (versteckte Seite, nirgends verlinkt; nur für eingeloggte Nutzer) |
+
+Wer eine neue versteckte Seite oder Funktion einbaut, trägt sie auch in `links.html` ein, damit die Übersicht `/links` vollständig bleibt.
 
 ### Jahresrückblick (`WrappedController`)
 
@@ -337,6 +357,9 @@ Der Cookie hat eine Ablaufzeit von `Integer.MAX_VALUE` Sekunden (~68 Jahre), ist
 | POST    | `/orders/selection/{selId}/unpay`         | Nutzer nimmt eigene Bezahlt-Markierung zurück |
 | POST    | `/orders/selection/{selId}/owner-paid`    | Ersteller bestätigt Zahlung eines Nutzers     |
 | POST    | `/orders/selection/{selId}/owner-unpaid`  | Ersteller widerruft Zahlungsbestätigung       |
+| GET     | `/orders/last-transactions`               | Letzte Transaktionen: wer wann was als bezahlt markiert oder zurückgenommen hat (versteckte Seite, nirgends verlinkt); optional `?days=7\|30\|90\|365\|0`, `payee=<Name>`, `method=CASH\|PAYPAL\|WERO` |
+
+Jede der vier POST-Aktionen speichert ein `PaymentEvent`, wenn sich der Status dadurch ändert.
 
 ### Kontakte (`ContactController`, Präfix `/contacts`)
 
@@ -478,6 +501,18 @@ Der Knopf „Calculator“ neben „New Order“ öffnet ein Pop-up, das Zahlung
 Technik: Das Pop-up ist das Fragment `fragments/payment-calculator.html`, die Logik steckt in `static/js/payment-calculator.js`. Bei jedem Öffnen lädt es `GET /orders/payment-calculator/data` (`PaymentCalculatorService`; Beträge in Cent, damit der Browser ohne Rundungsfehler rechnet); gefiltert und summiert wird im Browser. Filter und Schalter merkt sich der Browser in `localStorage` (`yy-payment-calculator`), abgewählte Zahlungen nur, solange die Seite offen ist. Auf dem Handy ist der Filterbereich anfangs eingeklappt; ein Badge zeigt die Zahl aktiver Filter.
 
 Fußzeile und geteilte Zusammenfassung holen ihre Zahlen beide aus `collect()` und zeigen so immer dieselbe Summe. Die Zusammenfassung zeichnet der Browser auf ein Canvas (`paintSummary`, 560 CSS-Pixel breit in doppelter Auflösung, immer hell, egal welcher Look aktiv ist, mit einem Ausschnitt aus `logo.png`; sehr lange Listen werden mit geringerer Auflösung gezeichnet, damit das Canvas unter dem Größenlimit von Safari auf dem Handy bleibt) und hält sie schon vor dem Klick als PNG-`Blob` bereit, weil Safari nur direkt im Klick teilt. Kein Server, keine Bibliothek. Die Wahl „With people“/„Orders only“ steht im selben `localStorage`-Eintrag (`shareDetail`). Den Namen des Betrachters liefert das Attribut `data-user` am Pop-up.
+
+### Letzte Transaktionen (versteckte Seite)
+
+Bei vielen offenen Bestellungen verliert man leicht den Überblick, wer etwas als bezahlt markiert hat – und eine Markierung heißt nicht, dass das Geld wirklich angekommen ist. Die Seite `/orders/last-transactions` (nirgends verlinkt, nur nach Login) listet deshalb jede Bezahlt-Markierung und jede Rücknahme mit Zeitpunkt, damit der Empfänger sie mit PayPal, Wero oder der Barkasse abgleichen kann. Kam das Geld nicht an, öffnet man über den Link die Bestellung und nimmt die Markierung dort zurück („Unmark paid“). Die Seite selbst ändert keine Daten und steht allen Nutzern zur Verfügung.
+
+- **Liste:** alle `PaymentEvent`s des gewählten Zeitraums, neueste zuerst: Zeitpunkt, Teilnehmer → Empfänger, Bestellung (verlinkt), Betrag, Zahlungsart und Status „Marked paid“ bzw. „Taken back“ mit der Person, die geklickt hat („(owner)“ = Ersteller). Eine Markierung, die später zurückgenommen wurde, ist ausgegraut, der Betrag durchgestrichen, dazu der Hinweis „taken back later“.
+- **Nicht gelistet:** Anteile des Empfängers selbst – niemand bezahlt sich selbst (wie bei `getOpenDebts`).
+- **Filter** (GET-Parameter, wirken sofort beim Ändern): *Period* (7, 30 – Standard –, 90 Tage, 12 Monate, alles), *Paid to* (Empfänger, ohne Beachtung der Groß-/Kleinschreibung; der eigene Name trägt „(me)“), *Payment type*. Ungültige Werte werden ignoriert.
+- **Summen:** Zahl und Summe der Markierungen in der Liste, die noch bestehen, insgesamt und je Zahlungsart – zum Vergleich mit dem PayPal- bzw. Wero-Verlauf.
+- **„Marked as paid earlier“:** Markierungen von vor Einführung der Seite haben keinen Zeitpunkt. Bezahlte Teilnahmen ohne ein einziges `PaymentEvent` stehen deshalb in einem eigenen Abschnitt darunter, solange ihre Bestellung den Status CLOSED hat. *Paid to* und *Payment type* gelten auch hier, *Period* nicht.
+
+Technik: Die Daten liefert `TransactionService` (nur lesend), die Seite ist `last-transactions.html`; die Badges der Zahlungsarten kommen aus `fragments/payment-method.html`. Auf dem Handy wandern Zahlungsart und Status in die Nachbarzellen, damit die Tabelle nicht seitlich scrollt.
 
 ### Nutzerstatistiken
 
@@ -630,7 +665,7 @@ Yatta-Yam-Yam/
     │   ├── controller/
     │   │   ├── ChatController.java           # Chat der Symbolics-Kommandozeile (JSON)
     │   │   ├── ContactController.java        # Kontaktbuch: Liste, Anlegen, Bearbeiten, Löschen
-    │   │   ├── LoginController.java          # Cookie-Login, Nutzer-Flow, /users, /version
+    │   │   ├── LoginController.java          # Cookie-Login, Nutzer-Flow, /users, /version, /themes, /links
     │   │   ├── OrderController.java          # Bestellungen, Auswahl, Zahlungen, Artikelverwaltung
     │   │   └── WrappedController.java        # Jahresrückblick /wrapped
     │   ├── model/
@@ -641,6 +676,7 @@ Yatta-Yam-Yam/
     │   │   ├── Item.java                     # Einzelner Menüartikel
     │   │   ├── ItemList.java                 # Menüliste (Sammlung von Items)
     │   │   ├── OrderNote.java                # Notiz eines Nutzers zu einer Bestellung (privat oder öffentlich)
+    │   │   ├── PaymentEvent.java             # Änderung des Zahlungsstatus (für „Last transactions“)
     │   │   ├── SelectionItem.java            # Verbindet UserOrderSelection mit Item + Menge
     │   │   └── UserOrderSelection.java       # Nutzerauswahl für eine Bestellung
     │   ├── repository/
@@ -651,6 +687,7 @@ Yatta-Yam-Yam/
     │   │   ├── ItemListRepository.java
     │   │   ├── ItemRepository.java
     │   │   ├── OrderNoteRepository.java
+    │   │   ├── PaymentEventRepository.java
     │   │   ├── SelectionItemRepository.java
     │   │   └── UserOrderSelectionRepository.java
     │   └── service/
@@ -660,6 +697,7 @@ Yatta-Yam-Yam/
     │       ├── OrderNoteService.java         # Notizen: speichern, löschen, Sichtbarkeit
     │       ├── OrderService.java             # Bestelllogik, Kostenberechnung, Zahlungen
     │       ├── PaymentCalculatorService.java # Daten für den Zahlungsrechner (nur lesend)
+    │       ├── TransactionService.java       # Daten für „Last transactions“ (nur lesend)
     │       └── WrappedService.java           # Zahlen für den Jahresrückblick
     └── resources/
         ├── application.properties
@@ -722,6 +760,8 @@ Yatta-Yam-Yam/
             ├── contacts.html                 # Kontaktbuch (Liste mit Standortfilter)
             ├── contact-edit.html             # Kontakt anlegen / bearbeiten
             ├── itemlists.html                # Versteckte Seite: alle Menülisten + Sichtbarkeitsschalter
+            ├── links.html                    # Versteckte Seite: Übersicht aller versteckten Seiten und Funktionen
+            ├── last-transactions.html        # Versteckte Seite: letzte Bezahlt-Markierungen und Rücknahmen
             ├── themes.html                   # Versteckte Seite: alle Looks mit Vorschau-Links
             ├── users.html                    # Nutzerstatistiken
             ├── version.html                  # Versionsinfo
@@ -730,6 +770,7 @@ Yatta-Yam-Yam/
             └── fragments/
                 ├── open-debt-badge.html      # Rotes Badge mit offenem Betrag neben dem Namen
                 ├── payment-calculator.html   # Pop-up „Payment calculator“ auf dem Dashboard
+                ├── payment-method.html       # Badge für eine Zahlungsart (PayPal, Wero, Cash)
                 └── theme.html                # Einbindung im <head>: Theme-Skripte und -Styles, im Januar der Wrapped-Hinweis
 ```
 

@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8"/>
+    <link rel="icon" type="image/svg+xml" href="/images/favicon.svg"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1"/>
+    <title>Hidden Links – Yatta-Yam-Yam</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"/>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css"/>
+    <link rel="stylesheet" th:href="@{/css/style.css}"/>
+    <link rel="stylesheet" th:href="@{/css/dashboard.css}"/>
+    <style>
+        .hl-icon {
+            font-size: 1.35rem;
+            line-height: 1.2;
+            width: 1.75rem;
+            flex-shrink: 0;
+            text-align: center;
+        }
+        .hl-path {
+            font-size: 0.8rem;
+            word-break: break-all;
+        }
+    </style>
+    <th:block th:replace="~{fragments/theme :: head}"></th:block>
+</head>
+<body>
+
+<nav class="navbar navbar-expand-lg navbar-dark sticky-top">
+    <div class="container">
+        <a class="navbar-brand fw-bold" th:href="@{/orders/dashboard}">Yatta-Yam-Yam</a>
+        <div class="d-flex align-items-center gap-3">
+            <a th:href="@{/}" class="d-flex align-items-center gap-2 text-decoration-none">
+                <div class="user-badge">
+                    <span th:text="${#strings.toUpperCase(#strings.substring(user.name,0,1))}">A</span>
+                </div>
+                <span class="text-white fw-semibold" th:text="${user.name}">Name</span>
+                <span th:replace="~{fragments/open-debt-badge :: badge}"></span>
+            </a>
+        </div>
+    </div>
+</nav>
+
+<!-- Hidden page (not linked anywhere): every hidden page, link parameter and secret input
+     of the app in one place. When adding a hidden feature, list it here too. -->
+<div class="container py-4" style="max-width: 900px;">
+    <div class="d-flex justify-content-between align-items-center gap-3 mb-4">
+        <div>
+            <h2 class="fw-bold mb-1"><i class="bi bi-signpost-split"></i> Hidden Links</h2>
+            <p class="text-muted mb-0">Everything Yatta-Yam-Yam doesn't link to. Keep this page to yourself&nbsp;😉</p>
+        </div>
+        <a th:href="@{/orders/dashboard}" class="btn btn-outline-secondary btn-sm text-nowrap">
+            <i class="bi bi-arrow-left"></i> Dashboard
+        </a>
+    </div>
+
+    <!-- ── Pages ──────────────────────────────────────────────────────────── -->
+    <h5 class="fw-bold mb-2">Hidden pages</h5>
+    <div class="list-group shadow-sm mb-4">
+        <a th:href="@{/orders/last-transactions}" class="list-group-item list-group-item-action d-flex gap-3 py-3">
+            <i class="bi bi-arrow-left-right hl-icon text-primary"></i>
+            <div class="flex-grow-1">
+                <div class="d-flex flex-wrap align-items-baseline column-gap-2">
+                    <span class="fw-semibold">Last transactions</span>
+                    <code class="hl-path">/orders/last-transactions</code>
+                </div>
+                <div class="small text-muted">Who marked which share as paid or took it back, and when. To check
+                    against PayPal, Wero or the cash box.</div>
+            </div>
+            <i class="bi bi-chevron-right text-muted align-self-center"></i>
+        </a>
+        <a th:href="@{/users}" class="list-group-item list-group-item-action d-flex gap-3 py-3">
+            <i class="bi bi-people hl-icon text-primary"></i>
+            <div class="flex-grow-1">
+                <div class="d-flex flex-wrap align-items-baseline column-gap-2">
+                    <span class="fw-semibold">Users</span>
+                    <code class="hl-path">/users</code>
+                </div>
+                <div class="small text-muted">Statistics for everyone: orders joined, total spent, open payments
+                    and amounts due.</div>
+            </div>
+            <i class="bi bi-chevron-right text-muted align-self-center"></i>
+        </a>
+        <a th:href="@{/orders/itemlists}" class="list-group-item list-group-item-action d-flex gap-3 py-3">
+            <i class="bi bi-list-check hl-icon text-primary"></i>
+            <div class="flex-grow-1">
+                <div class="d-flex flex-wrap align-items-baseline column-gap-2">
+                    <span class="fw-semibold">Item lists</span>
+                    <code class="hl-path">/orders/itemlists</code>
+                </div>
+                <div class="small text-muted">All menu lists. Hide the ones created by mistake from the
+                    “New Order” form, or bring them back.</div>
+            </div>
+            <i class="bi bi-chevron-right text-muted align-self-center"></i>
+        </a>
+        <a th:href="@{/themes}" class="list-group-item list-group-item-action d-flex gap-3 py-3">
+            <i class="bi bi-palette hl-icon text-primary"></i>
+            <div class="flex-grow-1">
+                <div class="d-flex flex-wrap align-items-baseline column-gap-2">
+                    <span class="fw-semibold">Themes</span>
+                    <code class="hl-path">/themes</code>
+                </div>
+                <div class="small text-muted">Every look with its dates, visitors and call word, and a link to
+                    preview it.</div>
+            </div>
+            <i class="bi bi-chevron-right text-muted align-self-center"></i>
+        </a>
+        <a th:href="@{/wrapped}" class="list-group-item list-group-item-action d-flex gap-3 py-3">
+            <i class="bi bi-gift hl-icon text-primary"></i>
+            <div class="flex-grow-1">
+                <div class="d-flex flex-wrap align-items-baseline column-gap-2">
+                    <span class="fw-semibold">Wrapped</span>
+                    <code class="hl-path">/wrapped</code>
+                </div>
+                <div class="small text-muted">The year-end review of every past year. Only January shows a link
+                    to it.</div>
+            </div>
+            <i class="bi bi-chevron-right text-muted align-self-center"></i>
+        </a>
+    </div>
+
+    <!-- ── Links with a parameter ─────────────────────────────────────────── -->
+    <h5 class="fw-bold mb-2">Links with a twist</h5>
+    <div class="list-group shadow-sm mb-4">
+        <a th:href="@{/orders/dashboard?calculator}" class="list-group-item list-group-item-action d-flex gap-3 py-3">
+            <i class="bi bi-calculator hl-icon text-primary"></i>
+            <div class="flex-grow-1">
+                <div class="d-flex flex-wrap align-items-baseline column-gap-2">
+                    <span class="fw-semibold">Payment calculator</span>
+                    <code class="hl-path">/orders/dashboard?calculator</code>
+                </div>
+                <div class="small text-muted">Opens the dashboard with the payment calculator already open.</div>
+            </div>
+            <i class="bi bi-chevron-right text-muted align-self-center"></i>
+        </a>
+        <div class="list-group-item d-flex gap-3 py-3">
+            <i class="bi bi-gift hl-icon text-primary"></i>
+            <div class="flex-grow-1">
+                <div class="d-flex flex-wrap align-items-baseline column-gap-2">
+                    <span class="fw-semibold">Wrapped preview</span>
+                    <code class="hl-path">/wrapped?preview=on</code>
+                </div>
+                <div class="small text-muted mb-2">Shows Wrapped as if it were already 1 January, including the
+                    current year so far. Only for you, until the browser session ends.</div>
+                <div class="d-flex flex-wrap gap-2">
+                    <a th:href="@{/wrapped(preview='on')}" class="btn btn-outline-primary btn-sm">Start preview</a>
+                    <a th:href="@{/wrapped(preview='off')}" class="btn btn-outline-secondary btn-sm">End preview</a>
+                </div>
+            </div>
+        </div>
+        <div class="list-group-item d-flex gap-3 py-3">
+            <i class="bi bi-eye hl-icon text-primary"></i>
+            <div class="flex-grow-1">
+                <div class="d-flex flex-wrap align-items-baseline column-gap-2">
+                    <span class="fw-semibold">Preview a look</span>
+                    <code class="hl-path">?theme=…</code>
+                </div>
+                <div class="small text-muted mb-2">Add <code>?theme=pizza</code> (or any other look) to any page,
+                    e.g. <code>/orders/dashboard?theme=pizza</code>. The preview lasts while the tab is open;
+                    <code>?theme=default</code> ends it. All names are on the Themes page.</div>
+                <div class="d-flex flex-wrap gap-2">
+                    <a th:href="@{/themes}" class="btn btn-outline-primary btn-sm">All looks</a>
+                    <a th:href="@{/orders/dashboard(theme='default')}" class="btn btn-outline-secondary btn-sm">Back to the normal look</a>
+                </div>
+            </div>
+        </div>
+        <div class="list-group-item d-flex gap-3 py-3">
+            <i class="bi bi-terminal hl-icon text-primary"></i>
+            <div class="flex-grow-1">
+                <div class="d-flex flex-wrap align-items-baseline column-gap-2">
+                    <span class="fw-semibold">Symbolics mode</span>
+                    <code class="hl-path">?theme=symbolics</code>
+                </div>
+                <div class="small text-muted mb-2">The retro terminal look with a command line that takes
+                    commands. Stays on in this browser until it is switched off.</div>
+                <div class="d-flex flex-wrap gap-2">
+                    <a th:href="@{/orders/dashboard(theme='symbolics')}" class="btn btn-outline-primary btn-sm">Switch on</a>
+                    <a th:href="@{/orders/dashboard(theme='default')}" class="btn btn-outline-secondary btn-sm">Switch off</a>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ── Secret inputs ──────────────────────────────────────────────────── -->
+    <h5 class="fw-bold mb-2">Secret inputs</h5>
+    <div class="list-group shadow-sm mb-4">
+        <div class="list-group-item d-flex gap-3 py-3">
+            <i class="bi bi-keyboard hl-icon text-primary"></i>
+            <div class="flex-grow-1">
+                <div class="fw-semibold">Type <kbd>symbolics</kbd></div>
+                <div class="small text-muted">Anywhere outside a text field: switches the Symbolics mode on or off.
+                    On a phone: tap the version badge on the <a th:href="@{/version}">release notes</a> 7 times.</div>
+            </div>
+        </div>
+        <div class="list-group-item d-flex gap-3 py-3">
+            <i class="bi bi-terminal hl-icon text-primary"></i>
+            <div class="flex-grow-1">
+                <div class="fw-semibold">Type <kbd>HELP</kbd> in the Symbolics command line</div>
+                <div class="small text-muted">Lists the commands, among them <kbd>CHAT</kbd> (#lunch, the chat for
+                    everyone logged in) and <kbd>TALK</kbd> (the kitchen bot). Some commands aren't listed&nbsp;…</div>
+            </div>
+        </div>
+        <div class="list-group-item d-flex gap-3 py-3">
+            <i class="bi bi-calculator hl-icon text-primary"></i>
+            <div class="flex-grow-1">
+                <div class="fw-semibold"><kbd>Alt</kbd>+<kbd>C</kbd> on the dashboard <span class="text-muted fw-normal">(Mac: <kbd>⌥</kbd><kbd>C</kbd>)</span></div>
+                <div class="small text-muted">Opens the payment calculator.</div>
+            </div>
+        </div>
+        <div class="list-group-item d-flex gap-3 py-3">
+            <i class="bi bi-balloon hl-icon text-primary"></i>
+            <div class="flex-grow-1">
+                <div class="fw-semibold">Call words</div>
+                <div class="small text-muted">While a seasonal look is on, typing its call word sends a visitor
+                    across the screen. The call words are on the <a th:href="@{/themes}">Themes</a> page.</div>
+            </div>
+        </div>
+    </div>
+
+    <div class="version-footer"><a th:href="@{/version}" th:text="'v' + ${@environment.getProperty('spring.application.version')}">v?</a></div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>

@@ -226,6 +226,23 @@ A message in the `#lunch` chat of the Symbolics command line (see [Easter egg: S
 | `text`      | String        | One line, at most 500 characters, no control characters        |
 | `createdAt` | LocalDateTime | Set automatically via `@PrePersist`                            |
 
+### PaymentEvent
+
+One change of a participation's payment status, for the hidden page [Last transactions](#last-transactions-hidden-page). `OrderService` writes one for every marking as paid and every take-back (`/pay`, `/unpay`, `/owner-paid`, `/owner-unpaid`); a repeated click that changes nothing is not stored. Names and the amount are stored as they were at that moment.
+
+| Field         | Type           | Description                                                     |
+|---------------|----------------|-----------------------------------------------------------------|
+| `id`          | Long (PK)      |                                                                 |
+| `createdAt`   | LocalDateTime  | Set automatically via `@PrePersist`                             |
+| `order`       | FoodOrder (FK) | The order                                                       |
+| `selectionId` | Long           | Id of the `UserOrderSelection`, deliberately without a foreign key: a selection can be deleted later (all items removed, left a cost split) |
+| `participant` | String         | Whose share it is                                               |
+| `markedBy`    | String         | Who clicked: the participant or the creator                     |
+| `payee`       | String         | Who receives the money (`OrderService.getPayee`)                |
+| `amount`      | BigDecimal     | Own items + tip share or cost share at that moment              |
+| `method`      | PaymentMethod  | Payment method; on a take-back, the one taken back              |
+| `action`      | Action         | `PAID` (marked by the participant), `PAID_BY_OWNER` (marked by the creator), `UNDONE` (taken back by the participant), `UNDONE_BY_OWNER` (taken back by the creator) |
+
 ---
 
 ## 5. Authentication & Session
@@ -285,6 +302,9 @@ The cookie has an expiry of `Integer.MAX_VALUE` seconds (~68 years), is `HttpOnl
 | GET    | `/version`           | Version page (public)                               |
 | GET    | `/users`             | User statistics (logged-in users only)              |
 | GET    | `/themes`            | All looks with preview links (hidden page, not linked anywhere; logged-in users only) |
+| GET    | `/links`             | Overview of all hidden pages, links with parameters and secret inputs (hidden page, not linked anywhere; logged-in users only) |
+
+Whoever adds a new hidden page or feature lists it in `links.html` too, so the overview at `/links` stays complete.
 
 ### Year-end review (`WrappedController`)
 
@@ -337,6 +357,9 @@ The cookie has an expiry of `Integer.MAX_VALUE` seconds (~68 years), is `HttpOnl
 | POST   | `/orders/selection/{selId}/unpay`         | User reverts their own paid mark                  |
 | POST   | `/orders/selection/{selId}/owner-paid`    | Creator confirms payment for a user               |
 | POST   | `/orders/selection/{selId}/owner-unpaid`  | Creator reverts payment confirmation              |
+| GET    | `/orders/last-transactions`               | Last transactions: who marked what as paid or took it back, and when (hidden page, not linked anywhere); optional `?days=7\|30\|90\|365\|0`, `payee=<name>`, `method=CASH\|PAYPAL\|WERO` |
+
+Each of the four POST actions stores a `PaymentEvent` when it changes the status.
 
 ### Contacts (`ContactController`, prefix `/contacts`)
 
@@ -478,6 +501,18 @@ The "Calculator" button next to "New Order" opens a dialog that lists payments f
 Technical: the dialog is the fragment `fragments/payment-calculator.html`, the logic lives in `static/js/payment-calculator.js`. Every time it opens it loads `GET /orders/payment-calculator/data` (`PaymentCalculatorService`; amounts in cents so the browser adds them up without rounding errors); filtering and adding up happen in the browser. The browser remembers the filters and switches in `localStorage` (`yy-payment-calculator`), unticked payments only while the page is open. On phones the filter block starts collapsed; a badge shows the number of active filters.
 
 The footer and the shared summary both take their figures from `collect()`, so they always show the same total. The summary is drawn in the browser on a canvas (`paintSummary`, 560 CSS pixels wide at twice the resolution, always light whatever look is active, with a cut-out of `logo.png`; very long lists are drawn at a lower resolution so the canvas stays below the size limit of mobile Safari) and kept as a PNG `Blob` before anything is clicked, because Safari only shares directly inside the click. No server, no library. The choice "With people"/"Orders only" is stored in the same `localStorage` entry (`shareDetail`). The viewer's name comes from the attribute `data-user` on the dialog.
+
+### Last transactions (hidden page)
+
+With many open orders it is easy to lose track of who marked something as paid — and a marking doesn't mean the money actually arrived. The page `/orders/last-transactions` (not linked anywhere, only after login) therefore lists every marking as paid and every take-back with its time, so the payee can check them against PayPal, Wero or the cash box. If the money didn't arrive, the link opens the order, where the marking can be taken back ("Unmark paid"). The page itself changes no data and is available to all users.
+
+- **List:** all `PaymentEvent`s of the chosen period, newest first: time, participant → payee, order (linked), amount, payment method and status "Marked paid" or "Taken back" with the person who clicked ("(owner)" = creator). A marking that was taken back later is greyed out with the amount struck through and the note "taken back later".
+- **Not listed:** shares of the payee themselves — nobody pays themselves (as in `getOpenDebts`).
+- **Filters** (GET parameters, applied as soon as they change): *Period* (7, 30 — default —, 90 days, 12 months, all time), *Paid to* (payee, case-insensitive; the viewer's own name carries "(me)"), *Payment type*. Invalid values are ignored.
+- **Totals:** count and sum of the markings in the list that are still in place, overall and per payment method — to compare with the PayPal or Wero history.
+- **"Marked as paid earlier":** markings from before the page existed have no time. Paid participations without a single `PaymentEvent` are therefore listed in a section of their own below, as long as their order has status CLOSED. *Paid to* and *Payment type* apply there too, *Period* doesn't.
+
+Technical: the data comes from `TransactionService` (read-only), the page is `last-transactions.html`; the payment method badges come from `fragments/payment-method.html`. On phones the payment method and status move into the neighbouring cells so the table doesn't scroll sideways.
 
 ### User statistics
 
@@ -630,7 +665,7 @@ Yatta-Yam-Yam/
     │   ├── controller/
     │   │   ├── ChatController.java           # Chat of the Symbolics command line (JSON)
     │   │   ├── ContactController.java        # Contact book: list, create, edit, delete
-    │   │   ├── LoginController.java          # Cookie login, user flow, /users, /version
+    │   │   ├── LoginController.java          # Cookie login, user flow, /users, /version, /themes, /links
     │   │   ├── OrderController.java          # Orders, selections, payments, item management
     │   │   └── WrappedController.java        # Year-end review /wrapped
     │   ├── model/
@@ -641,6 +676,7 @@ Yatta-Yam-Yam/
     │   │   ├── Item.java                     # Single menu item
     │   │   ├── ItemList.java                 # Menu list (collection of items)
     │   │   ├── OrderNote.java                # A user's note on an order (private or public)
+    │   │   ├── PaymentEvent.java             # Change of a payment status (for "Last transactions")
     │   │   ├── SelectionItem.java            # Links UserOrderSelection to Item + quantity
     │   │   └── UserOrderSelection.java       # User's selection for an order
     │   ├── repository/
@@ -651,6 +687,7 @@ Yatta-Yam-Yam/
     │   │   ├── ItemListRepository.java
     │   │   ├── ItemRepository.java
     │   │   ├── OrderNoteRepository.java
+    │   │   ├── PaymentEventRepository.java
     │   │   ├── SelectionItemRepository.java
     │   │   └── UserOrderSelectionRepository.java
     │   └── service/
@@ -660,6 +697,7 @@ Yatta-Yam-Yam/
     │       ├── OrderNoteService.java         # Notes: save, delete, visibility
     │       ├── OrderService.java             # Order logic, cost calculation, payments
     │       ├── PaymentCalculatorService.java # Data for the payment calculator (read-only)
+    │       ├── TransactionService.java       # Data for "Last transactions" (read-only)
     │       └── WrappedService.java           # Figures for the year-end review
     └── resources/
         ├── application.properties
@@ -722,6 +760,8 @@ Yatta-Yam-Yam/
             ├── contacts.html                 # Contact book (list with location filter)
             ├── contact-edit.html             # Create / edit contact
             ├── itemlists.html                # Hidden page: all menu lists + visibility toggle
+            ├── links.html                    # Hidden page: overview of all hidden pages and features
+            ├── last-transactions.html        # Hidden page: latest markings as paid and take-backs
             ├── themes.html                   # Hidden page: all looks with preview links
             ├── users.html                    # User statistics
             ├── version.html                  # Version info
@@ -730,6 +770,7 @@ Yatta-Yam-Yam/
             └── fragments/
                 ├── open-debt-badge.html      # Red badge with the open amount next to the name
                 ├── payment-calculator.html   # "Payment calculator" dialog on the dashboard
+                ├── payment-method.html       # Badge for a payment method (PayPal, Wero, Cash)
                 └── theme.html                # <head> include: theme scripts and styles, in January the Wrapped hint
 ```
 

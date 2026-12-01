@@ -22,6 +22,7 @@ public class OrderService {
     private final ItemRepository itemRepo;
     private final UserOrderSelectionRepository selectionRepo;
     private final SelectionItemRepository selectionItemRepo;
+    private final PaymentEventRepository paymentEventRepo;
 
     private static final String UPLOAD_DIR = "uploads/";
 
@@ -29,12 +30,14 @@ public class OrderService {
                         ItemListRepository itemListRepo,
                         ItemRepository itemRepo,
                         UserOrderSelectionRepository selectionRepo,
-                        SelectionItemRepository selectionItemRepo) {
+                        SelectionItemRepository selectionItemRepo,
+                        PaymentEventRepository paymentEventRepo) {
         this.orderRepo = orderRepo;
         this.itemListRepo = itemListRepo;
         this.itemRepo = itemRepo;
         this.selectionRepo = selectionRepo;
         this.selectionItemRepo = selectionItemRepo;
+        this.paymentEventRepo = paymentEventRepo;
     }
 
     // ── Orders ────────────────────────────────────────────────────────────────
@@ -269,29 +272,52 @@ public class OrderService {
         });
     }
 
+    // Every change of the payment status is also recorded as a PaymentEvent (who, when,
+    // how much, how) for the list of last transactions. Repeated clicks that change
+    // nothing are not recorded.
+
+    /** Only called for the participant's own selection (checked by the controller). */
     public void markSelfPaid(Long selectionId, UserOrderSelection.PaymentMethod method) {
         selectionRepo.findById(selectionId).ifPresent(sel -> {
+            boolean changed = !sel.isPaid() || sel.getPaymentMethod() != method;
             sel.setPaid(true);
             sel.setPaymentMethod(method);
             selectionRepo.save(sel);
+            if (changed) recordPaymentEvent(sel, PaymentEvent.Action.PAID, sel.getUser().getName(), method);
         });
     }
 
+    /** Only called by the order's creator (checked by the controller). */
     public void markPaidByOwner(Long selectionId, UserOrderSelection.PaymentMethod method) {
         selectionRepo.findById(selectionId).ifPresent(sel -> {
+            boolean changed = !sel.isMarkedPaidByOwner() || sel.getPaymentMethod() != method;
             sel.setMarkedPaidByOwner(true);
             sel.setPaymentMethod(method);
             selectionRepo.save(sel);
+            if (changed) recordPaymentEvent(sel, PaymentEvent.Action.PAID_BY_OWNER,
+                    sel.getOrder().getCreator().getName(), method);
         });
     }
 
+    /** Only called by the order's creator (checked by the controller). */
     public void unmarkPaidByOwner(Long selectionId) {
         selectionRepo.findById(selectionId).ifPresent(sel -> {
+            boolean wasPaid = sel.isPaid() || sel.isMarkedPaidByOwner();
+            UserOrderSelection.PaymentMethod previous = sel.getPaymentMethod();
             sel.setMarkedPaidByOwner(false);
             sel.setPaid(false);
             sel.setPaymentMethod(null);
             selectionRepo.save(sel);
+            if (wasPaid) recordPaymentEvent(sel, PaymentEvent.Action.UNDONE_BY_OWNER,
+                    sel.getOrder().getCreator().getName(), previous);
         });
+    }
+
+    private void recordPaymentEvent(UserOrderSelection sel, PaymentEvent.Action action, String markedBy,
+                                    UserOrderSelection.PaymentMethod method) {
+        FoodOrder order = sel.getOrder();
+        BigDecimal amount = sel.getSubtotal().add(getPerPersonCharge(order));
+        paymentEventRepo.save(new PaymentEvent(sel, action, markedBy, getPayee(order), amount, method));
     }
 
     public List<UserOrderSelection> getSelectionsForOrder(FoodOrder order) {
@@ -409,11 +435,15 @@ public class OrderService {
         return paidBy != null && !paidBy.isBlank() ? paidBy.trim() : order.getCreator().getName();
     }
 
+    /** Only called for the participant's own selection (checked by the controller). */
     public void unpaySelf(Long selectionId) {
         selectionRepo.findById(selectionId).ifPresent(sel -> {
+            boolean wasPaid = sel.isPaid();
+            UserOrderSelection.PaymentMethod previous = sel.getPaymentMethod();
             sel.setPaid(false);
             sel.setPaymentMethod(null);
             selectionRepo.save(sel);
+            if (wasPaid) recordPaymentEvent(sel, PaymentEvent.Action.UNDONE, sel.getUser().getName(), previous);
         });
     }
 
