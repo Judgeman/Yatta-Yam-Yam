@@ -43,13 +43,9 @@ mvn spring-boot:run
 
 Then open: [http://localhost:8080](http://localhost:8080)
 
-### H2 Console (optional, for debugging)
+### H2 Console
 
-[http://localhost:8080/h2-console](http://localhost:8080/h2-console)
-
-- JDBC URL: `jdbc:h2:mem:nameappdb`
-- Username: `sa`
-- Password: *(empty)*
+Switched off (`spring.h2.console.enabled=false`). To look into the database, use the H2 shell instead; see "H2 Console" in [TECHNICAL_DOCS_EN.md](TECHNICAL_DOCS_EN.md).
 
 ---
 

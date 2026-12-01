@@ -239,7 +239,7 @@ Spring Security protects all routes. Only these are publicly accessible (without
 - `/version`
 - `/error` (error page, see below)
 
-Every other request – including the name entry on `/` and the H2 console – redirects visitors who have not entered the password to `/login`. There they enter the shared access password; the username `yatta` is a hidden field in the form. The account is configured in `application.properties`:
+Every other request – including the name entry on `/` – redirects visitors who have not entered the password to `/login`. There they enter the shared access password; the username `yatta` is a hidden field in the form. The account is configured in `application.properties`:
 ```
 spring.security.user.name=yatta
 spring.security.user.password=${YATTA_YAM_YAM_PASSWORD}
@@ -548,6 +548,7 @@ All settings are in `src/main/resources/application.properties`.
 | `server.port`                            | `38443`                                                |
 | `spring.datasource.url`                  | `jdbc:h2:file:./data/yatta_yam_yam_db` (persistent)   |
 | `spring.jpa.hibernate.ddl-auto`          | `update` (schema updated automatically on startup)     |
+| `spring.h2.console.enabled`              | `false` (H2 console switched off, see below)           |
 | `spring.security.user.name`              | `yatta`                                                |
 | `spring.security.user.password`          | From environment variable `YATTA_YAM_YAM_PASSWORD`     |
 | `spring.servlet.multipart.max-file-size` | `100MB`                                                |
@@ -565,10 +566,21 @@ Uploaded item and contact images are stored under `uploads/` in the working dire
 
 ### H2 Console
 
-Available at `http://localhost:38443/h2-console`:
-- JDBC URL: `jdbc:h2:file:./data/yatta_yam_yam_db`
-- Username: `sa`
-- Password: *(empty)*
+The H2 web console is switched off (`spring.h2.console.enabled=false`); after the password, `/h2-console` shows the 404 page. It was not usable when switched on either: Spring Security rejected submitting its login form ("Connect", `POST /h2-console/login.do`) with 403 for lack of a CSRF token, and its frames would then have failed on `X-Frame-Options: DENY`. Making it work would have given everyone with the shared password full SQL access to the production database – and, through H2 features like `CREATE ALIAS`, the ability to run code on the server.
+
+Instead, open the database file with H2's command-line shell. It is in the H2 JAR that Maven downloads to `~/.m2/repository/com/h2database/h2/<version>/` when building; use the app's version (Spring Boot 3.2.3 brings H2 2.2.224). Credentials: user `sa`, empty password. While the app is running, the file is locked ("Database may be already in use"). So:
+
+- **Read only, without stopping the app:** copy the file and open the copy. It shows the state at copy time; changes to the copy do not reach the app.
+  ```bash
+  cp data/yatta_yam_yam_db.mv.db /tmp/yym_copy.mv.db
+  java -cp h2-2.2.224.jar org.h2.tools.Shell -url jdbc:h2:file:/tmp/yym_copy -user sa -password ""
+  ```
+- **Change data:** stop the app, open the original file from the app's working directory, then start the app again.
+  ```bash
+  java -cp h2-2.2.224.jar org.h2.tools.Shell -url jdbc:h2:file:./data/yatta_yam_yam_db -user sa -password ""
+  ```
+
+The shell then shows an `sql>` prompt (statements end with `;`, e.g. `SELECT COUNT(*) FROM APP_USER;`, exit with `quit`). With `-sql "SELECT COUNT(*) FROM APP_USER"` it runs a single statement and exits.
 
 ---
 
