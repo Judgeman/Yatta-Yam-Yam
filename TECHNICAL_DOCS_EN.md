@@ -1,7 +1,7 @@
 # Yatta-Yam-Yam – Technical Documentation
 
 **Version:** 1.14.0  
-**Date:** November 2026
+**Date:** December 2026
 
 ---
 
@@ -105,6 +105,8 @@ FoodOrder ──── 1:n ──► UserOrderSelection ──── 1:n ──�
   │ n:1                                               n:1 │
   ▼                                                       ▼
 ItemList ──── 1:n ──────────────────────────────────► Item
+
+FoodOrder ──── 1:n ──► OrderNote ◄── n:1 ──── AppUser   (at most one note per user and order)
 ```
 
 ### AppUser
@@ -199,6 +201,19 @@ Contact book entry (e.g. a restaurant or delivery service). Independent of the o
 | `selection` | UserOrderSelection   | Parent selection                   |
 | `item`      | Item                 | Selected dish                      |
 | `quantity`  | int                  | Quantity ordered                   |
+
+### OrderNote
+
+A user's note on an order, whether or not they take part in it. There is at most one note per user and order (unique constraint on `order_id` + `user_id`, table `order_note`).
+
+| Field        | Type          | Description                                                      |
+|--------------|---------------|------------------------------------------------------------------|
+| `id`         | Long (PK)     |                                                                  |
+| `order`      | FoodOrder     | Parent order                                                     |
+| `user`       | AppUser       | Author                                                           |
+| `text`       | String        | Free text with line breaks, at most 1000 characters (`OrderNote.MAX_LENGTH`) |
+| `publicNote` | boolean       | `true`: everyone sees the note; `false` (default): only the author |
+| `updatedAt`  | LocalDateTime | Set automatically via `@PrePersist` / `@PreUpdate`               |
 
 ### ChatMessage
 
@@ -298,6 +313,8 @@ The cookie has an expiry of `Integer.MAX_VALUE` seconds (~68 years), is `HttpOnl
 | POST   | `/orders/{id}/select`        | Save user's item selection                       |
 | POST   | `/orders/{id}/join`          | Cost split: join (status OPEN only)              |
 | POST   | `/orders/{id}/leave`         | Cost split: leave again (status OPEN only)       |
+| POST   | `/orders/{id}/note`          | Save own note (`text`, checkbox `publicNote`); an empty text deletes it |
+| POST   | `/orders/{id}/note/delete`   | Delete own note                                  |
 
 ### Items & Menu Lists
 
@@ -397,6 +414,16 @@ One person buys everything; there is no menu list and there are no items. Users 
 splitShare = splitTotal / numberOfParticipants
 // Rounding: UP to 2 decimal places, so the person who paid never loses cents
 ```
+
+### Notes
+
+Every user can write one note per order, whether or not they take part and whatever the order's status (closed and archived orders included). The "Public" checkbox decides who sees it: ticked, everyone; otherwise only the author (default). Not even the order's creator sees other people's private notes.
+
+- **Order detail:** a "Notes" card on the right, above "All Participants". The own note comes first ("You", with "Edit"), then the public notes of the others in the order they were first written. Each has a "Public" or "Only you" badge and the time of its last change. Adding and editing use the same collapsible form; clearing the text and saving deletes the note (as does the "Delete" button). After saving, the page jumps to `#notes`.
+- **Phone order:** the "Order at …" dialog lists every note the user may see below the item table (their own private one with a lock), so that e.g. "no onions" is not forgotten on the phone.
+- **Dashboard:** next to the participant count, a note icon shows how many notes of the order the user may see.
+
+`OrderNoteService` checks visibility on the server (`OrderNote.isVisibleTo`); other people's private notes never reach the template. On saving, the text is trimmed, line breaks are normalised to `\n` and it is cut to 1000 characters.
 
 ---
 
@@ -568,7 +595,7 @@ Application available at: `http://localhost:38443`
 
 ```bash
 mvn package
-java -DYATTA_YAM_YAM_PASSWORD=yourPassword -jar target/yatta-yam-yam-1.13.0.jar
+java -DYATTA_YAM_YAM_PASSWORD=yourPassword -jar target/yatta-yam-yam-1.14.0.jar
 ```
 
 ---
@@ -601,6 +628,7 @@ Yatta-Yam-Yam/
     │   │   ├── FoodOrder.java                # Order entity (incl. status and location enums)
     │   │   ├── Item.java                     # Single menu item
     │   │   ├── ItemList.java                 # Menu list (collection of items)
+    │   │   ├── OrderNote.java                # A user's note on an order (private or public)
     │   │   ├── SelectionItem.java            # Links UserOrderSelection to Item + quantity
     │   │   └── UserOrderSelection.java       # User's selection for an order
     │   ├── repository/
@@ -610,12 +638,14 @@ Yatta-Yam-Yam/
     │   │   ├── FoodOrderRepository.java
     │   │   ├── ItemListRepository.java
     │   │   ├── ItemRepository.java
+    │   │   ├── OrderNoteRepository.java
     │   │   ├── SelectionItemRepository.java
     │   │   └── UserOrderSelectionRepository.java
     │   └── service/
     │       ├── AppUserService.java           # Create/rename users, statistics
     │       ├── ChatService.java              # Chat: messages, limits, cleanup, who is online
     │       ├── ContactService.java           # Save contacts (incl. image upload), delete
+    │       ├── OrderNoteService.java         # Notes: save, delete, visibility
     │       ├── OrderService.java             # Order logic, cost calculation, payments
     │       ├── PaymentCalculatorService.java # Data for the payment calculator (read-only)
     │       └── WrappedService.java           # Figures for the year-end review
