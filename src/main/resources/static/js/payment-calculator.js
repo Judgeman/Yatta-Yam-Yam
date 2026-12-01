@@ -598,6 +598,11 @@
         return isFinite(value) ? Math.round(value * 100) : 0;
     }
 
+    // What the adjustment is for, e.g. "cash handed over on Friday" (one line, trimmed)
+    function adjustmentNote() {
+        return String(byId('calcAdjustNote').value || '').replace(/\s+/g, ' ').trim();
+    }
+
     // What is ticked right now and what it adds up to. The footer and the shared
     // summary both come from here, so they always show the same total.
     function collect() {
@@ -606,7 +611,8 @@
             paymentCount: 0, paymentsTotal: 0,
             unpaidCount: 0, unpaidTotal: 0,
             debtsTotal: 0, owedTotal: 0,
-            adjustment: adjustmentCents()
+            adjustment: adjustmentCents(),
+            adjustmentNote: adjustmentNote()
         };
         orderViews.forEach(function (view) {
             var rows = view.rows.map(function (r) { return r.payment; })
@@ -692,6 +698,8 @@
         byId('calcOwedTotal').textContent = money(-s.owedTotal);
         byId('calcAdjustLine').classList.toggle('d-none', s.adjustment === 0);
         byId('calcAdjustTotal').textContent = money(s.adjustment, true);
+        byId('calcAdjustNoteText').textContent = s.adjustmentNote;
+        byId('calcAdjustLine').title = s.adjustmentNote;
         byId('calcTotal').textContent = money(s.total);
         byId('calcTotal').classList.toggle('text-danger', s.total < 0);
 
@@ -811,7 +819,7 @@
             parts.push({label: 'Owed to me (' + s.owed.length + ')', amount: money(-s.owedTotal)});
         }
         if (s.adjustment) {
-            parts.push({label: 'Adjustment', amount: money(s.adjustment, true)});
+            parts.push({label: 'Adjustment', note: s.adjustmentNote, amount: money(s.adjustment, true)});
         }
         doc.parts = parts.length > 1 || s.adjustment ? parts : [];
         return doc;
@@ -830,7 +838,7 @@
             lines.push('');
         });
         doc.parts.forEach(function (part) {
-            lines.push(part.label + ': ' + part.amount);
+            lines.push(part.label + (part.note ? ' (' + part.note + ')' : '') + ': ' + part.amount);
         });
         lines.push('Total: ' + doc.total);
         return lines.join('\n');
@@ -855,6 +863,31 @@
         return chars.slice(0, lo).join('').replace(/\s+$/, '') + '…';
     }
 
+    // Breaks text into lines that fit the width, at spaces; whatever doesn't fit into
+    // maxLines ends up on the last line, cut with "…"
+    function wrapText(ctx, text, maxWidth, maxLines) {
+        var words = text.split(' ');
+        var lines = [];
+        var line = '';
+        while (words.length) {
+            var candidate = line ? line + ' ' + words[0] : words[0];
+            if (!line || ctx.measureText(candidate).width <= maxWidth) {
+                line = candidate;
+                words.shift();
+            } else {
+                lines.push(line);
+                line = '';
+            }
+        }
+        if (line) {
+            lines.push(line);
+        }
+        if (lines.length > maxLines) {
+            lines = lines.slice(0, maxLines - 1).concat([lines.slice(maxLines - 1).join(' ')]);
+        }
+        return lines.map(function (l) { return fitText(ctx, l, maxWidth); });
+    }
+
     // Lays out the summary and, with draw set, paints it; returns the height in CSS pixels.
     // Called once to measure (on a throwaway canvas) and once to draw.
     function paintSummary(ctx, doc, draw) {
@@ -863,8 +896,8 @@
         var R = W - 28;      // right edge, amounts are aligned to it
         var y = 0;
 
-        function font(size, weight) {
-            ctx.font = (weight || 400) + ' ' + size + 'px ' + SHARE_FONT;
+        function font(size, weight, style) {
+            ctx.font = (style ? style + ' ' : '') + (weight || 400) + ' ' + size + 'px ' + SHARE_FONT;
         }
         function width(text) {
             return ctx.measureText(text).width;
@@ -979,8 +1012,24 @@
         // How it adds up
         doc.parts.forEach(function (part) {
             font(14);
+            var labelWidth = width(part.label);
+            var amountWidth = width(part.amount);
             text(part.label, L, y + 15, INK.muted);
             text(part.amount, R, y + 15, INK.soft, 'right');
+            if (part.note) {
+                // The adjustment's note, in italics: next to the label if it fits, else below
+                var noteLeft = L + labelWidth + 8;
+                font(14, 400, 'italic');
+                if (width(part.note) <= R - amountWidth - 16 - noteLeft) {
+                    text(part.note, noteLeft, y + 15, INK.soft);
+                } else {
+                    font(13, 400, 'italic');
+                    wrapText(ctx, part.note, R - L, 2).forEach(function (line) {
+                        y += 19;
+                        text(line, L, y + 15, INK.soft);
+                    });
+                }
+            }
             y += 22;
         });
         if (doc.parts.length) {
@@ -1303,6 +1352,7 @@
     });
 
     byId('calcAdjust').addEventListener('input', update);
+    byId('calcAdjustNote').addEventListener('input', update);
 
     // Share
     byId('calcShareOpen').addEventListener('click', function () {

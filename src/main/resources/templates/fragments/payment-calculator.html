@@ -158,12 +158,21 @@
                     <!-- Free amount: the "calculator" part -->
                     <div class="calc-section">
                         <label for="calcAdjust" class="form-label fw-semibold mb-1">Adjustment (±)</label>
-                        <div class="input-group input-group-sm calc-adjust">
-                            <span class="input-group-text">€</span>
-                            <input type="number" step="0.01" inputmode="decimal" id="calcAdjust"
-                                   class="form-control" placeholder="e.g. -20.00"/>
+                        <div class="calc-adjust-row">
+                            <div class="input-group input-group-sm calc-adjust">
+                                <span class="input-group-text">€</span>
+                                <input type="number" step="0.01" inputmode="decimal" id="calcAdjust"
+                                       class="form-control" placeholder="e.g. -20.00"/>
+                            </div>
+                            <label class="visually-hidden" for="calcAdjustNote">Note for the adjustment</label>
+                            <input type="text" id="calcAdjustNote" class="form-control form-control-sm calc-adjust-note"
+                                   maxlength="80" autocomplete="off"
+                                   placeholder="Note (optional), e.g. cash handed over on Friday"/>
                         </div>
-                        <div class="form-text">For example, cash you already handed over (negative) or an extra amount.</div>
+                        <div class="form-text">
+                            For example, cash you already handed over (negative) or an extra amount.
+                            The note is shown next to it, also in the shared summary.
+                        </div>
                     </div>
                 </div>
 
@@ -206,7 +215,7 @@
                         <span id="calcOwedTotal">€0.00</span>
                     </div>
                     <div class="calc-summary-line d-none" id="calcAdjustLine">
-                        <span>Adjustment</span>
+                        <span class="calc-summary-label">Adjustment <span class="text-muted fst-italic" id="calcAdjustNoteText"></span></span>
                         <span id="calcAdjustTotal">€0.00</span>
                     </div>
                     <div class="calc-summary-total">

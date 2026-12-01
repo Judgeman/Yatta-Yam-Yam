@@ -529,8 +529,20 @@
     padding-top: 12px;
 }
 
+.calc-adjust-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
 .calc-adjust {
+    flex: 0 1 220px;
     max-width: 220px;
+}
+
+.calc-adjust-note {
+    flex: 1 1 220px;
+    width: auto;
 }
 
 .calc-footer {
@@ -547,6 +559,14 @@
 
 .calc-summary-line {
     font-size: 14px;
+}
+
+/* A long adjustment note is cut, the amount stays visible */
+.calc-summary-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .calc-summary-total {
