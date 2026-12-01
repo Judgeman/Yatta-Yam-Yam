@@ -306,11 +306,12 @@ The cookie has an expiry of `Integer.MAX_VALUE` seconds (~68 years), is `HttpOnl
 
 ### Items & Menu Lists
 
+Only the list's creator may add, edit or delete items and rename the list; the item must also belong to the list in the URL. Items are managed on the order page: without an `orderId` these actions lead back to the dashboard.
+
 | Method | Path                                                    | Description                           |
 |--------|---------------------------------------------------------|---------------------------------------|
 | GET    | `/orders/itemlists`                                     | List all menu lists + toggle visibility (hidden page, not linked elsewhere) |
 | POST   | `/orders/itemlists/{listId}/visibility`                 | Show/hide a menu list                 |
-| GET    | `/orders/itemlist/{listId}/items`                       | Manage items in a list                |
 | POST   | `/orders/itemlist/{listId}/items/add`                   | Add item (`name`, `price`, optional `description`, `days` = weekdays, image) |
 | GET    | `/orders/itemlist/{listId}/items/{itemId}/edit`         | Edit item (form)                      |
 | POST   | `/orders/itemlist/{listId}/items/{itemId}/edit`         | Update item (same fields as adding)   |

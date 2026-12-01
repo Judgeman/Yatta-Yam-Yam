@@ -66,6 +66,24 @@ public class OrderController {
                 .findFirst();
     }
 
+    // ── Helper: item lists and their items may only be changed by the list's creator ──
+
+    private Optional<ItemList> ownItemList(Long listId, AppUser user) {
+        return orderService.findItemList(listId)
+                .filter(list -> list.getCreator() != null && list.getCreator().getId().equals(user.getId()));
+    }
+
+    /** The item, if it belongs to the list named in the URL and that list is the user's own. */
+    private Optional<Item> ownItem(Long listId, Long itemId, AppUser user) {
+        return ownItemList(listId, user).flatMap(list -> orderService.findItem(itemId)
+                .filter(item -> item.getItemList() != null && item.getItemList().getId().equals(list.getId())));
+    }
+
+    // Items are managed on the order page; without an order there is no item page to return to
+    private static String backToOrder(Long orderId) {
+        return orderId != null ? "redirect:/orders/" + orderId : "redirect:/orders/dashboard";
+    }
+
     // ── Dashboard ─────────────────────────────────────────────────────────────
 
     @GetMapping("/dashboard")
@@ -463,23 +481,7 @@ public class OrderController {
         return "redirect:/orders/" + id;
     }
 
-    // ── Manage items in item list ─────────────────────────────────────────────
-
-    @GetMapping("/itemlist/{listId}/items")
-    public String manageItems(@PathVariable Long listId, HttpServletRequest request, Model model) {
-        Optional<AppUser> user = currentUser(request);
-        if (user.isEmpty()) return "redirect:/";
-
-        Optional<ItemList> listOpt = orderService.findItemList(listId);
-        if (listOpt.isEmpty()) return "redirect:/orders/dashboard";
-
-        ItemList list = listOpt.get();
-        if (!list.getCreator().getId().equals(user.get().getId())) return "redirect:/orders/dashboard";
-
-        model.addAttribute("user", user.get());
-        model.addAttribute("itemList", list);
-        return "itemlist-manage";
-    }
+    // ── Manage items in item list (on the order page) ─────────────────────────
 
     @PostMapping("/itemlist/{listId}/items/add")
     public String addItem(@PathVariable Long listId,
@@ -494,10 +496,10 @@ public class OrderController {
         Optional<AppUser> user = currentUser(request);
         if (user.isEmpty()) return "redirect:/";
 
-        orderService.addItem(listId, name, price, description, days, imageUrl, imageFile);
-
-        if (orderId != null) return "redirect:/orders/" + orderId;
-        return "redirect:/orders/itemlist/" + listId + "/items";
+        if (ownItemList(listId, user.get()).isPresent()) {
+            orderService.addItem(listId, name, price, description, days, imageUrl, imageFile);
+        }
+        return backToOrder(orderId);
     }
 
     @PostMapping("/itemlist/{listId}/items/{itemId}/delete")
@@ -512,8 +514,7 @@ public class OrderController {
         boolean deleteFailed = false;
 
         try {
-            Optional<ItemList> listOpt = orderService.findItemList(listId);
-            if (listOpt.isPresent() && listOpt.get().getCreator().getId().equals(user.get().getId())) {
+            if (ownItem(listId, itemId, user.get()).isPresent()) {
                 orderService.deleteItem(itemId);
             }
         } catch (IllegalStateException e) {
@@ -525,8 +526,7 @@ public class OrderController {
             return buildOrderDetailModel(orderId, user.get(), model, false);
         }
 
-        if (orderId != null) return "redirect:/orders/" + orderId;
-        return "redirect:/orders/itemlist/" + listId + "/items";
+        return backToOrder(orderId);
     }
 
     // ── Save user selection ───────────────────────────────────────────────────
@@ -777,15 +777,11 @@ public class OrderController {
         Optional<AppUser> user = currentUser(request);
         if (user.isEmpty()) return "redirect:/";
 
-        Optional<ItemList> listOpt = orderService.findItemList(listId);
-        if (listOpt.isEmpty() || !listOpt.get().getCreator().getId().equals(user.get().getId()))
-            return "redirect:/orders/dashboard";
-
-        Optional<Item> itemOpt = orderService.findItem(itemId);
-        if (itemOpt.isEmpty()) return "redirect:/orders/dashboard";
+        Optional<Item> itemOpt = ownItem(listId, itemId, user.get());
+        if (itemOpt.isEmpty()) return backToOrder(orderId);
 
         model.addAttribute("user", user.get());
-        model.addAttribute("itemList", listOpt.get());
+        model.addAttribute("itemList", itemOpt.get().getItemList());
         model.addAttribute("item", itemOpt.get());
         model.addAttribute("orderId", orderId);
         model.addAttribute("weekdayOptions", Weekdays.OPTIONS);
@@ -806,13 +802,10 @@ public class OrderController {
         Optional<AppUser> user = currentUser(request);
         if (user.isEmpty()) return "redirect:/";
 
-        Optional<ItemList> listOpt = orderService.findItemList(listId);
-        if (listOpt.isPresent() && listOpt.get().getCreator().getId().equals(user.get().getId())) {
+        if (ownItem(listId, itemId, user.get()).isPresent()) {
             orderService.updateItem(itemId, name, price, description, days, imageUrl, imageFile);
         }
-
-        if (orderId != null) return "redirect:/orders/" + orderId;
-        return "redirect:/orders/itemlist/" + listId + "/items";
+        return backToOrder(orderId);
     }
 
     @PostMapping("/itemlist/{listId}/rename")
@@ -823,13 +816,8 @@ public class OrderController {
         Optional<AppUser> user = currentUser(request);
         if (user.isEmpty()) return "redirect:/";
 
-        orderService.findItemList(listId).ifPresent(list -> {
-            if (list.getCreator().getId().equals(user.get().getId()))
-                orderService.renameItemList(listId, name);
-        });
-
-        if (orderId != null) return "redirect:/orders/" + orderId;
-        return "redirect:/orders/dashboard";
+        ownItemList(listId, user.get()).ifPresent(list -> orderService.renameItemList(listId, name));
+        return backToOrder(orderId);
     }
 
     @PostMapping("/{id}/mark-ordered")

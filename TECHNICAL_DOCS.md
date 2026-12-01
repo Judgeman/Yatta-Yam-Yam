@@ -306,11 +306,12 @@ Der Cookie hat eine Ablaufzeit von `Integer.MAX_VALUE` Sekunden (~68 Jahre), ist
 
 ### Artikel & Menülisten
 
+Artikel hinzufügen, bearbeiten, löschen und Listen umbenennen darf nur der Ersteller der Liste; der Artikel muss außerdem zur Liste in der URL gehören. Artikel werden auf der Bestellseite verwaltet: Ohne `orderId` führen diese Aktionen zurück zum Dashboard.
+
 | Methode | Pfad                                                    | Beschreibung                        |
 |---------|---------------------------------------------------------|-------------------------------------|
 | GET     | `/orders/itemlists`                                     | Alle Menülisten auflisten + Sichtbarkeit umschalten (versteckte Seite, nirgends verlinkt) |
 | POST    | `/orders/itemlists/{listId}/visibility`                 | Menüliste ein-/ausblenden           |
-| GET     | `/orders/itemlist/{listId}/items`                       | Artikel einer Liste verwalten       |
 | POST    | `/orders/itemlist/{listId}/items/add`                   | Artikel hinzufügen (`name`, `price`, optional `description`, `days` = Wochentage, Bild) |
 | GET     | `/orders/itemlist/{listId}/items/{itemId}/edit`         | Artikel bearbeiten (Formular)       |
 | POST    | `/orders/itemlist/{listId}/items/{itemId}/edit`         | Artikel aktualisieren (Felder wie beim Hinzufügen) |
