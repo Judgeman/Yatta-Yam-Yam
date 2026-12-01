@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8"/>
+    <link rel="icon" type="image/svg+xml" href="/images/favicon.svg"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1"/>
+    <title>Import Menu – Yatta-Yam-Yam</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"/>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css"/>
+    <link rel="stylesheet" th:href="@{/css/style.css}"/>
+    <link rel="stylesheet" th:href="@{/css/dashboard.css}"/>
+    <th:block th:replace="~{fragments/theme :: head}"></th:block>
+</head>
+<body>
+
+<nav class="navbar navbar-expand-lg navbar-dark sticky-top">
+    <div class="container">
+        <a class="navbar-brand fw-bold" th:href="@{/orders/dashboard}">Yatta-Yam-Yam</a>
+    </div>
+</nav>
+
+<div class="container py-4" style="max-width: 780px;">
+    <a th:href="${orderId != null} ? @{'/orders/' + ${orderId}} : @{/orders/dashboard}"
+       class="btn btn-outline-secondary btn-sm mb-4">
+        <i class="bi bi-arrow-left"></i> Back
+    </a>
+
+    <!-- ── Step 1: choose the menu ── -->
+    <div class="card shadow-sm p-4 mb-4">
+        <h3 class="fw-bold mb-1">📄 Import Menu</h3>
+        <p class="text-muted mb-3">
+            Into the item list <strong th:text="${itemList.name}">List</strong>
+        </p>
+
+        <div class="small mb-3" th:classappend="${aiEnabled} ? 'text-success' : 'text-muted'">
+            <th:block th:if="${aiEnabled}">
+                <i class="bi bi-stars"></i>
+                Smart recognition is on: PDFs (also scanned ones), photos of a menu and websites are read
+                by Claude, including weekly lunch menus with dishes for certain days.
+            </th:block>
+            <th:block th:unless="${aiEnabled}">
+                <i class="bi bi-info-circle"></i>
+                Simple recognition: reads PDFs that contain text and websites. Photos and scanned PDFs need
+                the smart recognition, which is not set up on this server.
+            </th:block>
+        </div>
+
+        <div th:if="${error != null}" class="alert alert-danger d-flex gap-2" role="alert">
+            <i class="bi bi-exclamation-triangle mt-1"></i>
+            <div th:text="${error}">Error</div>
+        </div>
+
+        <!-- Kept as the restaurant's menu (book icon on the order) -->
+        <div th:if="${keptMenu != null}" class="alert alert-info d-flex gap-2 small py-2" role="status">
+            <i class="bi bi-book mt-1"></i>
+            <div>
+                <th:block th:text="${keptMenu.duplicate} ? 'This menu was already kept with the list: ' : 'Kept as the menu: '">Kept as the menu:</th:block>
+                <a th:href="${keptMenu.attachment.url}" target="_blank" rel="noopener noreferrer"
+                   class="text-break" th:text="${keptMenu.attachment.title}">speisekarte.pdf</a>.
+                Everyone can open it with the book icon on the order.
+            </div>
+        </div>
+        <div th:if="${keptMenuError != null}" class="alert alert-warning small py-2" role="status"
+             th:text="'Not kept as the menu: ' + ${keptMenuError}">Not kept.</div>
+
+        <div th:classappend="${result != null} ? 'collapse' : ''" id="sourceForms">
+            <ul class="nav nav-pills mb-3" role="tablist">
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link" type="button" data-bs-toggle="pill" data-bs-target="#tabFile"
+                            role="tab" id="tabFileBtn"
+                            th:classappend="${activeTab != 'url'} ? 'active' : ''">
+                        <i class="bi bi-file-earmark-pdf"></i> PDF or photo
+                    </button>
+                </li>
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link" type="button" data-bs-toggle="pill" data-bs-target="#tabUrl"
+                            role="tab" id="tabUrlBtn"
+                            th:classappend="${activeTab == 'url'} ? 'active' : ''">
+                        <i class="bi bi-globe"></i> Website
+                    </button>
+                </li>
+            </ul>
+
+            <div class="tab-content">
+                <div class="tab-pane fade" id="tabFile" role="tabpanel"
+                     th:classappend="${activeTab != 'url'} ? 'show active' : ''">
+                    <form th:action="@{'/orders/itemlist/' + ${itemList.id} + '/import/scan'}" method="post"
+                          enctype="multipart/form-data" class="scan-form">
+                        <input type="hidden" name="orderId" th:value="${orderId}"/>
+                        <input type="file" name="file" class="form-control" required
+                               accept=".pdf,application/pdf,image/*"/>
+                        <small class="text-muted d-block mt-1">
+                            The restaurant's PDF menu, or a photo of the menu (on a phone you can take one now).
+                            Up to 20 MB.
+                        </small>
+                        <div class="form-check mt-2">
+                            <input class="form-check-input" type="checkbox" name="keep" value="true"
+                                   id="keepFile" checked/>
+                            <label class="form-check-label small" for="keepFile">
+                                Also keep the file as the menu, so everyone can open it with the
+                                <i class="bi bi-book"></i> book icon on the order
+                            </label>
+                        </div>
+                        <button type="submit" class="btn btn-primary mt-3">
+                            <i class="bi bi-magic"></i> Read Menu
+                        </button>
+                    </form>
+                </div>
+                <div class="tab-pane fade" id="tabUrl" role="tabpanel"
+                     th:classappend="${activeTab == 'url'} ? 'show active' : ''">
+                    <form th:action="@{'/orders/itemlist/' + ${itemList.id} + '/import/scan'}" method="post"
+                          class="scan-form">
+                        <input type="hidden" name="orderId" th:value="${orderId}"/>
+                        <input type="text" name="url" class="form-control" required inputmode="url"
+                               th:value="${url}" placeholder="https://restaurant.example/speisekarte"/>
+                        <small class="text-muted d-block mt-1">
+                            The page with the menu, or the address of a PDF menu.
+                        </small>
+                        <div class="form-check mt-2">
+                            <input class="form-check-input" type="checkbox" name="keep" value="true"
+                                   id="keepLink" checked/>
+                            <label class="form-check-label small" for="keepLink">
+                                Also keep the address as a link to the menu (<i class="bi bi-book"></i> book icon on the order)
+                            </label>
+                        </div>
+                        <button type="submit" class="btn btn-primary mt-3">
+                            <i class="bi bi-magic"></i> Read Menu
+                        </button>
+                    </form>
+                </div>
+            </div>
+        </div>
+
+        <button th:if="${result != null}" class="btn btn-outline-secondary btn-sm align-self-start"
+                type="button" data-bs-toggle="collapse" data-bs-target="#sourceForms"
+                aria-controls="sourceForms" aria-expanded="false">
+            <i class="bi bi-arrow-repeat"></i> Read another menu
+        </button>
+    </div>
+
+    <!-- ── Step 2: check what was found ── -->
+    <div th:if="${result != null}" class="card shadow-sm p-4">
+        <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-2">
+            <div style="min-width: 0">
+                <h4 class="fw-bold mb-0">
+                    <th:block th:text="${result.form.rows.size()} == 1 ? '1 item found' : ${result.form.rows.size()} + ' items found'">12 items found</th:block>
+                </h4>
+                <div class="text-muted small text-break">
+                    <span th:if="${result.restaurantName != null}" th:text="${result.restaurantName} + ' · '">Pizzeria · </span>
+                    <span th:text="${result.sourceLabel}">menu.pdf</span>
+                </div>
+            </div>
+            <span class="badge" th:classappend="${result.usedAi} ? 'text-bg-success' : 'text-bg-secondary'">
+                <i class="bi" th:classappend="${result.usedAi} ? 'bi-stars' : 'bi-text-paragraph'"></i>
+                <span th:text="${result.usedAi} ? 'Smart recognition' : 'Simple recognition'">Smart</span>
+            </span>
+        </div>
+
+        <div th:unless="${result.warnings.empty}" class="alert alert-warning small py-2 mt-2 mb-3">
+            <div th:each="warning : ${result.warnings}" class="d-flex gap-2">
+                <i class="bi bi-info-circle"></i> <span th:text="${warning}">Warning</span>
+            </div>
+        </div>
+
+        <!-- Menus linked as PDF on the website -->
+        <div th:unless="${result.pdfLinks.empty}" class="mb-3">
+            <div class="small fw-semibold mb-1"><i class="bi bi-file-earmark-pdf"></i> PDF files on this page</div>
+            <div class="d-flex flex-column gap-1">
+                <form th:each="link : ${result.pdfLinks}"
+                      th:action="@{'/orders/itemlist/' + ${itemList.id} + '/import/scan'}" method="post"
+                      class="scan-form d-flex align-items-center gap-2">
+                    <input type="hidden" name="orderId" th:value="${orderId}"/>
+                    <input type="hidden" name="url" th:value="${link}"/>
+                    <button type="submit" class="btn btn-outline-primary btn-sm py-0 flex-shrink-0">Read</button>
+                    <a th:href="${link}" target="_blank" rel="noopener noreferrer"
+                       class="small text-truncate" th:text="${link}">link</a>
+                </form>
+            </div>
+        </div>
+
+        <p class="text-muted small mb-3" th:unless="${result.form.rows.empty}">
+            Check the items before adding them: untick what you don't want and correct names and prices.
+            Weekdays: none ticked means the item is offered every day.
+        </p>
+
+        <form th:action="@{'/orders/itemlist/' + ${itemList.id} + '/import/save'}" method="post" id="importForm">
+            <input type="hidden" name="orderId" th:value="${orderId}"/>
+
+            <div th:unless="${result.form.rows.empty}" class="d-flex gap-2 flex-wrap mb-2">
+                <button type="button" class="btn btn-outline-secondary btn-sm" id="tickAll">Tick all</button>
+                <button type="button" class="btn btn-outline-secondary btn-sm" id="untickAll">Untick all</button>
+            </div>
+
+            <div class="d-flex flex-column gap-2" id="importRows">
+                <div th:each="row, st : ${result.form.rows}" class="import-row">
+                    <div class="d-flex gap-2 align-items-start">
+                        <input class="form-check-input row-include flex-shrink-0" type="checkbox" value="true"
+                               th:name="'rows[' + ${st.index} + '].include'" th:checked="${row.include}"
+                               aria-label="Add this item"/>
+                        <div class="flex-grow-1" style="min-width: 0">
+                            <div class="row g-2">
+                                <div class="col-sm-8">
+                                    <input type="text" class="form-control form-control-sm fw-semibold" required
+                                           maxlength="255" aria-label="Name"
+                                           th:name="'rows[' + ${st.index} + '].name'" th:value="${row.name}"/>
+                                </div>
+                                <div class="col-sm-4">
+                                    <div class="input-group input-group-sm import-price">
+                                        <span class="input-group-text">€</span>
+                                        <input type="number" class="form-control" step="0.01" min="0" required
+                                               placeholder="Price" aria-label="Price"
+                                               th:name="'rows[' + ${st.index} + '].price'" th:value="${row.price}"/>
+                                    </div>
+                                </div>
+                                <div class="col-12">
+                                    <input type="text" class="form-control form-control-sm" maxlength="500"
+                                           placeholder="Description (optional)" aria-label="Description"
+                                           th:name="'rows[' + ${st.index} + '].description'"
+                                           th:value="${row.description}"/>
+                                </div>
+                                <div class="col-12 d-flex align-items-center gap-2 flex-wrap">
+                                    <div th:replace="~{fragments/weekdays :: toggles(${'rows[' + st.index + '].days'}, ${'r' + st.index}, ${row.days})}"></div>
+                                    <span th:if="${row.duplicate}" class="badge text-bg-secondary">already in the list</span>
+                                    <span th:if="${row.price == null or row.price.isEmpty()}" class="badge text-bg-warning">no price found</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Empty row for "Add a row" (%i% becomes the row index in JS; a placeholder with double underscores would clash with Thymeleaf preprocessing) -->
+            <template id="importRowTemplate">
+                <div class="import-row">
+                    <div class="d-flex gap-2 align-items-start">
+                        <input class="form-check-input row-include flex-shrink-0" type="checkbox" value="true"
+                               name="rows[%i%].include" checked aria-label="Add this item"/>
+                        <div class="flex-grow-1" style="min-width: 0">
+                            <div class="row g-2">
+                                <div class="col-sm-8">
+                                    <input type="text" class="form-control form-control-sm fw-semibold" required
+                                           maxlength="255" placeholder="Name" aria-label="Name" name="rows[%i%].name"/>
+                                </div>
+                                <div class="col-sm-4">
+                                    <div class="input-group input-group-sm import-price">
+                                        <span class="input-group-text">€</span>
+                                        <input type="number" class="form-control" step="0.01" min="0" required
+                                               placeholder="Price" aria-label="Price" name="rows[%i%].price"/>
+                                    </div>
+                                </div>
+                                <div class="col-12">
+                                    <input type="text" class="form-control form-control-sm" maxlength="500"
+                                           placeholder="Description (optional)" aria-label="Description"
+                                           name="rows[%i%].description"/>
+                                </div>
+                                <div class="col-12">
+                                    <div th:replace="~{fragments/weekdays :: toggles('rows[%i%].days', 'r%i%', null)}"></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </template>
+
+            <button type="button" class="btn btn-outline-secondary btn-sm mt-2" id="addRow">
+                <i class="bi bi-plus"></i> Add a row
+            </button>
+
+            <div class="d-grid mt-4">
+                <button type="submit" class="btn btn-primary btn-lg" id="importSubmit">
+                    Add <span id="importCount" th:text="${result.includedCount}">0</span>
+                    <span id="importNoun" th:text="${result.includedCount == 1} ? 'Item' : 'Items'">Items</span> to the List
+                </button>
+            </div>
+        </form>
+    </div>
+
+    <div class="version-footer"><a th:href="@{/version}" th:text="'v' + ${@environment.getProperty('spring.application.version')}">v?</a></div>
+</div>
+
+<!-- Shown while the server reads the menu -->
+<div class="import-busy" id="importBusy" role="status" aria-live="polite">
+    <div class="import-busy-box">
+        <div class="spinner-border text-primary mb-3" aria-hidden="true"></div>
+        <div class="fw-semibold">Reading the menu…</div>
+        <div class="text-muted small mt-1" th:if="${aiEnabled}">This can take up to a minute for long menus.</div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+    // Reading a menu takes a while: show it, and don't send the form twice
+    document.querySelectorAll('.scan-form').forEach(function (form) {
+        form.addEventListener('submit', function () {
+            document.getElementById('importBusy').classList.add('show');
+            form.querySelectorAll('button[type="submit"]').forEach(b => b.disabled = true);
+        });
+    });
+    // Back from the next page (bfcache): hide the overlay again
+    window.addEventListener('pageshow', function () {
+        document.getElementById('importBusy').classList.remove('show');
+        document.querySelectorAll('.scan-form button[type="submit"]').forEach(b => b.disabled = false);
+    });
+
+    const importForm = document.getElementById('importForm');
+    if (importForm) {
+        const rows = document.getElementById('importRows');
+
+        // Unticked rows are disabled: they are not sent and their empty fields don't block saving
+        function applyRow(row) {
+            const on = row.querySelector('.row-include').checked;
+            row.classList.toggle('import-row-off', !on);
+            row.querySelectorAll('input:not(.row-include)').forEach(input => input.disabled = !on);
+        }
+
+        function updateCount() {
+            const count = rows.querySelectorAll('.row-include:checked').length;
+            document.getElementById('importCount').textContent = count;
+            document.getElementById('importNoun').textContent = count === 1 ? 'Item' : 'Items';
+            document.getElementById('importSubmit').disabled = count === 0;
+        }
+
+        rows.addEventListener('change', function (e) {
+            if (e.target.classList.contains('row-include')) {
+                applyRow(e.target.closest('.import-row'));
+                updateCount();
+            }
+        });
+
+        function setAll(on) {
+            rows.querySelectorAll('.import-row').forEach(function (row) {
+                row.querySelector('.row-include').checked = on;
+                applyRow(row);
+            });
+            updateCount();
+        }
+        const tickAll = document.getElementById('tickAll');
+        if (tickAll) tickAll.addEventListener('click', () => setAll(true));
+        const untickAll = document.getElementById('untickAll');
+        if (untickAll) untickAll.addEventListener('click', () => setAll(false));
+
+        let nextIndex = rows.querySelectorAll('.import-row').length;
+        document.getElementById('addRow').addEventListener('click', function () {
+            const html = document.getElementById('importRowTemplate').innerHTML.replaceAll('%i%', nextIndex++);
+            rows.insertAdjacentHTML('beforeend', html);
+            const row = rows.lastElementChild;
+            applyRow(row);
+            updateCount();
+            row.querySelector('input[type="text"]').focus();
+        });
+
+        rows.querySelectorAll('.import-row').forEach(applyRow);
+        updateCount();
+    }
+</script>
+</body>
+</html>

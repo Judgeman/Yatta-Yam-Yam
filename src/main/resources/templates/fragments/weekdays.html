@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<body>
+
+<!-- Weekday toggle buttons (Mon–Sun) for the days an item is offered on.
+     None ticked means every day. Needs ${weekdayOptions} (Weekdays.OPTIONS) in the model.
+     fieldName: request parameter name, idPrefix: unique per toggle group on the page,
+     selected: collection of java.time.DayOfWeek that start ticked (or null). -->
+<th:block th:fragment="toggles(fieldName, idPrefix, selected)">
+    <div class="weekday-toggles" role="group" aria-label="Weekdays">
+        <th:block th:each="opt : ${weekdayOptions}">
+            <input type="checkbox" class="btn-check" autocomplete="off"
+                   th:name="${fieldName}" th:value="${opt.name}"
+                   th:id="${idPrefix + '_' + opt.name}"
+                   th:checked="${selected != null and selected.contains(opt.day)}"/>
+            <label class="btn btn-outline-secondary btn-sm weekday-toggle"
+                   th:for="${idPrefix + '_' + opt.name}"
+                   th:title="${opt.fullName}" th:text="${opt.shortName}">Mon</label>
+        </th:block>
+    </div>
+</th:block>
+
+</body>
+</html>

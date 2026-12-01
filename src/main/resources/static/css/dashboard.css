@@ -226,6 +226,126 @@
     word-break: break-word;
 }
 
+.item-description {
+    font-size: 12px;
+    color: var(--bs-secondary-color);
+    line-height: 1.3;
+    word-break: break-word;
+}
+
+/* ── Weekday menus: items offered on certain days only ── */
+.item-days-badge {
+    background: var(--yy-badge-ordered-bg);
+    color: var(--yy-badge-ordered-fg);
+    font-weight: 500;
+    font-size: 11px;
+}
+
+/* Picked before the order date changed, not on the menu that day */
+.item-days-badge.item-days-off {
+    background: var(--yy-badge-closed-bg);
+    color: var(--yy-badge-closed-fg);
+}
+
+.weekday-toggles {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+.weekday-toggle {
+    min-width: 42px;
+    padding: 2px 6px;
+    font-size: 12px;
+}
+
+/* ── Restaurant menu behind the book icon (order-detail.html, #menuModal) ── */
+.menu-book-count {
+    font-size: 12px;
+    font-weight: 600;
+    margin-left: 2px;
+}
+
+.menu-attachment {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--yy-divider);
+}
+
+.menu-attachment:last-child {
+    border-bottom: 0;
+}
+
+.menu-attachment-thumb {
+    width: 56px;
+    height: 56px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    border-radius: 8px;
+    background: var(--yy-surface-muted);
+    font-size: 26px;
+    text-decoration: none;
+}
+
+.menu-attachment-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.menu-attachment-thumb .bi-file-earmark-pdf { color: #dc3545; }
+.menu-attachment-thumb .bi-globe2 { color: var(--yy-accent-text); }
+
+/* ── Menu import (menu-import.html) ── */
+.import-row {
+    border: 1px solid var(--yy-border-soft);
+    border-radius: 10px;
+    padding: 10px 12px;
+    background: var(--yy-surface);
+}
+
+.import-row.import-row-off {
+    background: var(--yy-surface-muted);
+    opacity: 0.65;
+}
+
+.import-row .form-check-input {
+    margin-top: 0.55rem;
+}
+
+.import-price {
+    max-width: 130px;
+}
+
+.import-busy {
+    position: fixed;
+    inset: 0;
+    z-index: 2000;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0, 0, 0, 0.45);
+}
+
+.import-busy.show {
+    display: flex;
+}
+
+.import-busy-box {
+    background: var(--yy-surface);
+    color: var(--bs-body-color);
+    border-radius: 14px;
+    padding: 24px 28px;
+    max-width: 320px;
+    text-align: center;
+    box-shadow: 0 8px 30px rgba(0, 0, 0, 0.25);
+}
+
 /* ── Contacts ── */
 .contact-avatar {
     width: 52px; height: 52px;

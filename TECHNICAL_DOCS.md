@@ -30,6 +30,9 @@ Yatta-Yam-Yam ist eine interne Web-App zur kollektiven Essensbestellung. Nutzer 
 - Gemeinsames Zugangspasswort für die App, danach namensbasierte Anmeldung ohne persönliches Passwort (Cookie)
 - Verwaltung von Bestellungen mit Statuslebenszyklus
 - Wiederverwendbare Menülisten mit Sichtbarkeitsschalter (ausgeblendete Listen erscheinen nicht bei neuen Bestellungen)
+- Tagesabhängige Menüs: Artikel können auf Wochentage beschränkt werden (Montag Schnitzel und Burger, Dienstag Pizza …); eine Bestellung zeigt nur das Angebot ihres Wochentags
+- Menü-Import: Speisekarte aus PDF, Foto oder Webseite einlesen, Ergebnis prüfen und in die Menüliste übernehmen (mit Claude, ohne API-Key einfache Texterkennung)
+- Original-Speisekarte zur Menüliste hinterlegen (PDFs, Fotos, Links); alle öffnen sie über das Buch-Symbol der Bestellung und können Artikel und Preise gegenprüfen
 - Artikelbilder in der Bestellung per Klick groß ansehen (Modal mit Name und Preis, Blättern per Pfeil, Pfeiltaste oder Wischen)
 - Standortfilter (Kassel / Frankfurt)
 - Trinkgeldverteilung pro Kopf
@@ -55,6 +58,7 @@ Yatta-Yam-Yam ist eine interne Web-App zur kollektiven Essensbestellung. Nutzer 
 | Datenbank      | H2 (dateibasiert, persistiert)       |
 | Templates      | Thymeleaf 3                          |
 | Frontend       | Bootstrap 5.3                        |
+| Menü-Import    | Anthropic Java SDK (Claude), Apache PDFBox 3, jsoup |
 | Build          | Maven 3 / Java 17                    |
 
 ---
@@ -105,6 +109,8 @@ FoodOrder ──── 1:n ──► UserOrderSelection ──── 1:n ──�
   │ n:1                                               n:1 │
   ▼                                                       ▼
 ItemList ──── 1:n ──────────────────────────────────► Item
+  │
+  └─── 1:n ──► MenuAttachment  (Speisekarte: PDF, Bild oder Link)
 
 FoodOrder ──── 1:n ──► OrderNote ◄── n:1 ──── AppUser   (höchstens eine Notiz pro Nutzer und Bestellung)
 ```
@@ -153,6 +159,24 @@ OPEN ──► ORDERED ──► CLOSED ──► ARCHIVED
 | `creator` | AppUser   | Ersteller der Liste            |
 | `visible` | boolean   | Ob die Liste beim Anlegen einer neuen Bestellung angeboten wird (Standard `true`); versehentlich erstellte Listen können über die versteckte Menülisten-Seite ausgeblendet werden |
 | `items`   | List<Item>| Enthaltene Speisepositionen    |
+| `attachments` | List<MenuAttachment> | Hinterlegte Original-Speisekarte (Dateien und Links), sortiert nach Reihenfolge des Hinzufügens |
+
+### MenuAttachment
+
+Die Original-Speisekarte des Restaurants zu einer Menüliste (Tabelle `menu_attachment`), zu sehen hinter dem Buch-Symbol der Bestellung.
+
+| Feld          | Typ           | Beschreibung                                    |
+|---------------|---------------|-------------------------------------------------|
+| `id`          | Long (PK)     |                                                 |
+| `itemList`    | ItemList      | Zugehörige Menüliste                            |
+| `kind`        | Enum          | `FILE` (PDF oder Bild) oder `LINK` (Webseite)   |
+| `title`       | String        | Dateiname beim Hochladen bzw. Titel des Links   |
+| `url`         | String        | Dateien: `/uploads/menus/<uuid>.<ext>`; Links: die Webadresse (nur http/https) |
+| `contentType` | String        | Nur Dateien: `application/pdf`, `image/jpeg`, `image/png`, `image/gif` oder `image/webp` |
+| `fileSize`    | long          | Nur Dateien: Größe in Bytes                     |
+| `sha256`      | String        | Nur Dateien: Prüfsumme, damit dieselbe Datei nur einmal hinterlegt wird |
+| `addedAt`     | LocalDateTime | Zeitpunkt des Hinzufügens                       |
+| `addedBy`     | AppUser       | Wer sie hinzugefügt hat                         |
 
 ### Item
 
@@ -161,7 +185,9 @@ OPEN ──► ORDERED ──► CLOSED ──► ARCHIVED
 | `id`       | Long (PK) |                                            |
 | `name`     | String    | Bezeichnung des Gerichts                   |
 | `price`    | BigDecimal| Preis in Euro                              |
+| `description` | String | Optionale Beschreibung, z. B. Zutaten (max. 500 Zeichen) |
 | `imageUrl` | String    | Bild-URL oder Pfad zu hochgeladenem Bild   |
+| `availableDays` | String | Wochentage, an denen der Artikel angeboten wird, z. B. `MONDAY,TUESDAY`; `null` = jeden Tag (auch für alle Artikel von vor 1.14.0). Lesen/Schreiben über `getAvailableDaySet()` / `setAvailableDaySet()`, Hilfsklasse `Weekdays` |
 | `itemList` | ItemList  | Zugehörige Menüliste                       |
 
 ### UserOrderSelection
@@ -338,16 +364,37 @@ Wer eine neue versteckte Seite oder Funktion einbaut, trägt sie auch in `links.
 
 ### Artikel & Menülisten
 
+Artikel hinzufügen, bearbeiten, löschen und Listen umbenennen darf nur der Ersteller der Liste; der Artikel muss außerdem zur Liste in der URL gehören. Artikel werden auf der Bestellseite verwaltet: Ohne `orderId` führen diese Aktionen zurück zum Dashboard.
+
 | Methode | Pfad                                                    | Beschreibung                        |
 |---------|---------------------------------------------------------|-------------------------------------|
 | GET     | `/orders/itemlists`                                     | Alle Menülisten auflisten + Sichtbarkeit umschalten (versteckte Seite, nirgends verlinkt) |
 | POST    | `/orders/itemlists/{listId}/visibility`                 | Menüliste ein-/ausblenden           |
-| GET     | `/orders/itemlist/{listId}/items`                       | Artikel einer Liste verwalten       |
-| POST    | `/orders/itemlist/{listId}/items/add`                   | Artikel hinzufügen                  |
+| POST    | `/orders/itemlist/{listId}/items/add`                   | Artikel hinzufügen (`name`, `price`, optional `description`, `days` = Wochentage, Bild) |
 | GET     | `/orders/itemlist/{listId}/items/{itemId}/edit`         | Artikel bearbeiten (Formular)       |
-| POST    | `/orders/itemlist/{listId}/items/{itemId}/edit`         | Artikel aktualisieren               |
+| POST    | `/orders/itemlist/{listId}/items/{itemId}/edit`         | Artikel aktualisieren (Felder wie beim Hinzufügen) |
 | POST    | `/orders/itemlist/{listId}/items/{itemId}/delete`       | Artikel löschen (nur wenn unbestellt)|
 | POST    | `/orders/itemlist/{listId}/rename`                      | Menüliste umbenennen                |
+
+### Menü-Import (`MenuImportController`, nur für den Ersteller der Liste)
+
+| Methode | Pfad                                         | Beschreibung                        |
+|---------|----------------------------------------------|-------------------------------------|
+| GET     | `/orders/itemlist/{listId}/import`           | Import-Seite: PDF/Foto hochladen oder Webadresse eingeben (`orderId` für den Rückweg) |
+| POST    | `/orders/itemlist/{listId}/import/scan`      | Speisekarte lesen (`file` oder `url`) und Ergebnis zur Prüfung anzeigen – speichert noch nichts |
+| POST    | `/orders/itemlist/{listId}/import/save`      | Angehakte Zeilen (`rows[i].include/name/price/description/days`) als Artikel anlegen, zurück zur Bestellung |
+
+`/import/scan` nimmt außerdem `keep=true` an („Datei bzw. Adresse auch als Speisekarte behalten“, standardmäßig angehakt): Die Datei oder der Link wird dann vor dem Lesen als `MenuAttachment` hinterlegt, also auch dann, wenn die Erkennung scheitert (z. B. ein Foto ohne API-Key).
+
+### Speisekarte hinterlegen (`MenuAttachmentController`, nur für den Ersteller der Liste)
+
+Ansehen dürfen alle; nach jeder Aktion öffnet die Bestellseite den Speisekarten-Dialog wieder (Flash-Attribut `openMenuModal`).
+
+| Methode | Pfad                                                  | Beschreibung                        |
+|---------|-------------------------------------------------------|-------------------------------------|
+| POST    | `/orders/itemlist/{listId}/menu/files`                | PDFs/Bilder hochladen (`files`, mehrere möglich; `orderId`) |
+| POST    | `/orders/itemlist/{listId}/menu/link`                 | Link hinzufügen (`url`, optional `title`; `orderId`) |
+| POST    | `/orders/itemlist/{listId}/menu/{attachmentId}/delete`| Eintrag entfernen (Datei wird mit gelöscht) |
 
 ### Zahlungsstatus
 
@@ -409,7 +456,9 @@ ARCHIVED
    - PayPal- und Wero-Link sind mit den Links aus der letzten Bestellung des Erstellers vorbelegt und können angepasst oder geleert werden.
    - Zur Auswahl werden nur **sichtbare** Menülisten angeboten.
    - Beim direkten Anlegen einer neuen Liste steuert eine Checkbox „Diese Artikelliste nächstes Mal verwenden" (vorausgewählt, aber abwählbar), ob die Liste für zukünftige Bestellungen sichtbar bleibt.
-2. **Teilnehmer wählen Speisen** — Jeder Nutzer wählt Menüpositionen mit Mengen aus. Die Auswahl wird als `UserOrderSelection` mit `SelectionItem`-Einträgen gespeichert.
+   - Mit „Fill it from a menu right away" geht es nach dem Anlegen direkt zum Menü-Import für die neue Liste.
+   - Bei Listen mit tagesabhängigen Artikeln zeigt ein Badge, wie viele Artikel es am gewählten Datum gibt („4 on Monday“).
+2. **Teilnehmer wählen Speisen** — Jeder Nutzer wählt Menüpositionen mit Mengen aus, und zwar aus dem Angebot des Wochentags der Bestellung (siehe *Tagesabhängige Menüs*). Die Auswahl wird als `UserOrderSelection` mit `SelectionItem`-Einträgen gespeichert.
 3. **Als bestellt markieren** (ORDERED) — Ersteller gibt an, wer telefonisch bestellt hat. Nutzer sehen eine Warnung, wenn sie danach noch ihre Auswahl ändern.
 4. **Bestellung schließen** (CLOSED) — Ersteller gibt optional das Gesamttrinkgeld **oder** den insgesamt bezahlten Betrag ein (das jeweils andere Feld wird berechnet: Trinkgeld = Gesamtbetrag − Bestellsumme) und kann „Paid By" sowie PayPal- und Wero-Link ergänzen oder korrigieren. Das Trinkgeld wird gleichmäßig auf alle Teilnehmer mit mindestens einem Artikel aufgeteilt.
 5. **Zahlungen verwalten** — Nutzer markieren sich selbst als bezahlt; Ersteller kann Zahlungen bestätigen oder widerrufen.
@@ -437,6 +486,38 @@ Eine Person kauft alles ein; es gibt keine Menüliste und keine Artikel. Nutzer 
 splitShare = splitTotal / anzahl_teilnehmer
 // Rundung: UP auf 2 Nachkommastellen, damit die auslegende Person keine Cents verliert
 ```
+
+### Tagesabhängige Menüs
+
+Eine Menüliste kann Artikel enthalten, die es nur an bestimmten Wochentagen gibt – etwa ein Mittagstisch mit Schnitzel und Burger am Montag und Pizza am Dienstag. Die Wochentage werden pro Artikel beim Hinzufügen, Bearbeiten oder Importieren über die Knöpfe Mo–So gewählt; ist keiner gewählt, gibt es den Artikel jeden Tag.
+
+- Die Bestellseite zeigt nur Artikel, die am **Wochentag des Bestelldatums** angeboten werden (`OrderController.buildOrderDetailModel` → `menuItems`), mit einem Badge „Tuesday menu“ neben der Überschrift, sobald die Liste tagesabhängige Artikel hat.
+- Wird das Datum geändert, wechselt das Angebot automatisch. Artikel, die der Nutzer schon gewählt hat, bleiben für ihn sichtbar (mit gelbem Tage-Badge), damit sie beim nächsten Speichern nicht unbemerkt verschwinden.
+- Der Ersteller sieht darunter aufklappbar „Not on Tuesday“ mit den übrigen Artikeln der Liste zum Bearbeiten oder Löschen.
+- Telefonbestellung, Summen und Zahlungen rechnen weiter mit allen gewählten Artikeln.
+
+### Menü-Import
+
+Über „Import Menu“ in der Bestellung (oder die Checkbox beim Anlegen einer neuen Liste) liest der Ersteller eine Speisekarte ein:
+
+1. **Quelle wählen** — PDF oder Foto hochladen (auf dem Handy direkt mit der Kamera) oder eine Webadresse angeben. Webseiten lädt `WebPageFetcher` serverseitig; nur öffentliche http(s)-Adressen, auch nach Weiterleitungen (localhost, private und link-lokale Netze werden abgelehnt), höchstens 20 MB. Verweist die Adresse auf ein PDF oder Bild, wird dieses gelesen; PDF-Links auf der Seite werden zum direkten Einlesen angeboten.
+2. **Erkennen** (`MenuImportService`):
+   - **Mit API-Key (`ANTHROPIC_API_KEY`)** liest `ClaudeMenuReader` die Karte mit Claude (Standardmodell `claude-opus-5-5`, Effort `medium`): PDFs werden als Dokument geschickt (auch gescannte), Fotos verkleinert als JPEG, Webseiten als Text. Die Antwort ist per Structured Output an das Schema `ScannedMenu` gebunden (Name mit Menünummer, Beschreibung, Preis, Wochentage; Größen als eigene Einträge). Die Anfrage wird gestreamt, damit lange Karten nicht in ein Timeout laufen. Lehnt ein Sicherheitsfilter die Anfrage ab, wiederholt die API sie dank `fallbacks: "default"` (Beta `server-side-fallback-2026-07-01`) auf dem empfohlenen Ausweichmodell; abschaltbar mit `yatta.menu-import.fallbacks=false`.
+   - **Ohne API-Key** (oder wenn Claude nicht erreichbar ist) arbeitet `MenuTextParser`: Zeilen mit Preis am Ende („Pizza ...... 8,50 €“), Name und Preis in getrennten Zeilen, Beschreibungszeilen und Wochentags-Überschriften („Montag, 30.11.“, „Mo - Fr:“). Öffnungszeiten zählen nicht als Überschrift, eine einzelne Tagesüberschrift gilt nicht als Wochenkarte. Gescannte PDFs und Fotos brauchen den API-Key.
+3. **Prüfen** — Alle Treffer erscheinen als editierbare Zeilen (Häkchen, Name, Preis, Beschreibung, Wochentage). Zeilen ohne Preis und Artikel, die schon in der Liste stehen, sind nicht angehakt; eigene Zeilen lassen sich ergänzen.
+4. **Übernehmen** — Nur angehakte Zeilen mit Name und gültigem Preis werden über `OrderService.addItems` angelegt; die Bestellung zeigt danach, wie viele Artikel hinzugekommen sind.
+
+### Speisekarte (Buch-Symbol)
+
+Zu jeder Menüliste lässt sich die Original-Speisekarte des Restaurants hinterlegen, damit alle nachschauen und gegenprüfen können, ob Artikel und Preise bei uns stimmen.
+
+- **Buch-Symbol** in der Kopfzeile der Bestellung (neben „Order“) mit der Anzahl der Einträge. Es öffnet einen Dialog mit allen Dateien und Links: PDFs mit PDF-Symbol, Bilder mit Vorschaubild, Links mit Globus; ein Klick öffnet sie in einem neuen Tab.
+- **Hinzufügen und Entfernen** nur durch den Ersteller der Liste (im selben Dialog): mehrere PDFs/Bilder auf einmal hochladen (max. 20 MB pro Datei, höchstens 30 Einträge pro Liste) oder einen Link mit optionalem Titel eintragen. Ohne Einträge sehen andere das Symbol nicht.
+- **Dateien** (`MenuAttachmentService`): Der Typ wird am Inhalt erkannt, nicht am Namen (PDF, JPEG, PNG, GIF, WebP). Gespeichert wird unter `uploads/menus/` mit zufälligem Namen und passender Endung, damit nichts anderes ausgeliefert wird. Dieselbe Datei wird über die SHA-256-Prüfsumme erkannt und nur einmal hinterlegt.
+- **Links** nur mit http/https (`javascript:` u. ä. werden abgelehnt); ohne Schema wird `https://` ergänzt. Der Server ruft Links nicht auf, sie öffnen sich im Browser der Nutzer.
+- **Menü-Import:** Häkchen „Also keep the file as the menu“ bzw. „… the address as a link“ (siehe oben).
+
+**Wer darf was:** Artikel und Speisekarte einer Liste ändert nur der Ersteller der Liste (`isListOwner`). Wer eine fremde Liste für seine Bestellung wiederverwendet, sieht deshalb keine Knöpfe zum Hinzufügen, Bearbeiten, Importieren oder Hochladen – kann die Bestellung selbst aber weiter bearbeiten.
 
 ### Notizen
 
@@ -588,16 +669,23 @@ Alle Einstellungen befinden sich in `src/main/resources/application.properties`.
 | `spring.security.user.password`          | Aus Umgebungsvariable `YATTA_YAM_YAM_PASSWORD`         |
 | `spring.servlet.multipart.max-file-size` | `100MB`                                                |
 | `spring.thymeleaf.cache`                 | `false`                                                |
+| `yatta.menu-import.api-key`              | Aus `ANTHROPIC_API_KEY`; leer = Menü-Import nur mit einfacher Texterkennung |
+| `yatta.menu-import.model`                | Aus `YATTA_MENU_IMPORT_MODEL`, Standard `claude-opus-5-5` |
+| `yatta.menu-import.effort`               | `medium` (Denkaufwand von Claude beim Lesen der Karte) |
+| `yatta.menu-import.fallbacks`            | `true`: abgelehnte Anfragen serverseitig auf dem empfohlenen Ausweichmodell wiederholen |
+| `yatta.menu-import.base-url`             | Optional: andere Adresse für die Claude-API (z. B. ein Gateway); leer = Standard |
 
 ### Umgebungsvariablen
 
 | Variable                   | Pflicht | Beschreibung               |
 |----------------------------|---------|----------------------------|
 | `YATTA_YAM_YAM_PASSWORD`   | Ja      | Gemeinsames Zugangspasswort für alle Nutzer (Spring Security) |
+| `ANTHROPIC_API_KEY`        | Nein    | API-Key für den Menü-Import mit Claude (gescannte PDFs, Fotos, bessere Erkennung). Ohne Key nur einfache Texterkennung |
+| `YATTA_MENU_IMPORT_MODEL`  | Nein    | Anderes Claude-Modell für den Menü-Import (Standard `claude-opus-5-5`) |
 
 ### Datei-Uploads
 
-Hochgeladene Artikel- und Kontaktbilder werden unter `uploads/` im Arbeitsverzeichnis gespeichert und über den Pfad `/uploads/{filename}` ausgeliefert.
+Hochgeladene Artikel- und Kontaktbilder werden unter `uploads/` im Arbeitsverzeichnis gespeichert und über den Pfad `/uploads/{filename}` ausgeliefert. Hinterlegte Speisekarten (PDFs, Bilder) liegen unter `uploads/menus/` und sind unter `/uploads/menus/{uuid}.{ext}` erreichbar.
 
 ### H2-Konsole
 
@@ -645,6 +733,14 @@ mvn package
 java -DYATTA_YAM_YAM_PASSWORD=deinPasswort -jar target/yatta-yam-yam-1.14.0.jar
 ```
 
+### Tests
+
+```bash
+mvn test
+```
+
+Unit-Tests für Wochentage, Preis- und Texterkennung, die Adressprüfung des Web-Imports sowie `ClaudeMenuReader` gegen einen lokalen Ersatz-Server (ohne Netz und ohne API-Key).
+
 ---
 
 ## 11. Projektstruktur
@@ -652,6 +748,10 @@ java -DYATTA_YAM_YAM_PASSWORD=deinPasswort -jar target/yatta-yam-yam-1.14.0.jar
 ```
 Yatta-Yam-Yam/
 ├── pom.xml
+├── src/test/java/com/nameapp/              # Unit-Tests (mvn test)
+│   ├── model/WeekdaysTest.java
+│   ├── service/MenuAttachmentServiceTest.java
+│   └── service/menuimport/                 # Preise, Textparser, Adressprüfung, Claude-Anfrage
 └── src/main/
     ├── java/com/nameapp/
     │   ├── YattaYamYamApplication.java       # Spring Boot Entry Point
@@ -666,6 +766,8 @@ Yatta-Yam-Yam/
     │   │   ├── ChatController.java           # Chat der Symbolics-Kommandozeile (JSON)
     │   │   ├── ContactController.java        # Kontaktbuch: Liste, Anlegen, Bearbeiten, Löschen
     │   │   ├── LoginController.java          # Cookie-Login, Nutzer-Flow, /users, /version, /themes, /links
+    │   │   ├── MenuAttachmentController.java # Speisekarte hinterlegen: Dateien hochladen, Links, entfernen
+    │   │   ├── MenuImportController.java     # Menü-Import: hochladen/URL, prüfen, übernehmen
     │   │   ├── OrderController.java          # Bestellungen, Auswahl, Zahlungen, Artikelverwaltung
     │   │   └── WrappedController.java        # Jahresrückblick /wrapped
     │   ├── model/
@@ -675,10 +777,12 @@ Yatta-Yam-Yam/
     │   │   ├── FoodOrder.java                # Bestellungs-Entität (inkl. Status- und Standort-Enum)
     │   │   ├── Item.java                     # Einzelner Menüartikel
     │   │   ├── ItemList.java                 # Menüliste (Sammlung von Items)
+    │   │   ├── MenuAttachment.java           # Hinterlegte Speisekarte: PDF, Bild oder Link
     │   │   ├── OrderNote.java                # Notiz eines Nutzers zu einer Bestellung (privat oder öffentlich)
     │   │   ├── PaymentEvent.java             # Änderung des Zahlungsstatus (für „Last transactions“)
     │   │   ├── SelectionItem.java            # Verbindet UserOrderSelection mit Item + Menge
-    │   │   └── UserOrderSelection.java       # Nutzerauswahl für eine Bestellung
+    │   │   ├── UserOrderSelection.java       # Nutzerauswahl für eine Bestellung
+    │   │   └── Weekdays.java                 # Wochentage eines Artikels: speichern, lesen, „Mon–Fri“
     │   ├── repository/
     │   │   ├── AppUserRepository.java
     │   │   ├── ChatMessageRepository.java
@@ -686,6 +790,7 @@ Yatta-Yam-Yam/
     │   │   ├── FoodOrderRepository.java
     │   │   ├── ItemListRepository.java
     │   │   ├── ItemRepository.java
+    │   │   ├── MenuAttachmentRepository.java
     │   │   ├── OrderNoteRepository.java
     │   │   ├── PaymentEventRepository.java
     │   │   ├── SelectionItemRepository.java
@@ -694,11 +799,23 @@ Yatta-Yam-Yam/
     │       ├── AppUserService.java           # Nutzer anlegen, umbenennen, Statistiken
     │       ├── ChatService.java              # Chat: Nachrichten, Limits, Aufräumen, wer online ist
     │       ├── ContactService.java           # Kontakte speichern (inkl. Bild-Upload), löschen
+    │       ├── MenuAttachmentService.java    # Speisekarten-Dateien prüfen und speichern, Links, Duplikate
     │       ├── OrderNoteService.java         # Notizen: speichern, löschen, Sichtbarkeit
     │       ├── OrderService.java             # Bestelllogik, Kostenberechnung, Zahlungen
     │       ├── PaymentCalculatorService.java # Daten für den Zahlungsrechner (nur lesend)
     │       ├── TransactionService.java       # Daten für „Last transactions“ (nur lesend)
-    │       └── WrappedService.java           # Zahlen für den Jahresrückblick
+    │       ├── WrappedService.java           # Zahlen für den Jahresrückblick
+    │       └── menuimport/                   # Menü-Import
+    │           ├── MenuImportService.java    # Ablauf: Quelle → Claude oder Textparser → Prüfformular → Artikel
+    │           ├── MenuSourceLoader.java     # Upload/Webseite → PDF, Foto (verkleinert) oder Seitentext
+    │           ├── WebPageFetcher.java       # Lädt Webseiten, nur öffentliche Adressen
+    │           ├── ClaudeMenuReader.java     # Liest die Karte mit Claude (Structured Output, Streaming)
+    │           ├── MenuTextParser.java       # Einfache Erkennung ohne KI (Preiszeilen, Wochentage)
+    │           ├── MenuPrices.java           # Preise lesen: „8,50 €“, „9,-“, „1.234,50“
+    │           ├── ScannedMenu.java          # Erkannte Karte (zugleich JSON-Schema für Claude)
+    │           ├── MenuImportForm.java       # Prüfformular (Zeilen mit Häkchen)
+    │           ├── MenuSource.java           # Eingelesene Quelle
+    │           └── MenuImportException.java  # Fehler mit Meldung für den Nutzer
     └── resources/
         ├── application.properties
         ├── static/
@@ -756,7 +873,8 @@ Yatta-Yam-Yam/
             ├── order-detail.html             # Bestelldetail & Artikelauswahl
             ├── order-edit.html               # Bestellung bearbeiten
             ├── order-close.html              # Bestellung schließen
-            ├── item-edit.html                # Artikel bearbeiten
+            ├── item-edit.html                # Artikel bearbeiten (inkl. Beschreibung und Wochentage)
+            ├── menu-import.html              # Menü-Import: Quelle wählen, Ergebnis prüfen
             ├── contacts.html                 # Kontaktbuch (Liste mit Standortfilter)
             ├── contact-edit.html             # Kontakt anlegen / bearbeiten
             ├── itemlists.html                # Versteckte Seite: alle Menülisten + Sichtbarkeitsschalter
@@ -771,7 +889,8 @@ Yatta-Yam-Yam/
                 ├── open-debt-badge.html      # Rotes Badge mit offenem Betrag neben dem Namen
                 ├── payment-calculator.html   # Pop-up „Payment calculator“ auf dem Dashboard
                 ├── payment-method.html       # Badge für eine Zahlungsart (PayPal, Wero, Cash)
-                └── theme.html                # Einbindung im <head>: Theme-Skripte und -Styles, im Januar der Wrapped-Hinweis
+                ├── theme.html                # Einbindung im <head>: Theme-Skripte und -Styles, im Januar der Wrapped-Hinweis
+                └── weekdays.html             # Wochentag-Knöpfe Mo–So für Artikel
 ```
 
 ---

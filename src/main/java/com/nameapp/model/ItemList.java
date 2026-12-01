@@ -30,6 +30,11 @@ public class ItemList {
     @OneToMany(mappedBy = "itemList", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<Item> items = new ArrayList<>();
 
+    // The restaurant's own menu (PDFs, pictures, links), shown behind the book icon of an order
+    @OneToMany(mappedBy = "itemList", cascade = CascadeType.ALL, orphanRemoval = true)
+    @OrderBy("id ASC")
+    private List<MenuAttachment> attachments = new ArrayList<>();
+
     public ItemList() {
 
     }
@@ -64,6 +69,14 @@ public class ItemList {
 
     public void setItems(List<Item> items) {
         this.items = items;
+    }
+
+    public List<MenuAttachment> getAttachments() {
+        return attachments;
+    }
+
+    public void setAttachments(List<MenuAttachment> attachments) {
+        this.attachments = attachments;
     }
 
     public boolean isVisible() {

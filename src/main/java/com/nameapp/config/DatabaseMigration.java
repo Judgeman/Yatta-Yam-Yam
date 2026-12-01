@@ -18,7 +18,7 @@ public class DatabaseMigration implements ApplicationRunner {
     public void run(ApplicationArguments args) {
         // Tables with enum columns (status, location, payment method, action) whose check constraints
         // would otherwise block newly added enum values
-        for (String table : new String[]{"FOOD_ORDER", "CONTACT", "PAYMENT_EVENT"}) {
+        for (String table : new String[]{"FOOD_ORDER", "CONTACT", "PAYMENT_EVENT", "MENU_ATTACHMENT"}) {
             dropCheckConstraints(table);
         }
     }

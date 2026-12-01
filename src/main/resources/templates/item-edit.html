@@ -20,7 +20,7 @@
 </nav>
 
 <div class="container py-4" style="max-width: 560px;">
-    <a th:href="${orderId != null} ? @{'/orders/' + ${orderId}} : @{'/orders/itemlist/' + ${itemList.id} + '/items'}"
+    <a th:href="${orderId != null} ? @{'/orders/' + ${orderId}} : @{/orders/dashboard}"
        class="btn btn-outline-secondary btn-sm mb-4">
         <i class="bi bi-arrow-left"></i> Back
     </a>
@@ -46,6 +46,26 @@
                     <input type="number" name="price" class="form-control form-control-lg"
                            th:value="${item.price}" step="0.01" min="0" required/>
                 </div>
+            </div>
+
+            <div class="mb-3">
+                <label class="form-label fw-semibold">
+                    Description
+                    <span class="text-muted fw-normal small">(optional, e.g. ingredients)</span>
+                </label>
+                <input type="text" name="description" class="form-control"
+                       th:value="${item.description}" maxlength="500"/>
+            </div>
+
+            <div class="mb-3">
+                <label class="form-label fw-semibold mb-1">
+                    Offered On
+                    <span class="text-muted fw-normal small">(none ticked = every day)</span>
+                </label>
+                <div th:replace="~{fragments/weekdays :: toggles('days', 'editDays', ${item.availableDaySet})}"></div>
+                <small class="text-muted d-block mt-1">
+                    Items for certain days only show up in orders on those weekdays.
+                </small>
             </div>
 
             <!-- Current image preview -->
@@ -83,7 +103,7 @@
 
             <div class="d-grid gap-2">
                 <button type="submit" class="btn btn-primary btn-lg">Save Changes</button>
-                <a th:href="${orderId != null} ? @{'/orders/' + ${orderId}} : @{'/orders/itemlist/' + ${itemList.id} + '/items'}"
+                <a th:href="${orderId != null} ? @{'/orders/' + ${orderId}} : @{/orders/dashboard}"
                    class="btn btn-outline-secondary">Cancel</a>
             </div>
         </form>
