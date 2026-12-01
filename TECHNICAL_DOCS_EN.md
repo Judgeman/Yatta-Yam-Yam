@@ -32,6 +32,7 @@ Yatta-Yam-Yam is an internal web application for collective food ordering. Users
 - Reusable menu lists with a visibility toggle (hidden lists are excluded from new orders)
 - Weekday menus: items can be limited to certain weekdays (Monday schnitzel and burgers, Tuesday pizza …); an order only shows what is on the menu on its weekday
 - Menu import: read a menu from a PDF, a photo or a website, check the result and add it to the menu list (with Claude; without an API key a simple text recognition)
+- Keep the restaurant's own menu with a menu list (PDFs, photos, links); everyone opens it with the book icon of an order to check items and prices
 - Click an item image in an order to view it large (modal with name and price; browse with arrows, arrow keys or swiping)
 - Location filter (Kassel / Frankfurt)
 - Per-person tip distribution
@@ -108,6 +109,8 @@ FoodOrder ──── 1:n ──► UserOrderSelection ──── 1:n ──�
   │ n:1                                               n:1 │
   ▼                                                       ▼
 ItemList ──── 1:n ──────────────────────────────────► Item
+  │
+  └─── 1:n ──► MenuAttachment  (restaurant menu: PDF, picture or link)
 ```
 
 ### AppUser
@@ -154,6 +157,24 @@ OPEN ──► ORDERED ──► CLOSED ──► ARCHIVED
 | `creator` | AppUser     | Creator of the list             |
 | `visible` | boolean     | Whether the list is offered when creating a new order (default `true`); hidden lists can be created by mistake and toggled off via the hidden item-list page |
 | `items`   | List\<Item\>| Menu items contained in the list|
+| `attachments` | List\<MenuAttachment\> | The restaurant's own menu (files and links), in the order they were added |
+
+### MenuAttachment
+
+The restaurant's own menu kept with a menu list (table `menu_attachment`), shown behind the book icon of an order.
+
+| Field         | Type          | Description                                     |
+|---------------|---------------|-------------------------------------------------|
+| `id`          | Long (PK)     |                                                 |
+| `itemList`    | ItemList      | Parent menu list                                |
+| `kind`        | Enum          | `FILE` (PDF or picture) or `LINK` (web page)    |
+| `title`       | String        | File name as uploaded, or the link's title      |
+| `url`         | String        | Files: `/uploads/menus/<uuid>.<ext>`; links: the web address (http/https only) |
+| `contentType` | String        | Files only: `application/pdf`, `image/jpeg`, `image/png`, `image/gif` or `image/webp` |
+| `fileSize`    | long          | Files only: size in bytes                       |
+| `sha256`      | String        | Files only: checksum, so the same file is kept only once |
+| `addedAt`     | LocalDateTime | When it was added                               |
+| `addedBy`     | AppUser       | Who added it                                    |
 
 ### Item
 
@@ -326,6 +347,18 @@ Only the list's creator may add, edit or delete items and rename the list; the i
 | POST   | `/orders/itemlist/{listId}/import/scan`      | Read the menu (`file` or `url`) and show the result for review – saves nothing yet |
 | POST   | `/orders/itemlist/{listId}/import/save`      | Create items from the ticked rows (`rows[i].include/name/price/description/days`), back to the order |
 
+`/import/scan` also takes `keep=true` ("also keep the file / address as the menu", ticked by default): the file or link is then kept as a `MenuAttachment` before reading, so also when the recognition fails (e.g. a photo without an API key).
+
+### Restaurant Menu (`MenuAttachmentController`, only for the list's creator)
+
+Everyone can look; after each action the order page opens the menu dialog again (flash attribute `openMenuModal`).
+
+| Method | Path                                                  | Description                           |
+|--------|-------------------------------------------------------|---------------------------------------|
+| POST   | `/orders/itemlist/{listId}/menu/files`                | Upload PDFs/pictures (`files`, several at once; `orderId`) |
+| POST   | `/orders/itemlist/{listId}/menu/link`                 | Add a link (`url`, optional `title`; `orderId`) |
+| POST   | `/orders/itemlist/{listId}/menu/{attachmentId}/delete`| Remove an entry (deletes the file too) |
+
 ### Payment Status
 
 | Method | Path                                      | Description                                       |
@@ -433,6 +466,18 @@ With "Import Menu" on the order (or the checkbox when creating a new list), the 
    - **Without an API key** (or if Claude can't be reached) `MenuTextParser` does the work: lines ending in a price ("Pizza ...... 8,50 €"), name and price on separate lines, description lines and weekday headings ("Montag, 30.11.", "Mo - Fr:"). Opening hours don't count as headings, and a single day heading doesn't make a weekly menu. Scanned PDFs and photos need the API key.
 3. **Check** — every hit appears as an editable row (tick, name, price, description, weekdays). Rows without a price and items already in the list are left unticked; extra rows can be added.
 4. **Add** — only ticked rows with a name and a valid price are created via `OrderService.addItems`; the order then shows how many items were added.
+
+### Restaurant menu (book icon)
+
+Every menu list can keep the restaurant's own menu, so everyone can look things up and check that our items and prices match.
+
+- **Book icon** in the order's header (next to "Order") with the number of entries. It opens a dialog with all files and links: PDFs with a PDF icon, pictures with a thumbnail, links with a globe; a click opens them in a new tab.
+- **Adding and removing** only by the list's creator (in the same dialog): upload several PDFs/pictures at once (max. 20 MB per file, at most 30 entries per list) or enter a link with an optional title. Without entries, others don't see the icon.
+- **Files** (`MenuAttachmentService`): the type is detected from the content, not the name (PDF, JPEG, PNG, GIF, WebP). Files are stored under `uploads/menus/` with a random name and a matching extension, so nothing else is ever served. The same file is recognised by its SHA-256 checksum and kept only once.
+- **Links** http/https only (`javascript:` and the like are refused); `https://` is added if missing. The server never opens links; they open in the users' browsers.
+- **Menu import:** checkbox "Also keep the file as the menu" or "… the address as a link" (see above).
+
+**Who may do what:** only the list's creator changes a list's items and menu (`isListOwner`). Someone who reuses another person's list for their order therefore sees no buttons to add, edit, import or upload, but can still edit the order itself.
 
 ---
 
@@ -574,7 +619,7 @@ All settings are in `src/main/resources/application.properties`.
 
 ### File Uploads
 
-Uploaded item and contact images are stored under `uploads/` in the working directory and served via `/uploads/{filename}`.
+Uploaded item and contact images are stored under `uploads/` in the working directory and served via `/uploads/{filename}`. Kept menus (PDFs, pictures) are stored under `uploads/menus/` and served via `/uploads/menus/{uuid}.{ext}`.
 
 ### H2 Console
 
@@ -628,6 +673,7 @@ Yatta-Yam-Yam/
 ├── pom.xml
 ├── src/test/java/com/nameapp/              # Unit tests (mvn test)
 │   ├── model/WeekdaysTest.java
+│   ├── service/MenuAttachmentServiceTest.java
 │   └── service/menuimport/                 # Prices, text parser, address check, Claude request
 └── src/main/
     ├── java/com/nameapp/
@@ -643,6 +689,7 @@ Yatta-Yam-Yam/
     │   │   ├── ChatController.java           # Chat of the Symbolics command line (JSON)
     │   │   ├── ContactController.java        # Contact book: list, create, edit, delete
     │   │   ├── LoginController.java          # Cookie login, user flow, /users, /version
+    │   │   ├── MenuAttachmentController.java # Restaurant menu: upload files, links, remove
     │   │   ├── MenuImportController.java     # Menu import: upload/URL, review, add
     │   │   ├── OrderController.java          # Orders, selections, payments, item management
     │   │   └── WrappedController.java        # Year-end review /wrapped
@@ -653,6 +700,7 @@ Yatta-Yam-Yam/
     │   │   ├── FoodOrder.java                # Order entity (incl. status and location enums)
     │   │   ├── Item.java                     # Single menu item
     │   │   ├── ItemList.java                 # Menu list (collection of items)
+    │   │   ├── MenuAttachment.java           # Kept restaurant menu: PDF, picture or link
     │   │   ├── SelectionItem.java            # Links UserOrderSelection to Item + quantity
     │   │   ├── UserOrderSelection.java       # User's selection for an order
     │   │   └── Weekdays.java                 # An item's weekdays: store, read, "Mon–Fri"
@@ -663,12 +711,14 @@ Yatta-Yam-Yam/
     │   │   ├── FoodOrderRepository.java
     │   │   ├── ItemListRepository.java
     │   │   ├── ItemRepository.java
+    │   │   ├── MenuAttachmentRepository.java
     │   │   ├── SelectionItemRepository.java
     │   │   └── UserOrderSelectionRepository.java
     │   └── service/
     │       ├── AppUserService.java           # Create/rename users, statistics
     │       ├── ChatService.java              # Chat: messages, limits, cleanup, who is online
     │       ├── ContactService.java           # Save contacts (incl. image upload), delete
+    │       ├── MenuAttachmentService.java    # Check and store menu files, links, duplicates
     │       ├── OrderService.java             # Order logic, cost calculation, payments
     │       ├── PaymentCalculatorService.java # Data for the payment calculator (read-only)
     │       ├── WrappedService.java           # Figures for the year-end review

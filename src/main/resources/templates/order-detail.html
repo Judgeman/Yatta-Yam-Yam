@@ -62,6 +62,17 @@
                 <i class="bi bi-people"></i> Cost split
             </span>
 
+            <!-- The restaurant's own menu (files and links of the item list) -->
+            <button th:if="${!order.splitOrder and order.itemList != null and (isListOwner or !order.itemList.attachments.empty)}"
+                    type="button" class="btn btn-outline-secondary btn-sm align-self-center menu-book-btn"
+                    data-bs-toggle="modal" data-bs-target="#menuModal"
+                    th:title="${order.itemList.attachments.empty} ? 'Add the restaurant menu' : 'Restaurant menu'"
+                    aria-label="Restaurant menu">
+                <i class="bi bi-book"></i>
+                <span th:unless="${order.itemList.attachments.empty}" class="menu-book-count"
+                      th:text="${order.itemList.attachments.size()}">2</span>
+            </button>
+
             <button th:if="${!order.splitOrder}" class="btn btn-outline-secondary btn-sm align-self-center"
                     data-bs-toggle="modal" data-bs-target="#phoneOrderModal">
                 <i class="bi bi-telephone"></i> Order
@@ -229,8 +240,8 @@
             </div>
 
             <div th:if="${!order.splitOrder and order.itemList != null}">
-                <!-- Owner: add items -->
-                <div th:if="${isOwner}" class="card shadow-sm mb-3">
+                <!-- List creator: add items -->
+                <div th:if="${isListOwner}" class="card shadow-sm mb-3">
                     <div class="card-header">
                         <div class="d-flex justify-content-between align-items-center">
                             <span class="fw-semibold">
@@ -367,13 +378,13 @@
                                                    th:value="${itemQuantities[item.id] != null} ? ${itemQuantities[item.id]} : 0" />
                                             <button type="button" class="qty-btn" onclick="changeQty(this, 1)">+</button>
                                         </div>
-                                        <a th:if="${isOwner}"
+                                        <a th:if="${isListOwner}"
                                            th:href="@{'/orders/itemlist/' + ${order.itemList.id} + '/items/' + ${item.id} + '/edit?orderId=' + ${order.id}}"
                                            class="btn btn-outline-secondary btn-sm py-0 ms-2">
                                             <i class="bi bi-pencil"></i>
                                         </a>
-                                        <!-- Owner: delete item -->
-                                        <button th:if="${isOwner}"
+                                        <!-- List creator: delete item -->
+                                        <button th:if="${isListOwner}"
                                                 type="button"
                                                 class="btn btn-outline-danger btn-sm py-0 ms-2"
                                                 th:attr="data-list-id=${order.itemList.id}, data-item-id=${item.id}, data-order-id=${order.id}, data-item-name=${item.name}"
@@ -387,12 +398,12 @@
 
                         <div th:if="${order.itemList.items.empty}" class="text-muted text-center py-3">
                             <i class="bi bi-basket2"></i> No items yet.
-                            <span th:if="${isOwner}"> Use "Add Item" or "Import Menu" above to get started.</span>
+                            <span th:if="${isListOwner}"> Use "Add Item" or "Import Menu" above to get started.</span>
                         </div>
                         <div th:if="${menuItems.empty and !order.itemList.items.empty}" class="text-muted text-center py-3">
                             <i class="bi bi-calendar-x"></i>
                             Nothing on the menu for <span th:text="${orderDayName}">Monday</span>.
-                            <span th:if="${isOwner}"> Add items for this day or change the order date.</span>
+                            <span th:if="${isListOwner}"> Add items for this day or change the order date.</span>
                         </div>
 
                         <button th:if="${!menuItems.empty and order.status.name() != 'ORDERED'}"
@@ -407,8 +418,8 @@
                     </form>
                 </div>
 
-                <!-- Owner: items of the list that are not offered on the order's weekday -->
-                <div th:if="${isOwner and !otherDayItems.empty}" class="card shadow-sm mt-3 mb-3">
+                <!-- List creator: items of the list that are not offered on the order's weekday -->
+                <div th:if="${isListOwner and !otherDayItems.empty}" class="card shadow-sm mt-3 mb-3">
                     <button class="card-header d-flex justify-content-between align-items-center border-0 w-100 text-start bg-transparent"
                             type="button" data-bs-toggle="collapse" data-bs-target="#otherDayItems"
                             aria-expanded="false" aria-controls="otherDayItems">
@@ -713,6 +724,96 @@
     </form>
 
     <div class="version-footer"><a th:href="@{/version}" th:text="'v' + ${@environment.getProperty('spring.application.version')}">v?</a></div>
+</div>
+
+<!-- Restaurant menu: PDFs, pictures and links kept with the item list -->
+<div th:if="${!order.splitOrder and order.itemList != null}"
+     class="modal fade" id="menuModal" tabindex="-1" aria-labelledby="menuModalTitle">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold" id="menuModalTitle"><i class="bi bi-book"></i> Menu</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <p class="text-muted small mb-3">
+                    The restaurant's own menu for <strong th:text="${order.itemList.name}">List</strong>,
+                    to look things up and check that our items and prices match.
+                </p>
+
+                <div th:if="${menuNotice != null and !menuNotice.isEmpty()}"
+                     class="alert alert-success py-2 small" th:text="${menuNotice}">Added.</div>
+                <div th:if="${menuErrors != null and !menuErrors.empty}" class="alert alert-danger py-2 small">
+                    <div th:each="error : ${menuErrors}" th:text="${error}">Error</div>
+                </div>
+
+                <div th:if="${order.itemList.attachments.empty}" class="text-muted text-center py-3">
+                    <i class="bi bi-book"></i> No menu kept yet.
+                    <span th:if="${isListOwner}">Add a PDF, a photo or a link below.</span>
+                </div>
+
+                <ul class="list-unstyled mb-0">
+                    <li th:each="a : ${order.itemList.attachments}" class="menu-attachment">
+                        <a th:href="${a.url}" target="_blank" rel="noopener noreferrer"
+                           class="menu-attachment-thumb" th:aria-label="'Open ' + ${a.title}">
+                            <img th:if="${a.image}" th:src="${a.url}" alt="" loading="lazy"/>
+                            <i th:if="${a.pdf}" class="bi bi-file-earmark-pdf"></i>
+                            <i th:if="${a.link}" class="bi bi-globe2"></i>
+                        </a>
+                        <div class="flex-grow-1" style="min-width: 0">
+                            <a th:href="${a.url}" target="_blank" rel="noopener noreferrer"
+                               class="fw-semibold text-break" th:text="${a.title}">speisekarte.pdf</a>
+                            <i th:if="${a.link}" class="bi bi-box-arrow-up-right small text-muted"></i>
+                            <div class="small text-muted text-break">
+                                <span th:text="${a.details}">PDF · 1.2 MB</span>
+                                · <span th:text="${#temporals.format(a.addedAt, 'dd MMM yyyy')}">01 Dec 2026</span>
+                                <span th:if="${a.addedBy != null}" th:text="'· ' + ${a.addedBy.name}">· Name</span>
+                            </div>
+                        </div>
+                        <form th:if="${isListOwner}" method="post" class="mb-0"
+                              th:action="@{'/orders/itemlist/' + ${order.itemList.id} + '/menu/' + ${a.id} + '/delete'}"
+                              th:attr="data-title=${a.title}"
+                              onsubmit="return confirm('Remove &quot;' + this.dataset.title + '&quot; from the menu?')">
+                            <input type="hidden" name="orderId" th:value="${order.id}"/>
+                            <button type="submit" class="btn btn-outline-danger btn-sm py-0" title="Remove">
+                                <i class="bi bi-trash"></i>
+                            </button>
+                        </form>
+                    </li>
+                </ul>
+
+                <!-- List creator: add files and links -->
+                <div th:if="${isListOwner}" class="border-top mt-3 pt-3">
+                    <form th:action="@{'/orders/itemlist/' + ${order.itemList.id} + '/menu/files'}" method="post"
+                          enctype="multipart/form-data" class="menu-add-form">
+                        <input type="hidden" name="orderId" th:value="${order.id}"/>
+                        <label class="form-label small fw-semibold mb-1" for="menuFiles">Add PDFs or photos</label>
+                        <div class="input-group input-group-sm">
+                            <input type="file" name="files" id="menuFiles" class="form-control" multiple required
+                                   accept=".pdf,application/pdf,image/jpeg,image/png,image/gif,image/webp"/>
+                            <button type="submit" class="btn btn-primary">Upload</button>
+                        </div>
+                        <small class="text-muted">Up to 20 MB per file.</small>
+                    </form>
+                    <form th:action="@{'/orders/itemlist/' + ${order.itemList.id} + '/menu/link'}" method="post"
+                          class="menu-add-form mt-3">
+                        <input type="hidden" name="orderId" th:value="${order.id}"/>
+                        <label class="form-label small fw-semibold mb-1" for="menuLinkUrl">Or a link to the menu online</label>
+                        <input type="text" name="url" id="menuLinkUrl" class="form-control form-control-sm mb-2"
+                               required inputmode="url" placeholder="https://restaurant.example/speisekarte"/>
+                        <div class="input-group input-group-sm">
+                            <input type="text" name="title" class="form-control" maxlength="200"
+                                   placeholder="Title (optional), e.g. Lunch menu"/>
+                            <button type="submit" class="btn btn-primary">Add Link</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
 </div>
 
 <!-- PayPal Modal -->
@@ -1128,7 +1229,20 @@
         });
     }
 
+    // Menu dialog: show progress while uploading, reopen it after adding or removing something
+    document.querySelectorAll('.menu-add-form').forEach(function (form) {
+        form.addEventListener('submit', function () {
+            const button = form.querySelector('button[type="submit"]');
+            button.disabled = true;
+            button.innerHTML = '<span class="spinner-border spinner-border-sm" aria-hidden="true"></span> Saving…';
+        });
+    });
+
     window.addEventListener('load', function() {
+        const menuModal = document.getElementById('menuModal');
+        if ([[${openMenuModal == true}]] && menuModal) {
+            bootstrap.Modal.getOrCreateInstance(menuModal).show();
+        }
         if ([[${showOrderedWarning}]] === true) {
             new bootstrap.Modal(document.getElementById('confirmSelectionModal')).show();
         }

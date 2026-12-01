@@ -5,6 +5,7 @@ import com.nameapp.model.Item;
 import com.nameapp.model.ItemList;
 import com.nameapp.model.Weekdays;
 import com.nameapp.service.AppUserService;
+import com.nameapp.service.MenuAttachmentService;
 import com.nameapp.service.OrderService;
 import com.nameapp.service.menuimport.MenuImportException;
 import com.nameapp.service.menuimport.MenuImportForm;
@@ -31,12 +32,14 @@ import java.util.Optional;
 public class MenuImportController {
 
     private final MenuImportService menuImportService;
+    private final MenuAttachmentService attachmentService;
     private final OrderService orderService;
     private final AppUserService userService;
 
-    public MenuImportController(MenuImportService menuImportService, OrderService orderService,
-                                AppUserService userService) {
+    public MenuImportController(MenuImportService menuImportService, MenuAttachmentService attachmentService,
+                                OrderService orderService, AppUserService userService) {
         this.menuImportService = menuImportService;
+        this.attachmentService = attachmentService;
         this.orderService = orderService;
         this.userService = userService;
     }
@@ -98,6 +101,7 @@ public class MenuImportController {
     public String scan(@PathVariable Long listId,
                        @RequestParam(required = false) MultipartFile file,
                        @RequestParam(required = false) String url,
+                       @RequestParam(required = false, defaultValue = "false") boolean keep,
                        @RequestParam(required = false) Long orderId,
                        HttpServletRequest request, Model model) {
         Optional<AppUser> user = currentUser(request);
@@ -108,6 +112,21 @@ public class MenuImportController {
         addPageModel(model, user.get(), list.get(), orderId);
         List<String> existingNames = list.get().getItems().stream().map(Item::getName).toList();
         boolean fromFile = file != null && !file.isEmpty();
+
+        // "Also keep it as the menu": before reading, so the file stays even if reading fails
+        // (a photo without the smart recognition can still be looked at behind the book icon)
+        if (keep) {
+            try {
+                MenuAttachmentService.Added kept = fromFile
+                        ? attachmentService.addFile(list.get(), file.getBytes(), file.getOriginalFilename(), user.get())
+                        : attachmentService.addLink(list.get(), url, null, user.get());
+                model.addAttribute("keptMenu", kept);
+            } catch (MenuAttachmentService.MenuAttachmentException | java.io.IOException e) {
+                model.addAttribute("keptMenuError", e instanceof MenuAttachmentService.MenuAttachmentException
+                        ? e.getMessage() : "The file could not be kept as the menu.");
+            }
+        }
+
         try {
             model.addAttribute("result", fromFile
                     ? menuImportService.scanUpload(file, existingNames)
