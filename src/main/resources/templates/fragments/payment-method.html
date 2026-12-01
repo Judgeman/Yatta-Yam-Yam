@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<body>
+
+<!-- Badge for a payment method (UserOrderSelection.PaymentMethod); a dash if none is known -->
+<span th:fragment="badge(method)" class="text-nowrap">
+    <span th:if="${method == null}" class="text-muted">–</span>
+    <span th:if="${method != null and method.name() == 'PAYPAL'}" class="badge bg-primary-subtle text-primary-emphasis">💳 PayPal</span>
+    <span th:if="${method != null and method.name() == 'WERO'}" class="badge bg-info-subtle text-info-emphasis">📱 Wero</span>
+    <span th:if="${method != null and method.name() == 'CASH'}" class="badge bg-success-subtle text-success-emphasis">💵 Cash</span>
+</span>
+
+</body>
+</html>

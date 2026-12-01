@@ -111,6 +111,8 @@ FoodOrder ──── 1:n ──► UserOrderSelection ──── 1:n ──�
 ItemList ──── 1:n ──────────────────────────────────► Item
   │
   └─── 1:n ──► MenuAttachment  (Speisekarte: PDF, Bild oder Link)
+
+FoodOrder ──── 1:n ──► OrderNote ◄── n:1 ──── AppUser   (höchstens eine Notiz pro Nutzer und Bestellung)
 ```
 
 ### AppUser
@@ -226,6 +228,19 @@ Eintrag im Kontaktbuch (z. B. Restaurant oder Lieferdienst). Unabhängig von den
 | `item`      | Item                 | Ausgewähltes Gericht      |
 | `quantity`  | int                  | Bestellte Menge           |
 
+### OrderNote
+
+Notiz eines Nutzers zu einer Bestellung, unabhängig davon, ob er teilnimmt. Pro Nutzer und Bestellung gibt es höchstens eine Notiz (Unique-Constraint auf `order_id` + `user_id`, Tabelle `order_note`).
+
+| Feld         | Typ           | Beschreibung                                                     |
+|--------------|---------------|------------------------------------------------------------------|
+| `id`         | Long (PK)     |                                                                  |
+| `order`      | FoodOrder     | Zugehörige Bestellung                                            |
+| `user`       | AppUser       | Verfasser                                                        |
+| `text`       | String        | Freitext mit Zeilenumbrüchen, höchstens 1000 Zeichen (`OrderNote.MAX_LENGTH`) |
+| `publicNote` | boolean       | `true`: alle sehen die Notiz; `false` (Standard): nur der Verfasser |
+| `updatedAt`  | LocalDateTime | Automatisch gesetzt via `@PrePersist` / `@PreUpdate`             |
+
 ### ChatMessage
 
 Nachricht im Chat `#lunch` der Symbolics-Kommandozeile (siehe [Easter Egg: Symbolics-Modus](#easter-egg-symbolics-modus)). Unabhängig von den übrigen Entitäten; Nachrichten, die älter als 30 Tage sind, löscht `ChatService` beim nächsten Schreiben.
@@ -236,6 +251,23 @@ Nachricht im Chat `#lunch` der Symbolics-Kommandozeile (siehe [Easter Egg: Symbo
 | `author`    | String        | Name des Nutzers beim Schreiben (ein späteres Umbenennen ändert ihn nicht) |
 | `text`      | String        | Eine Zeile, höchstens 500 Zeichen, ohne Steuerzeichen          |
 | `createdAt` | LocalDateTime | Automatisch gesetzt via `@PrePersist`                          |
+
+### PaymentEvent
+
+Eine Änderung des Zahlungsstatus einer Teilnahme, für die versteckte Seite [Letzte Transaktionen](#letzte-transaktionen-versteckte-seite). `OrderService` schreibt sie bei jeder Bezahlt-Markierung und jeder Rücknahme (`/pay`, `/unpay`, `/owner-paid`, `/owner-unpaid`); ein erneuter Klick, der nichts ändert, wird nicht gespeichert. Namen und Betrag werden so gespeichert, wie sie in dem Moment waren.
+
+| Feld          | Typ            | Beschreibung                                                    |
+|---------------|----------------|-----------------------------------------------------------------|
+| `id`          | Long (PK)      |                                                                 |
+| `createdAt`   | LocalDateTime  | Automatisch gesetzt via `@PrePersist`                           |
+| `order`       | FoodOrder (FK) | Zugehörige Bestellung                                           |
+| `selectionId` | Long           | ID der `UserOrderSelection`, bewusst ohne Fremdschlüssel: eine Auswahl kann später gelöscht werden (alle Artikel entfernt, Cost split verlassen) |
+| `participant` | String         | Wessen Anteil                                                   |
+| `markedBy`    | String         | Wer geklickt hat: der Teilnehmer selbst oder der Ersteller      |
+| `payee`       | String         | Empfänger des Geldes (`OrderService.getPayee`)                  |
+| `amount`      | BigDecimal     | Eigene Artikel + Trinkgeld- bzw. Kostenanteil in diesem Moment  |
+| `method`      | PaymentMethod  | Zahlungsart; bei einer Rücknahme die zurückgenommene            |
+| `action`      | Action         | `PAID` (selbst markiert), `PAID_BY_OWNER` (vom Ersteller markiert), `UNDONE` (selbst zurückgenommen), `UNDONE_BY_OWNER` (vom Ersteller zurückgenommen) |
 
 ---
 
@@ -250,7 +282,7 @@ Spring Security schützt alle Routen. Öffentlich zugänglich (ohne Passwort) si
 - `/version`
 - `/error` (Fehlerseite, siehe unten)
 
-Jeder andere Aufruf – auch die Namenseingabe auf `/` und die H2-Konsole – leitet nicht angemeldete Besucher auf `/login` um. Dort gibt man das gemeinsame Zugangspasswort ein; der Benutzername `yatta` steckt als verstecktes Feld im Formular. Das Konto wird in `application.properties` konfiguriert:
+Jeder andere Aufruf – auch die Namenseingabe auf `/` – leitet nicht angemeldete Besucher auf `/login` um. Dort gibt man das gemeinsame Zugangspasswort ein; der Benutzername `yatta` steckt als verstecktes Feld im Formular. Das Konto wird in `application.properties` konfiguriert:
 ```
 spring.security.user.name=yatta
 spring.security.user.password=${YATTA_YAM_YAM_PASSWORD}
@@ -296,6 +328,9 @@ Der Cookie hat eine Ablaufzeit von `Integer.MAX_VALUE` Sekunden (~68 Jahre), ist
 | GET     | `/version`         | Versionsseite (öffentlich)                         |
 | GET     | `/users`           | Nutzerstatistiken (nur für eingeloggte Nutzer)     |
 | GET     | `/themes`          | Alle Looks mit Vorschau-Links (versteckte Seite, nirgends verlinkt; nur für eingeloggte Nutzer) |
+| GET     | `/links`           | Übersicht aller versteckten Seiten, Links mit Parametern und geheimen Eingaben (versteckte Seite, nirgends verlinkt; nur für eingeloggte Nutzer) |
+
+Wer eine neue versteckte Seite oder Funktion einbaut, trägt sie auch in `links.html` ein, damit die Übersicht `/links` vollständig bleibt.
 
 ### Jahresrückblick (`WrappedController`)
 
@@ -324,6 +359,8 @@ Der Cookie hat eine Ablaufzeit von `Integer.MAX_VALUE` Sekunden (~68 Jahre), ist
 | POST    | `/orders/{id}/select`                       | Artikelauswahl des Nutzers speichern      |
 | POST    | `/orders/{id}/join`                         | Cost split: teilnehmen (nur Status OPEN)  |
 | POST    | `/orders/{id}/leave`                        | Cost split: wieder abmelden (nur Status OPEN) |
+| POST    | `/orders/{id}/note`                         | Eigene Notiz speichern (`text`, Checkbox `publicNote`); leerer Text löscht sie |
+| POST    | `/orders/{id}/note/delete`                  | Eigene Notiz löschen                      |
 
 ### Artikel & Menülisten
 
@@ -367,6 +404,9 @@ Ansehen dürfen alle; nach jeder Aktion öffnet die Bestellseite den Speisekarte
 | POST    | `/orders/selection/{selId}/unpay`         | Nutzer nimmt eigene Bezahlt-Markierung zurück |
 | POST    | `/orders/selection/{selId}/owner-paid`    | Ersteller bestätigt Zahlung eines Nutzers     |
 | POST    | `/orders/selection/{selId}/owner-unpaid`  | Ersteller widerruft Zahlungsbestätigung       |
+| GET     | `/orders/last-transactions`               | Letzte Transaktionen: wer wann was als bezahlt markiert oder zurückgenommen hat (versteckte Seite, nirgends verlinkt); optional `?days=7\|30\|90\|365\|0`, `payee=<Name>`, `method=CASH\|PAYPAL\|WERO` |
+
+Jede der vier POST-Aktionen speichert ein `PaymentEvent`, wenn sich der Status dadurch ändert.
 
 ### Kontakte (`ContactController`, Präfix `/contacts`)
 
@@ -479,6 +519,16 @@ Zu jeder Menüliste lässt sich die Original-Speisekarte des Restaurants hinterl
 
 **Wer darf was:** Artikel und Speisekarte einer Liste ändert nur der Ersteller der Liste (`isListOwner`). Wer eine fremde Liste für seine Bestellung wiederverwendet, sieht deshalb keine Knöpfe zum Hinzufügen, Bearbeiten, Importieren oder Hochladen – kann die Bestellung selbst aber weiter bearbeiten.
 
+### Notizen
+
+Jeder Nutzer kann zu jeder Bestellung eine Notiz schreiben, egal ob er teilnimmt und in welchem Status die Bestellung ist (auch geschlossen oder archiviert). Die Checkbox „Public“ steuert, wer sie sieht: angehakt alle, sonst nur der Verfasser (Standard). Auch der Ersteller der Bestellung sieht fremde private Notizen nicht.
+
+- **Bestelldetail:** Karte „Notes“ rechts über „All Participants“. Die eigene Notiz steht oben („You“, mit „Edit“), darunter die öffentlichen Notizen der anderen in der Reihenfolge, in der sie zuerst geschrieben wurden. Jede trägt ein Abzeichen „Public“ oder „Only you“ und die Zeit der letzten Änderung. Hinzufügen und Bearbeiten laufen über dasselbe aufklappbare Formular; wer den Text leert und speichert, löscht die Notiz (ebenso der Knopf „Delete“). Nach dem Speichern springt die Seite zu `#notes`.
+- **Telefonbestellung:** Der Dialog „Order at …“ listet unter der Artikeltabelle alle Notizen, die der Nutzer sehen darf (die eigene private mit Schloss), damit z. B. „ohne Zwiebeln“ beim Anrufen nicht untergeht.
+- **Dashboard:** Neben der Teilnehmerzahl zeigt ein Notizsymbol, wie viele Notizen der Nutzer in der Bestellung sehen darf.
+
+Die Sichtbarkeit prüft `OrderNoteService` serverseitig (`OrderNote.isVisibleTo`); private Notizen anderer gelangen gar nicht erst ins Template. Der Text wird beim Speichern getrimmt, Zeilenumbrüche werden auf `\n` vereinheitlicht und auf 1000 Zeichen gekürzt.
+
 ---
 
 ## 8. Zahlungsabwicklung
@@ -525,10 +575,25 @@ Der Knopf „Calculator“ neben „New Order“ öffnet ein Pop-up, das Zahlung
 - **Abwählen:** Ganze Bestellungen (Checkbox im Kopf, halb gesetzt bei teilweiser Auswahl) oder einzelne Zahlungen lassen sich abwählen; die Summe aktualisiert sich sofort. „Select all“/„Select none“ betreffen die gerade sichtbaren Zahlungen.
 - **Eigene Schulden** (optional, Schalter „Add my open debts“): die offenen Beträge aus `getOpenDebts` (dieselben wie im roten Badge), einzeln abwählbar; bei gesetztem „Paid by“-Filter nur die an diese Empfänger. Sie werden zur Summe addiert – wer Geld für jemanden eingesammelt hat und es bar weitergibt, zahlt so die eigenen Schulden bei dieser Person gleich mit.
 - **Was andere mir schulden** (optional, Schalter „Subtract what others owe me“): noch nicht bezahlte Teilnahmen anderer an Bestellungen im Status CLOSED, bei denen der Betrachter Empfänger ist (`getPayee`), einzeln abwählbar. Bei gesetztem „Paid by“-Filter zählen nur die Beträge der gewählten Personen – hier ist der Schuldner gemeint, nicht der Empfänger. So stehen bei „Paid by: Max“ die eigenen Schulden bei Max (+) und Max' Schulden beim Betrachter (−) in derselben Rechnung. Die Beträge werden von der Summe abgezogen; solange der Schalter an ist, erscheinen die Schuldner auch als „Paid by“-Chips.
-- **Adjustment (±):** freier Betrag, z. B. bereits bar übergebenes Geld (negativ).
-- **Ergebnis:** Payments + Not paid yet + My debts − Owed to me ± Adjustment = Total (negativ in Rot), fest am unteren Rand des Pop-ups.
+- **Adjustment (±):** freier Betrag, z. B. bereits bar übergebenes Geld (negativ), mit optionaler Notiz (max. 80 Zeichen, z. B. „cash handed over on Friday“). Die Notiz steht kursiv neben „Adjustment“ in der Fußzeile (bei Platzmangel gekürzt) und in der geteilten Zusammenfassung; ohne Betrag erscheint sie nirgends. Wie der Betrag bleibt sie nur, solange die Seite offen ist.
+- **Ergebnis:** Payments + Not paid yet + My debts − Owed to me ± Adjustment = Total (negativ in Rot), fest am unteren Rand des Pop-ups. Darunter steht in Worten, wer wen bezahlt, mit dem Betrag ohne Vorzeichen: „You pay Nik“ (Summe positiv) bzw. „Nik pays you“ (negativ); bei 0 fehlt die Zeile. Der Name ist die eine Person hinter allem Angehakten (`counterpart`): Empfänger der Zahlungen (`paidBy`), Empfänger der eigenen Schulden, Schuldner bei „Owed to me“. Sind das mehrere Personen oder ist es der Betrachter selbst (Zahlungen für eigene Bestellungen gibt man an niemanden weiter), fehlt der Name: „You pay“ bzw. „You get“. Mit einem „Paid by“-Filter auf eine Person ist er immer eindeutig.
+- **Teilen:** Der Knopf „Share“ im Kopf des Pop-ups (deaktiviert, solange nichts angehakt und kein Adjustment eingetragen ist) schaltet auf eine Vorschau einer kurzen Zusammenfassung für die Person, die das Geld bekommt; der Pfeil neben dem Titel führt zurück zur Liste. Die Zusammenfassung enthält nur, was angehakt ist: „Orders“ (Ort, Datum und Betrag je Bestellung; mit „With people“ zusätzlich je Teilnehmer eine Zeile mit Zahlungsart bzw. „not paid yet“, mit „Orders only“ nur die Zahl der Personen), „My debts“ (… · to *Empfänger*) und „Owed to me“ (… · from *Schuldner*), wenn ihre Schalter an sind, die Bestandteile der Summe (nur bei mehr als einem, das Adjustment immer, mit seiner Notiz – passt sie nicht in die Zeile, umgebrochen darunter, höchstens zwei Zeilen), die Summe und darunter hervorgehoben, wer wen bezahlt („Paul pays Nik €49.45“, „Nik pays Paul €9.40“, ohne eindeutige Person „Paul pays …“/„Paul gets …“, bei 0 „Nothing to pay“). Oben stehen, von wem sie ist (Name des Betrachters), und das Datum; Filter, Links, Checkboxen, Ersteller und abgewählte Zeilen fehlen. Aktionen, jeweils nur, wenn der Browser sie kann: *Share…* (Web Share API mit der PNG-Datei, z. B. auf dem Handy in einen Messenger), *Copy image* (Clipboard API; auf Touch-Geräten mit Teilen ausgeblendet, das Teilen-Menü kann selbst kopieren), *Save image* (Download `payment-summary-<Datum>.png`) und *Copy text* (dieselbe Zusammenfassung als Text; ohne Clipboard API, etwa über reines HTTP, über ein verstecktes Textfeld). Schließen des Pop-ups führt zurück zur Liste.
 
 Technik: Das Pop-up ist das Fragment `fragments/payment-calculator.html`, die Logik steckt in `static/js/payment-calculator.js`. Bei jedem Öffnen lädt es `GET /orders/payment-calculator/data` (`PaymentCalculatorService`; Beträge in Cent, damit der Browser ohne Rundungsfehler rechnet); gefiltert und summiert wird im Browser. Filter und Schalter merkt sich der Browser in `localStorage` (`yy-payment-calculator`), abgewählte Zahlungen nur, solange die Seite offen ist. Auf dem Handy ist der Filterbereich anfangs eingeklappt; ein Badge zeigt die Zahl aktiver Filter.
+
+Fußzeile und geteilte Zusammenfassung holen ihre Zahlen beide aus `collect()` und zeigen so immer dieselbe Summe. Die Zusammenfassung zeichnet der Browser auf ein Canvas (`paintSummary`, 560 CSS-Pixel breit in doppelter Auflösung, immer hell, egal welcher Look aktiv ist, mit einem Ausschnitt aus `logo.png`; sehr lange Listen werden mit geringerer Auflösung gezeichnet, damit das Canvas unter dem Größenlimit von Safari auf dem Handy bleibt) und hält sie schon vor dem Klick als PNG-`Blob` bereit, weil Safari nur direkt im Klick teilt. Kein Server, keine Bibliothek. Die Wahl „With people“/„Orders only“ steht im selben `localStorage`-Eintrag (`shareDetail`). Den Namen des Betrachters liefert das Attribut `data-user` am Pop-up.
+
+### Letzte Transaktionen (versteckte Seite)
+
+Bei vielen offenen Bestellungen verliert man leicht den Überblick, wer etwas als bezahlt markiert hat – und eine Markierung heißt nicht, dass das Geld wirklich angekommen ist. Die Seite `/orders/last-transactions` (nirgends verlinkt, nur nach Login) listet deshalb jede Bezahlt-Markierung und jede Rücknahme mit Zeitpunkt, damit der Empfänger sie mit PayPal, Wero oder der Barkasse abgleichen kann. Kam das Geld nicht an, öffnet man über den Link die Bestellung und nimmt die Markierung dort zurück („Unmark paid“). Die Seite selbst ändert keine Daten und steht allen Nutzern zur Verfügung.
+
+- **Liste:** alle `PaymentEvent`s des gewählten Zeitraums, neueste zuerst: Zeitpunkt, Teilnehmer → Empfänger, Bestellung (verlinkt), Betrag, Zahlungsart und Status „Marked paid“ bzw. „Taken back“ mit der Person, die geklickt hat („(owner)“ = Ersteller). Eine Markierung, die später zurückgenommen wurde, ist ausgegraut, der Betrag durchgestrichen, dazu der Hinweis „taken back later“.
+- **Nicht gelistet:** Anteile des Empfängers selbst – niemand bezahlt sich selbst (wie bei `getOpenDebts`).
+- **Filter** (GET-Parameter, wirken sofort beim Ändern): *Period* (7, 30 – Standard –, 90 Tage, 12 Monate, alles), *Paid to* (Empfänger, ohne Beachtung der Groß-/Kleinschreibung; der eigene Name trägt „(me)“), *Payment type*. Ungültige Werte werden ignoriert.
+- **Summen:** Zahl und Summe der Markierungen in der Liste, die noch bestehen, insgesamt und je Zahlungsart – zum Vergleich mit dem PayPal- bzw. Wero-Verlauf.
+- **„Marked as paid earlier“:** Markierungen von vor Einführung der Seite haben keinen Zeitpunkt. Bezahlte Teilnahmen ohne ein einziges `PaymentEvent` stehen deshalb in einem eigenen Abschnitt darunter, solange ihre Bestellung den Status CLOSED hat. *Paid to* und *Payment type* gelten auch hier, *Period* nicht.
+
+Technik: Die Daten liefert `TransactionService` (nur lesend), die Seite ist `last-transactions.html`; die Badges der Zahlungsarten kommen aus `fragments/payment-method.html`. Auf dem Handy wandern Zahlungsart und Status in die Nachbarzellen, damit die Tabelle nicht seitlich scrollt.
 
 ### Nutzerstatistiken
 
@@ -599,6 +664,7 @@ Alle Einstellungen befinden sich in `src/main/resources/application.properties`.
 | `server.port`                            | `38443`                                                |
 | `spring.datasource.url`                  | `jdbc:h2:file:./data/yatta_yam_yam_db` (persistent)   |
 | `spring.jpa.hibernate.ddl-auto`          | `update` (Schema wird bei Start automatisch aktualisiert) |
+| `spring.h2.console.enabled`              | `false` (H2-Konsole abgeschaltet, siehe unten)         |
 | `spring.security.user.name`              | `yatta`                                                |
 | `spring.security.user.password`          | Aus Umgebungsvariable `YATTA_YAM_YAM_PASSWORD`         |
 | `spring.servlet.multipart.max-file-size` | `100MB`                                                |
@@ -623,10 +689,21 @@ Hochgeladene Artikel- und Kontaktbilder werden unter `uploads/` im Arbeitsverzei
 
 ### H2-Konsole
 
-Erreichbar unter `http://localhost:38443/h2-console`:
-- JDBC URL: `jdbc:h2:file:./data/yatta_yam_yam_db`
-- Benutzername: `sa`
-- Passwort: *(leer)*
+Die H2-Web-Konsole ist abgeschaltet (`spring.h2.console.enabled=false`); `/h2-console` zeigt nach der Passworteingabe die 404-Seite. Nutzbar war sie auch eingeschaltet nicht: Spring Security lehnte das Absenden ihres Login-Formulars („Connect“, `POST /h2-console/login.do`) mangels CSRF-Token mit 403 ab, und ihre Frames wären danach an `X-Frame-Options: DENY` gescheitert. Sie lauffähig zu machen, hätte jedem mit dem gemeinsamen Passwort vollen SQL-Zugriff auf die Produktionsdatenbank gegeben – und über H2-Funktionen wie `CREATE ALIAS` auch das Ausführen von Code auf dem Server.
+
+Stattdessen öffnet man die Datenbankdatei mit der Kommandozeilen-Shell von H2. Sie steckt im H2-JAR, das Maven beim Bauen nach `~/.m2/repository/com/h2database/h2/<version>/` lädt; die Version sollte die der App sein (Spring Boot 3.2.3 bringt H2 2.2.224 mit). Zugangsdaten: Benutzer `sa`, leeres Passwort. Solange die App läuft, ist die Datei gesperrt („Database may be already in use“). Daher:
+
+- **Nur lesen, ohne die App zu stoppen:** die Datei kopieren und die Kopie öffnen. Sie zeigt den Stand beim Kopieren; Änderungen an der Kopie landen nicht in der App.
+  ```bash
+  cp data/yatta_yam_yam_db.mv.db /tmp/yym_copy.mv.db
+  java -cp h2-2.2.224.jar org.h2.tools.Shell -url jdbc:h2:file:/tmp/yym_copy -user sa -password ""
+  ```
+- **Daten ändern:** die App stoppen, im Arbeitsverzeichnis der App die Originaldatei öffnen und die App danach wieder starten.
+  ```bash
+  java -cp h2-2.2.224.jar org.h2.tools.Shell -url jdbc:h2:file:./data/yatta_yam_yam_db -user sa -password ""
+  ```
+
+Die Shell zeigt dann eine `sql>`-Eingabe (Anweisungen enden mit `;`, z. B. `SELECT COUNT(*) FROM APP_USER;`, beenden mit `quit`). Mit `-sql "SELECT COUNT(*) FROM APP_USER"` führt sie eine einzelne Anweisung aus und endet.
 
 ---
 
@@ -688,7 +765,7 @@ Yatta-Yam-Yam/
     │   ├── controller/
     │   │   ├── ChatController.java           # Chat der Symbolics-Kommandozeile (JSON)
     │   │   ├── ContactController.java        # Kontaktbuch: Liste, Anlegen, Bearbeiten, Löschen
-    │   │   ├── LoginController.java          # Cookie-Login, Nutzer-Flow, /users, /version
+    │   │   ├── LoginController.java          # Cookie-Login, Nutzer-Flow, /users, /version, /themes, /links
     │   │   ├── MenuAttachmentController.java # Speisekarte hinterlegen: Dateien hochladen, Links, entfernen
     │   │   ├── MenuImportController.java     # Menü-Import: hochladen/URL, prüfen, übernehmen
     │   │   ├── OrderController.java          # Bestellungen, Auswahl, Zahlungen, Artikelverwaltung
@@ -701,6 +778,8 @@ Yatta-Yam-Yam/
     │   │   ├── Item.java                     # Einzelner Menüartikel
     │   │   ├── ItemList.java                 # Menüliste (Sammlung von Items)
     │   │   ├── MenuAttachment.java           # Hinterlegte Speisekarte: PDF, Bild oder Link
+    │   │   ├── OrderNote.java                # Notiz eines Nutzers zu einer Bestellung (privat oder öffentlich)
+    │   │   ├── PaymentEvent.java             # Änderung des Zahlungsstatus (für „Last transactions“)
     │   │   ├── SelectionItem.java            # Verbindet UserOrderSelection mit Item + Menge
     │   │   ├── UserOrderSelection.java       # Nutzerauswahl für eine Bestellung
     │   │   └── Weekdays.java                 # Wochentage eines Artikels: speichern, lesen, „Mon–Fri“
@@ -712,6 +791,8 @@ Yatta-Yam-Yam/
     │   │   ├── ItemListRepository.java
     │   │   ├── ItemRepository.java
     │   │   ├── MenuAttachmentRepository.java
+    │   │   ├── OrderNoteRepository.java
+    │   │   ├── PaymentEventRepository.java
     │   │   ├── SelectionItemRepository.java
     │   │   └── UserOrderSelectionRepository.java
     │   └── service/
@@ -719,8 +800,10 @@ Yatta-Yam-Yam/
     │       ├── ChatService.java              # Chat: Nachrichten, Limits, Aufräumen, wer online ist
     │       ├── ContactService.java           # Kontakte speichern (inkl. Bild-Upload), löschen
     │       ├── MenuAttachmentService.java    # Speisekarten-Dateien prüfen und speichern, Links, Duplikate
+    │       ├── OrderNoteService.java         # Notizen: speichern, löschen, Sichtbarkeit
     │       ├── OrderService.java             # Bestelllogik, Kostenberechnung, Zahlungen
     │       ├── PaymentCalculatorService.java # Daten für den Zahlungsrechner (nur lesend)
+    │       ├── TransactionService.java       # Daten für „Last transactions“ (nur lesend)
     │       ├── WrappedService.java           # Zahlen für den Jahresrückblick
     │       └── menuimport/                   # Menü-Import
     │           ├── MenuImportService.java    # Ablauf: Quelle → Claude oder Textparser → Prüfformular → Artikel
@@ -765,7 +848,7 @@ Yatta-Yam-Yam/
         │       ├── mario.js                  # Mario-Besucher: Pixel-Koch, Brokkoli, Vogel mit Pizza, Ziegelblock
         │       ├── muertos.js                # Día-de-los-Muertos-Besucher: Monarchfalter, Catrina, Skelett mit Gitarre
         │       ├── pasta.js                  # Pasta-Besucher: Farfalle, Fleischbällchen, Nudel-Parade
-        │       ├── payment-calculator.js     # Zahlungsrechner auf dem Dashboard: Filter, Abwahl, Summen
+        │       ├── payment-calculator.js     # Zahlungsrechner auf dem Dashboard: Filter, Abwahl, Summen, Teilen
         │       ├── pelmeni.js                # Pelmeni-Besucher: Löffel-Surfer, Teigtaschen-Parade, Gabel
         │       ├── pokemon.js                # Pokémon-Besucher: erfundene Pixel-Essensmonster, Grillhähnchen, Spielmodul
         │       ├── pizza.js                  # Pizza-Besucher: fliegende Pizza, Pizzastück, Pizzabäcker
@@ -795,6 +878,8 @@ Yatta-Yam-Yam/
             ├── contacts.html                 # Kontaktbuch (Liste mit Standortfilter)
             ├── contact-edit.html             # Kontakt anlegen / bearbeiten
             ├── itemlists.html                # Versteckte Seite: alle Menülisten + Sichtbarkeitsschalter
+            ├── links.html                    # Versteckte Seite: Übersicht aller versteckten Seiten und Funktionen
+            ├── last-transactions.html        # Versteckte Seite: letzte Bezahlt-Markierungen und Rücknahmen
             ├── themes.html                   # Versteckte Seite: alle Looks mit Vorschau-Links
             ├── users.html                    # Nutzerstatistiken
             ├── version.html                  # Versionsinfo
@@ -803,6 +888,7 @@ Yatta-Yam-Yam/
             └── fragments/
                 ├── open-debt-badge.html      # Rotes Badge mit offenem Betrag neben dem Namen
                 ├── payment-calculator.html   # Pop-up „Payment calculator“ auf dem Dashboard
+                ├── payment-method.html       # Badge für eine Zahlungsart (PayPal, Wero, Cash)
                 ├── theme.html                # Einbindung im <head>: Theme-Skripte und -Styles, im Januar der Wrapped-Hinweis
                 └── weekdays.html             # Wochentag-Knöpfe Mo–So für Artikel
 ```

@@ -111,6 +111,8 @@ FoodOrder ──── 1:n ──► UserOrderSelection ──── 1:n ──�
 ItemList ──── 1:n ──────────────────────────────────► Item
   │
   └─── 1:n ──► MenuAttachment  (restaurant menu: PDF, picture or link)
+
+FoodOrder ──── 1:n ──► OrderNote ◄── n:1 ──── AppUser   (at most one note per user and order)
 ```
 
 ### AppUser
@@ -226,6 +228,19 @@ Contact book entry (e.g. a restaurant or delivery service). Independent of the o
 | `item`      | Item                 | Selected dish                      |
 | `quantity`  | int                  | Quantity ordered                   |
 
+### OrderNote
+
+A user's note on an order, whether or not they take part in it. There is at most one note per user and order (unique constraint on `order_id` + `user_id`, table `order_note`).
+
+| Field        | Type          | Description                                                      |
+|--------------|---------------|------------------------------------------------------------------|
+| `id`         | Long (PK)     |                                                                  |
+| `order`      | FoodOrder     | Parent order                                                     |
+| `user`       | AppUser       | Author                                                           |
+| `text`       | String        | Free text with line breaks, at most 1000 characters (`OrderNote.MAX_LENGTH`) |
+| `publicNote` | boolean       | `true`: everyone sees the note; `false` (default): only the author |
+| `updatedAt`  | LocalDateTime | Set automatically via `@PrePersist` / `@PreUpdate`               |
+
 ### ChatMessage
 
 A message in the `#lunch` chat of the Symbolics command line (see [Easter egg: Symbolics mode](#easter-egg-symbolics-mode)). Independent of the other entities; `ChatService` deletes messages older than 30 days whenever someone writes.
@@ -236,6 +251,23 @@ A message in the `#lunch` chat of the Symbolics command line (see [Easter egg: S
 | `author`    | String        | The user's name when writing (a later rename does not change it) |
 | `text`      | String        | One line, at most 500 characters, no control characters        |
 | `createdAt` | LocalDateTime | Set automatically via `@PrePersist`                            |
+
+### PaymentEvent
+
+One change of a participation's payment status, for the hidden page [Last transactions](#last-transactions-hidden-page). `OrderService` writes one for every marking as paid and every take-back (`/pay`, `/unpay`, `/owner-paid`, `/owner-unpaid`); a repeated click that changes nothing is not stored. Names and the amount are stored as they were at that moment.
+
+| Field         | Type           | Description                                                     |
+|---------------|----------------|-----------------------------------------------------------------|
+| `id`          | Long (PK)      |                                                                 |
+| `createdAt`   | LocalDateTime  | Set automatically via `@PrePersist`                             |
+| `order`       | FoodOrder (FK) | The order                                                       |
+| `selectionId` | Long           | Id of the `UserOrderSelection`, deliberately without a foreign key: a selection can be deleted later (all items removed, left a cost split) |
+| `participant` | String         | Whose share it is                                               |
+| `markedBy`    | String         | Who clicked: the participant or the creator                     |
+| `payee`       | String         | Who receives the money (`OrderService.getPayee`)                |
+| `amount`      | BigDecimal     | Own items + tip share or cost share at that moment              |
+| `method`      | PaymentMethod  | Payment method; on a take-back, the one taken back              |
+| `action`      | Action         | `PAID` (marked by the participant), `PAID_BY_OWNER` (marked by the creator), `UNDONE` (taken back by the participant), `UNDONE_BY_OWNER` (taken back by the creator) |
 
 ---
 
@@ -250,7 +282,7 @@ Spring Security protects all routes. Only these are publicly accessible (without
 - `/version`
 - `/error` (error page, see below)
 
-Every other request – including the name entry on `/` and the H2 console – redirects visitors who have not entered the password to `/login`. There they enter the shared access password; the username `yatta` is a hidden field in the form. The account is configured in `application.properties`:
+Every other request – including the name entry on `/` – redirects visitors who have not entered the password to `/login`. There they enter the shared access password; the username `yatta` is a hidden field in the form. The account is configured in `application.properties`:
 ```
 spring.security.user.name=yatta
 spring.security.user.password=${YATTA_YAM_YAM_PASSWORD}
@@ -296,6 +328,9 @@ The cookie has an expiry of `Integer.MAX_VALUE` seconds (~68 years), is `HttpOnl
 | GET    | `/version`           | Version page (public)                               |
 | GET    | `/users`             | User statistics (logged-in users only)              |
 | GET    | `/themes`            | All looks with preview links (hidden page, not linked anywhere; logged-in users only) |
+| GET    | `/links`             | Overview of all hidden pages, links with parameters and secret inputs (hidden page, not linked anywhere; logged-in users only) |
+
+Whoever adds a new hidden page or feature lists it in `links.html` too, so the overview at `/links` stays complete.
 
 ### Year-end review (`WrappedController`)
 
@@ -324,6 +359,8 @@ The cookie has an expiry of `Integer.MAX_VALUE` seconds (~68 years), is `HttpOnl
 | POST   | `/orders/{id}/select`        | Save user's item selection                       |
 | POST   | `/orders/{id}/join`          | Cost split: join (status OPEN only)              |
 | POST   | `/orders/{id}/leave`         | Cost split: leave again (status OPEN only)       |
+| POST   | `/orders/{id}/note`          | Save own note (`text`, checkbox `publicNote`); an empty text deletes it |
+| POST   | `/orders/{id}/note/delete`   | Delete own note                                  |
 
 ### Items & Menu Lists
 
@@ -367,6 +404,9 @@ Everyone can look; after each action the order page opens the menu dialog again 
 | POST   | `/orders/selection/{selId}/unpay`         | User reverts their own paid mark                  |
 | POST   | `/orders/selection/{selId}/owner-paid`    | Creator confirms payment for a user               |
 | POST   | `/orders/selection/{selId}/owner-unpaid`  | Creator reverts payment confirmation              |
+| GET    | `/orders/last-transactions`               | Last transactions: who marked what as paid or took it back, and when (hidden page, not linked anywhere); optional `?days=7\|30\|90\|365\|0`, `payee=<name>`, `method=CASH\|PAYPAL\|WERO` |
+
+Each of the four POST actions stores a `PaymentEvent` when it changes the status.
 
 ### Contacts (`ContactController`, prefix `/contacts`)
 
@@ -479,6 +519,16 @@ Every menu list can keep the restaurant's own menu, so everyone can look things 
 
 **Who may do what:** only the list's creator changes a list's items and menu (`isListOwner`). Someone who reuses another person's list for their order therefore sees no buttons to add, edit, import or upload, but can still edit the order itself.
 
+### Notes
+
+Every user can write one note per order, whether or not they take part and whatever the order's status (closed and archived orders included). The "Public" checkbox decides who sees it: ticked, everyone; otherwise only the author (default). Not even the order's creator sees other people's private notes.
+
+- **Order detail:** a "Notes" card on the right, above "All Participants". The own note comes first ("You", with "Edit"), then the public notes of the others in the order they were first written. Each has a "Public" or "Only you" badge and the time of its last change. Adding and editing use the same collapsible form; clearing the text and saving deletes the note (as does the "Delete" button). After saving, the page jumps to `#notes`.
+- **Phone order:** the "Order at …" dialog lists every note the user may see below the item table (their own private one with a lock), so that e.g. "no onions" is not forgotten on the phone.
+- **Dashboard:** next to the participant count, a note icon shows how many notes of the order the user may see.
+
+`OrderNoteService` checks visibility on the server (`OrderNote.isVisibleTo`); other people's private notes never reach the template. On saving, the text is trimmed, line breaks are normalised to `\n` and it is cut to 1000 characters.
+
 ---
 
 ## 8. Payment Handling
@@ -525,10 +575,25 @@ The "Calculator" button next to "New Order" opens a dialog that lists payments f
 - **Unticking:** whole orders (checkbox in the header, half-ticked for a partial selection) or single payments can be left out; the total updates right away. "Select all"/"Select none" apply to the payments currently shown.
 - **Own debts** (optional, switch "Add my open debts"): the open amounts from `getOpenDebts` (the same as in the red badge), each can be unticked; with a "Paid by" filter set, only debts to those people. They are added to the total — someone who collected money for another person and passes it on in cash pays their own debts to that person along with it.
 - **Owed to me** (optional, switch "Subtract what others owe me"): unpaid participations of others in orders with status CLOSED where the viewer is the payee (`getPayee`), each can be unticked. With a "Paid by" filter set, only amounts owed by the selected people count — here it means the debtor, not the payee. So with "Paid by: Max", the viewer's debts to Max (+) and Max's debts to the viewer (−) end up in the same calculation. The amounts are subtracted from the total; while the switch is on, the debtors are offered as "Paid by" chips, too.
-- **Adjustment (±):** a free amount, e.g. cash already handed over (negative).
-- **Result:** Payments + Not paid yet + My debts − Owed to me ± Adjustment = Total (red if negative), pinned to the bottom of the dialog.
+- **Adjustment (±):** a free amount, e.g. cash already handed over (negative), with an optional note (max. 80 characters, e.g. "cash handed over on Friday"). The note is shown in italics next to "Adjustment" in the footer (cut if space is short) and in the shared summary; without an amount it shows nowhere. Like the amount, it only lasts while the page is open.
+- **Result:** Payments + Not paid yet + My debts − Owed to me ± Adjustment = Total (red if negative), pinned to the bottom of the dialog. Below it, who pays whom in words, with the amount without a sign: "You pay Nik" (positive total) or "Nik pays you" (negative); at 0 the line is hidden. The name is the one person behind everything ticked (`counterpart`): the payee of the payments (`paidBy`), the payee of the viewer's debts, the debtor under "Owed to me". If that is several people, or the viewer themselves (payments for one's own orders aren't passed on to anybody), the name is left out: "You pay" or "You get". With a "Paid by" filter on one person it is always clear.
+- **Share:** the "Share" button in the dialog header (disabled while nothing is ticked and there is no adjustment) switches the dialog to a preview of a short summary for the person being paid; the arrow next to the title goes back to the list. The summary only contains what is ticked: "Orders" (place, date and amount per order; with "With people" also one line per participant with payment type or "not paid yet", with "Orders only" just the number of people), "My debts" (… · to *payee*) and "Owed to me" (… · from *debtor*) when their switches are on, the parts of the total (only if there is more than one, the adjustment always, with its note — wrapped below it if it doesn't fit on the line, at most two lines), the total and, highlighted below it, who pays whom ("Paul pays Nik €49.45", "Nik pays Paul €9.40", without a clear person "Paul pays …"/"Paul gets …", at 0 "Nothing to pay"). It says who it is from (the viewer's name) and the date; filters, links, checkboxes, creators and unticked rows are left out. Actions, each only where the browser supports it: *Share…* (Web Share API with the PNG file, e.g. to a messenger on the phone), *Copy image* (Clipboard API; hidden on touch devices that can share, since the share sheet copies too), *Save image* (download `payment-summary-<date>.png`) and *Copy text* (the same summary as plain text; without the Clipboard API, e.g. over plain HTTP, via a hidden text field). Closing the dialog returns it to the list.
 
 Technical: the dialog is the fragment `fragments/payment-calculator.html`, the logic lives in `static/js/payment-calculator.js`. Every time it opens it loads `GET /orders/payment-calculator/data` (`PaymentCalculatorService`; amounts in cents so the browser adds them up without rounding errors); filtering and adding up happen in the browser. The browser remembers the filters and switches in `localStorage` (`yy-payment-calculator`), unticked payments only while the page is open. On phones the filter block starts collapsed; a badge shows the number of active filters.
+
+The footer and the shared summary both take their figures from `collect()`, so they always show the same total. The summary is drawn in the browser on a canvas (`paintSummary`, 560 CSS pixels wide at twice the resolution, always light whatever look is active, with a cut-out of `logo.png`; very long lists are drawn at a lower resolution so the canvas stays below the size limit of mobile Safari) and kept as a PNG `Blob` before anything is clicked, because Safari only shares directly inside the click. No server, no library. The choice "With people"/"Orders only" is stored in the same `localStorage` entry (`shareDetail`). The viewer's name comes from the attribute `data-user` on the dialog.
+
+### Last transactions (hidden page)
+
+With many open orders it is easy to lose track of who marked something as paid — and a marking doesn't mean the money actually arrived. The page `/orders/last-transactions` (not linked anywhere, only after login) therefore lists every marking as paid and every take-back with its time, so the payee can check them against PayPal, Wero or the cash box. If the money didn't arrive, the link opens the order, where the marking can be taken back ("Unmark paid"). The page itself changes no data and is available to all users.
+
+- **List:** all `PaymentEvent`s of the chosen period, newest first: time, participant → payee, order (linked), amount, payment method and status "Marked paid" or "Taken back" with the person who clicked ("(owner)" = creator). A marking that was taken back later is greyed out with the amount struck through and the note "taken back later".
+- **Not listed:** shares of the payee themselves — nobody pays themselves (as in `getOpenDebts`).
+- **Filters** (GET parameters, applied as soon as they change): *Period* (7, 30 — default —, 90 days, 12 months, all time), *Paid to* (payee, case-insensitive; the viewer's own name carries "(me)"), *Payment type*. Invalid values are ignored.
+- **Totals:** count and sum of the markings in the list that are still in place, overall and per payment method — to compare with the PayPal or Wero history.
+- **"Marked as paid earlier":** markings from before the page existed have no time. Paid participations without a single `PaymentEvent` are therefore listed in a section of their own below, as long as their order has status CLOSED. *Paid to* and *Payment type* apply there too, *Period* doesn't.
+
+Technical: the data comes from `TransactionService` (read-only), the page is `last-transactions.html`; the payment method badges come from `fragments/payment-method.html`. On phones the payment method and status move into the neighbouring cells so the table doesn't scroll sideways.
 
 ### User statistics
 
@@ -599,6 +664,7 @@ All settings are in `src/main/resources/application.properties`.
 | `server.port`                            | `38443`                                                |
 | `spring.datasource.url`                  | `jdbc:h2:file:./data/yatta_yam_yam_db` (persistent)   |
 | `spring.jpa.hibernate.ddl-auto`          | `update` (schema updated automatically on startup)     |
+| `spring.h2.console.enabled`              | `false` (H2 console switched off, see below)           |
 | `spring.security.user.name`              | `yatta`                                                |
 | `spring.security.user.password`          | From environment variable `YATTA_YAM_YAM_PASSWORD`     |
 | `spring.servlet.multipart.max-file-size` | `100MB`                                                |
@@ -623,10 +689,21 @@ Uploaded item and contact images are stored under `uploads/` in the working dire
 
 ### H2 Console
 
-Available at `http://localhost:38443/h2-console`:
-- JDBC URL: `jdbc:h2:file:./data/yatta_yam_yam_db`
-- Username: `sa`
-- Password: *(empty)*
+The H2 web console is switched off (`spring.h2.console.enabled=false`); after the password, `/h2-console` shows the 404 page. It was not usable when switched on either: Spring Security rejected submitting its login form ("Connect", `POST /h2-console/login.do`) with 403 for lack of a CSRF token, and its frames would then have failed on `X-Frame-Options: DENY`. Making it work would have given everyone with the shared password full SQL access to the production database – and, through H2 features like `CREATE ALIAS`, the ability to run code on the server.
+
+Instead, open the database file with H2's command-line shell. It is in the H2 JAR that Maven downloads to `~/.m2/repository/com/h2database/h2/<version>/` when building; use the app's version (Spring Boot 3.2.3 brings H2 2.2.224). Credentials: user `sa`, empty password. While the app is running, the file is locked ("Database may be already in use"). So:
+
+- **Read only, without stopping the app:** copy the file and open the copy. It shows the state at copy time; changes to the copy do not reach the app.
+  ```bash
+  cp data/yatta_yam_yam_db.mv.db /tmp/yym_copy.mv.db
+  java -cp h2-2.2.224.jar org.h2.tools.Shell -url jdbc:h2:file:/tmp/yym_copy -user sa -password ""
+  ```
+- **Change data:** stop the app, open the original file from the app's working directory, then start the app again.
+  ```bash
+  java -cp h2-2.2.224.jar org.h2.tools.Shell -url jdbc:h2:file:./data/yatta_yam_yam_db -user sa -password ""
+  ```
+
+The shell then shows an `sql>` prompt (statements end with `;`, e.g. `SELECT COUNT(*) FROM APP_USER;`, exit with `quit`). With `-sql "SELECT COUNT(*) FROM APP_USER"` it runs a single statement and exits.
 
 ---
 
@@ -688,7 +765,7 @@ Yatta-Yam-Yam/
     │   ├── controller/
     │   │   ├── ChatController.java           # Chat of the Symbolics command line (JSON)
     │   │   ├── ContactController.java        # Contact book: list, create, edit, delete
-    │   │   ├── LoginController.java          # Cookie login, user flow, /users, /version
+    │   │   ├── LoginController.java          # Cookie login, user flow, /users, /version, /themes, /links
     │   │   ├── MenuAttachmentController.java # Restaurant menu: upload files, links, remove
     │   │   ├── MenuImportController.java     # Menu import: upload/URL, review, add
     │   │   ├── OrderController.java          # Orders, selections, payments, item management
@@ -701,6 +778,8 @@ Yatta-Yam-Yam/
     │   │   ├── Item.java                     # Single menu item
     │   │   ├── ItemList.java                 # Menu list (collection of items)
     │   │   ├── MenuAttachment.java           # Kept restaurant menu: PDF, picture or link
+    │   │   ├── OrderNote.java                # A user's note on an order (private or public)
+    │   │   ├── PaymentEvent.java             # Change of a payment status (for "Last transactions")
     │   │   ├── SelectionItem.java            # Links UserOrderSelection to Item + quantity
     │   │   ├── UserOrderSelection.java       # User's selection for an order
     │   │   └── Weekdays.java                 # An item's weekdays: store, read, "Mon–Fri"
@@ -712,6 +791,8 @@ Yatta-Yam-Yam/
     │   │   ├── ItemListRepository.java
     │   │   ├── ItemRepository.java
     │   │   ├── MenuAttachmentRepository.java
+    │   │   ├── OrderNoteRepository.java
+    │   │   ├── PaymentEventRepository.java
     │   │   ├── SelectionItemRepository.java
     │   │   └── UserOrderSelectionRepository.java
     │   └── service/
@@ -719,8 +800,10 @@ Yatta-Yam-Yam/
     │       ├── ChatService.java              # Chat: messages, limits, cleanup, who is online
     │       ├── ContactService.java           # Save contacts (incl. image upload), delete
     │       ├── MenuAttachmentService.java    # Check and store menu files, links, duplicates
+    │       ├── OrderNoteService.java         # Notes: save, delete, visibility
     │       ├── OrderService.java             # Order logic, cost calculation, payments
     │       ├── PaymentCalculatorService.java # Data for the payment calculator (read-only)
+    │       ├── TransactionService.java       # Data for "Last transactions" (read-only)
     │       ├── WrappedService.java           # Figures for the year-end review
     │       └── menuimport/                   # Menu import
     │           ├── MenuImportService.java    # Flow: source → Claude or text parser → review form → items
@@ -765,7 +848,7 @@ Yatta-Yam-Yam/
         │       ├── mario.js                  # Mario visitors: pixel chef, broccoli, bird with pizza, brick block
         │       ├── muertos.js                # Día de los Muertos visitors: monarchs, Catrina, guitar skeleton
         │       ├── pasta.js                  # Pasta visitors: farfalle, meatball, pasta parade
-        │       ├── payment-calculator.js     # Payment calculator on the dashboard: filters, unticking, totals
+        │       ├── payment-calculator.js     # Payment calculator on the dashboard: filters, unticking, totals, sharing
         │       ├── pelmeni.js                # Pelmeni visitors: spoon surfer, dumpling parade, fork
         │       ├── pokemon.js                # Pokémon visitors: made-up pixel lunch monsters, roast chicken, cartridge
         │       ├── pizza.js                  # Pizza visitors: flying pizza, pizza slice, pizzaiolo
@@ -795,6 +878,8 @@ Yatta-Yam-Yam/
             ├── contacts.html                 # Contact book (list with location filter)
             ├── contact-edit.html             # Create / edit contact
             ├── itemlists.html                # Hidden page: all menu lists + visibility toggle
+            ├── links.html                    # Hidden page: overview of all hidden pages and features
+            ├── last-transactions.html        # Hidden page: latest markings as paid and take-backs
             ├── themes.html                   # Hidden page: all looks with preview links
             ├── users.html                    # User statistics
             ├── version.html                  # Version info
@@ -803,6 +888,7 @@ Yatta-Yam-Yam/
             └── fragments/
                 ├── open-debt-badge.html      # Red badge with the open amount next to the name
                 ├── payment-calculator.html   # "Payment calculator" dialog on the dashboard
+                ├── payment-method.html       # Badge for a payment method (PayPal, Wero, Cash)
                 ├── theme.html                # <head> include: theme scripts and styles, in January the Wrapped hint
                 └── weekdays.html             # Mon–Sun weekday buttons for items
 ```

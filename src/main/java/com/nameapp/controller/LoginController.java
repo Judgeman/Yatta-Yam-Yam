@@ -207,6 +207,21 @@ public class LoginController {
         return "themes";
     }
 
+    // ─── Hidden overview of all hidden pages and features (not linked anywhere) ──
+
+    @GetMapping("/links")
+    public String links(HttpServletRequest request, Model model) {
+        String savedName = getCookieValue(request);
+        Optional<AppUser> user = savedName == null ? Optional.empty() : userService.findByName(savedName);
+        if (user.isEmpty()) {
+            // Come back here after the name login
+            request.getSession().setAttribute("redirectAfterLogin", "/links");
+            return "redirect:/";
+        }
+        model.addAttribute("user", user.get());
+        return "links";
+    }
+
     // ─── Cookie helpers ──────────────────────────────────────────────────────────
 
     private String getCookieValue(HttpServletRequest request) {

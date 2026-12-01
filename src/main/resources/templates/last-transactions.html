@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1"/>
+    <title>Last Transactions – Yatta-Yam-Yam</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"/>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css"/>
+    <link rel="stylesheet" th:href="@{/css/style.css}"/>
+    <link rel="stylesheet" th:href="@{/css/dashboard.css}"/>
+    <link rel="icon" type="image/svg+xml" href="/images/favicon.svg"/>
+    <th:block th:replace="~{fragments/theme :: head}"></th:block>
+    <style>
+        .tx-table td, .tx-table th { white-space: nowrap; }
+        .tx-table td.tx-who { white-space: normal; min-width: 9rem; }
+        .tx-table .tx-order { font-size: 12px; }
+        .tx-changed .tx-amount { text-decoration: line-through; }
+        .tx-changed > td { color: var(--bs-secondary-color); }
+        .tx-filter .form-select { min-width: 9rem; }
+    </style>
+</head>
+<body>
+
+<nav class="navbar navbar-expand-lg navbar-dark sticky-top">
+    <div class="container">
+        <a class="navbar-brand fw-bold" th:href="@{/orders/dashboard}">Yatta-Yam-Yam</a>
+    </div>
+</nav>
+
+<div class="container py-4">
+    <div class="d-flex justify-content-between align-items-center gap-3 mb-3">
+        <div>
+            <h2 class="fw-bold mb-0"><i class="bi bi-arrow-left-right"></i> Last Transactions</h2>
+            <p class="text-muted mb-0"
+               th:text="${data.transactions.size()} + ' change(s) · ' + (${selectedDays == 0} ? 'all time' : (${selectedDays == 365} ? 'last 12 months' : 'last ' + ${selectedDays} + ' days'))">
+                0 change(s)</p>
+        </div>
+        <a th:href="@{/orders/dashboard}" class="btn btn-outline-secondary btn-sm text-nowrap">
+            <i class="bi bi-arrow-left"></i> Dashboard
+        </a>
+    </div>
+
+    <p class="text-muted small mb-3">
+        Every time someone marks a share as paid, or takes it back, it shows up here with the time,
+        the amount and the payment method. Check it against your PayPal, Wero or cash box: if the
+        money didn't arrive, open the order and unmark the share.
+    </p>
+
+    <!-- Filters (GET, applied on change) -->
+    <form th:action="@{/orders/last-transactions}" method="get"
+          class="tx-filter d-flex flex-wrap gap-2 align-items-end mb-3">
+        <div>
+            <label for="tx-days" class="form-label small text-muted mb-1">Period</label>
+            <select id="tx-days" name="days" class="form-select form-select-sm" onchange="this.form.submit()">
+                <option th:each="p : ${periods}" th:value="${p}" th:selected="${p == selectedDays}"
+                        th:text="${p == 0} ? 'All time' : (${p == 365} ? 'Last 12 months' : 'Last ' + ${p} + ' days')">
+                    Last 30 days</option>
+            </select>
+        </div>
+        <div>
+            <label for="tx-payee" class="form-label small text-muted mb-1">Paid to</label>
+            <select id="tx-payee" name="payee" class="form-select form-select-sm" onchange="this.form.submit()">
+                <option value="">Everyone</option>
+                <option th:each="p : ${data.payees}" th:value="${p}"
+                        th:selected="${selectedPayee != null and #strings.equalsIgnoreCase(selectedPayee, p)}"
+                        th:text="${#strings.equalsIgnoreCase(p, user.name)} ? ${p} + ' (me)' : ${p}">Name</option>
+            </select>
+        </div>
+        <div>
+            <label for="tx-method" class="form-label small text-muted mb-1">Payment type</label>
+            <select id="tx-method" name="method" class="form-select form-select-sm" onchange="this.form.submit()">
+                <option value="">All</option>
+                <option th:each="m : ${paymentMethods}" th:value="${m.name()}" th:selected="${m == selectedMethod}"
+                        th:text="${m.name() == 'PAYPAL'} ? 'PayPal' : (${m.name() == 'WERO'} ? 'Wero' : 'Cash')">Cash</option>
+            </select>
+        </div>
+        <noscript><button type="submit" class="btn btn-primary btn-sm">Filter</button></noscript>
+        <a th:if="${selectedPayee != null or selectedMethod != null or selectedDays != 30}"
+           th:href="@{/orders/last-transactions}" class="btn btn-link btn-sm">Reset</a>
+    </form>
+
+    <!-- Still marked as paid in this list, per payment type: to compare with the PayPal / Wero history -->
+    <div th:if="${data.total.count > 0}" class="d-flex flex-wrap gap-2 mb-3 small">
+        <span class="badge rounded-pill text-bg-secondary fw-semibold"
+              th:text="${data.total.count} + ' still marked as paid · €' + ${#numbers.formatDecimal(data.total.amount,1,2)}">
+            0 still marked as paid · €0.00</span>
+        <span th:each="entry : ${data.totalsByMethod}" class="d-inline-flex align-items-center gap-1">
+            <span th:replace="~{fragments/payment-method :: badge(${entry.key})}"></span>
+            <span class="text-muted"
+                  th:text="${entry.value.count} + ' · €' + ${#numbers.formatDecimal(entry.value.amount,1,2)}">0 · €0.00</span>
+        </span>
+    </div>
+
+    <div class="card shadow-sm">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0 tx-table">
+                <!-- On phones the columns "Via" and "Status" move into the cells next to them -->
+                <thead class="table-light">
+                <tr>
+                    <th>When</th>
+                    <th>From → to</th>
+                    <th class="text-end">Amount</th>
+                    <th class="d-none d-md-table-cell">Via</th>
+                    <th class="d-none d-md-table-cell">Status</th>
+                </tr>
+                </thead>
+                <tbody>
+                <tr th:each="t : ${data.transactions}" th:with="e=${t.event}"
+                    th:classappend="${t.changedLater} ? 'tx-changed'">
+                    <td>
+                        <div><span th:text="${#temporals.format(e.createdAt,'dd MMM')}">01 Dec</span><span
+                                class="d-none d-md-inline" th:text="' ' + ${#temporals.format(e.createdAt,'yyyy')}"> 2026</span></div>
+                        <div class="small text-muted" th:text="${#temporals.format(e.createdAt,'EEE, HH:mm')}">Tue, 12:30</div>
+                    </td>
+                    <td class="tx-who">
+                        <div>
+                            <span class="fw-semibold" th:text="${e.participant}">Max</span>
+                            <i class="bi bi-arrow-right text-muted"></i>
+                            <span th:text="${e.payee}">Paul</span>
+                        </div>
+                        <a class="tx-order text-muted" th:href="@{'/orders/' + ${e.order.id}}"
+                           th:text="${e.order.placeName} + ' · ' + ${#temporals.format(e.order.orderDate,'dd MMM')}">Place · 01 Dec</a>
+                        <div class="d-md-none mt-1 small" th:insert="~{:: txStatus(${t})}"></div>
+                    </td>
+                    <td class="text-end">
+                        <div class="fw-semibold tx-amount" th:classappend="${!e.action.paid} ? 'text-muted fw-normal'"
+                             th:text="'€' + ${#numbers.formatDecimal(e.amount,1,2)}">€0.00</div>
+                        <div class="d-md-none"><span th:replace="~{fragments/payment-method :: badge(${e.method})}"></span></div>
+                    </td>
+                    <td class="d-none d-md-table-cell"><span th:replace="~{fragments/payment-method :: badge(${e.method})}"></span></td>
+                    <td class="d-none d-md-table-cell" th:insert="~{:: txStatus(${t})}"></td>
+                </tr>
+                <tr th:if="${data.transactions.empty}">
+                    <td colspan="5" class="text-center text-muted py-4">
+                        Nothing marked as paid in this period.
+                    </td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Shares marked as paid before payments were recorded: no time known, shown while the order is closed -->
+    <th:block th:if="${!data.untracked.empty}">
+        <h5 class="fw-bold mt-4 mb-1"><i class="bi bi-clock-history"></i> Marked as paid earlier</h5>
+        <p class="text-muted small mb-3">
+            These shares were marked as paid before this list existed, so there is no time.
+            They are listed as long as their order is closed and not yet archived.
+        </p>
+        <div class="card shadow-sm">
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0 tx-table">
+                    <thead class="table-light">
+                    <tr>
+                        <th>Order</th>
+                        <th>From → to</th>
+                        <th class="text-end">Amount</th>
+                        <th class="d-none d-md-table-cell">Via</th>
+                        <th class="d-none d-md-table-cell">Marked by</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <tr th:each="u : ${data.untracked}">
+                        <td>
+                            <a th:href="@{'/orders/' + ${u.order.id}}" th:text="${u.order.placeName}">Place</a>
+                            <div class="small text-muted" th:text="${#temporals.format(u.order.orderDate,'dd MMM yyyy')}">01 Dec 2026</div>
+                        </td>
+                        <td class="tx-who">
+                            <span class="fw-semibold" th:text="${u.participant}">Max</span>
+                            <i class="bi bi-arrow-right text-muted"></i>
+                            <span th:text="${u.payee}">Paul</span>
+                            <div class="d-md-none small text-muted">
+                                by <span th:text="${u.markedBy}">Max</span><span th:if="${u.byOwner}"> (owner)</span>
+                            </div>
+                        </td>
+                        <td class="text-end">
+                            <div class="fw-semibold" th:text="'€' + ${#numbers.formatDecimal(u.amount,1,2)}">€0.00</div>
+                            <div class="d-md-none"><span th:replace="~{fragments/payment-method :: badge(${u.method})}"></span></div>
+                        </td>
+                        <td class="d-none d-md-table-cell"><span th:replace="~{fragments/payment-method :: badge(${u.method})}"></span></td>
+                        <td class="d-none d-md-table-cell small text-muted">
+                            <span th:text="${u.markedBy}">Max</span><span th:if="${u.byOwner}"> (owner)</span>
+                        </td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </th:block>
+
+    <div class="version-footer"><a th:href="@{/version}" th:text="'v' + ${@environment.getProperty('spring.application.version')}">v?</a></div>
+</div>
+
+<!-- Status of one transaction, used in the table (own column on wider screens, under the names on phones).
+     Only included via th:insert; never rendered here. -->
+<th:block th:if="false">
+    <th:block th:fragment="txStatus(t)">
+        <span th:if="${t.event.action.paid}" class="fw-semibold"
+              th:classappend="${t.changedLater} ? '' : 'text-success'">
+            <i class="bi bi-check-circle-fill"></i> Marked paid</span>
+        <span th:unless="${t.event.action.paid}" class="fw-semibold text-secondary">
+            <i class="bi bi-arrow-counterclockwise"></i> Taken back</span>
+        <div class="small text-muted">
+            by <span th:text="${t.event.markedBy}">Max</span><span th:if="${t.event.action.byOwner}"> (owner)</span><span
+                th:if="${t.changedLater}" class="text-danger-emphasis"> · taken back later</span>
+        </div>
+    </th:block>
+</th:block>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>

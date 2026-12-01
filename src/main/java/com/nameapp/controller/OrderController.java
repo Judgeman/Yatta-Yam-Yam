@@ -3,8 +3,10 @@ package com.nameapp.controller;
 import com.nameapp.model.*;
 import com.nameapp.service.AppUserService;
 import com.nameapp.service.ContactService;
+import com.nameapp.service.OrderNoteService;
 import com.nameapp.service.OrderService;
 import com.nameapp.service.PaymentCalculatorService;
+import com.nameapp.service.TransactionService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.CacheControl;
@@ -28,13 +30,18 @@ public class OrderController {
     private final AppUserService userService;
     private final ContactService contactService;
     private final PaymentCalculatorService paymentCalculatorService;
+    private final OrderNoteService noteService;
+    private final TransactionService transactionService;
 
     public OrderController(OrderService orderService, AppUserService userService,
-                           ContactService contactService, PaymentCalculatorService paymentCalculatorService) {
+                           ContactService contactService, PaymentCalculatorService paymentCalculatorService,
+                           OrderNoteService noteService, TransactionService transactionService) {
         this.orderService = orderService;
         this.userService = userService;
         this.contactService = contactService;
         this.paymentCalculatorService = paymentCalculatorService;
+        this.noteService = noteService;
+        this.transactionService = transactionService;
     }
 
     // ── Helper: redirect to home, preserving the intended URL in session ────────
@@ -168,6 +175,7 @@ public class OrderController {
         model.addAttribute("unpaidCountForNonOwner", unpaidCountForNonOwner);
         model.addAttribute("unpaidAmountForNonOwner", unpaidAmountForNonOwner);
         model.addAttribute("splitShareMap", splitShareMap);
+        model.addAttribute("noteCounts", noteService.countVisibleNotes(orders, currentUser));
         model.addAttribute("locations", FoodOrder.Location.values());
         model.addAttribute("selectedLocation", location);
         return "dashboard";
@@ -183,6 +191,40 @@ public class OrderController {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(paymentCalculatorService.getData(user.get()));
+    }
+
+    // ── Last transactions (hidden page, not linked anywhere) ──────────────────
+    // Who marked what as paid and when, to check it against PayPal, Wero or the cash box.
+
+    @GetMapping("/last-transactions")
+    public String lastTransactions(HttpServletRequest request, Model model,
+                                   @RequestParam(required = false) String days,
+                                   @RequestParam(required = false) String payee,
+                                   @RequestParam(required = false) String method) {
+        Optional<AppUser> user = currentUser(request);
+        if (user.isEmpty()) return redirectToHome(request);
+
+        int period = TransactionService.DEFAULT_DAYS;
+        if (days != null && !days.isBlank()) {
+            try {
+                int parsed = Integer.parseInt(days.trim());
+                if (TransactionService.PERIODS.contains(parsed)) period = parsed;
+            } catch (NumberFormatException ignored) {}
+        }
+        String payeeFilter = payee != null && !payee.isBlank() ? payee.trim() : null;
+        UserOrderSelection.PaymentMethod methodFilter = null;
+        if (method != null && !method.isBlank()) {
+            try { methodFilter = UserOrderSelection.PaymentMethod.valueOf(method.trim().toUpperCase()); } catch (IllegalArgumentException ignored) {}
+        }
+
+        model.addAttribute("user", user.get());
+        model.addAttribute("data", transactionService.getTransactions(period, payeeFilter, methodFilter));
+        model.addAttribute("periods", TransactionService.PERIODS);
+        model.addAttribute("selectedDays", period);
+        model.addAttribute("selectedPayee", payeeFilter);
+        model.addAttribute("selectedMethod", methodFilter);
+        model.addAttribute("paymentMethods", UserOrderSelection.PaymentMethod.values());
+        return "last-transactions";
     }
 
     // ── Archive ───────────────────────────────────────────────────────────────
@@ -585,6 +627,31 @@ public class OrderController {
         return "redirect:/orders/" + id;
     }
 
+    // ── Notes: one per user and order, private or public ──────────────────────
+
+    @PostMapping("/{id}/note")
+    public String saveNote(@PathVariable Long id,
+                           @RequestParam(required = false) String text,
+                           @RequestParam(required = false, defaultValue = "false") boolean publicNote,
+                           HttpServletRequest request) {
+        Optional<AppUser> user = currentUser(request);
+        if (user.isEmpty()) return "redirect:/";
+        Optional<FoodOrder> order = orderService.findOrder(id);
+        if (order.isEmpty()) return "redirect:/orders/dashboard";
+        noteService.saveNote(order.get(), user.get(), text, publicNote);
+        return "redirect:/orders/" + id + "#notes";
+    }
+
+    @PostMapping("/{id}/note/delete")
+    public String deleteNote(@PathVariable Long id, HttpServletRequest request) {
+        Optional<AppUser> user = currentUser(request);
+        if (user.isEmpty()) return "redirect:/";
+        Optional<FoodOrder> order = orderService.findOrder(id);
+        if (order.isEmpty()) return "redirect:/orders/dashboard";
+        noteService.deleteNote(order.get(), user.get());
+        return "redirect:/orders/" + id + "#notes";
+    }
+
     // Phone book shown in the call dialog: contacts at the order's location come first
     private List<Contact> contactsForPhoneLookup(FoodOrder order) {
         List<Contact> contacts = new ArrayList<>(contactService.getAllContacts());
@@ -713,6 +780,9 @@ public class OrderController {
         model.addAttribute("paymentMethods", UserOrderSelection.PaymentMethod.values());
         model.addAttribute("showOrderedWarning", showOrderedWarning);
         model.addAttribute("contacts", contactsForPhoneLookup(order));
+        model.addAttribute("notes", noteService.getVisibleNotes(order, currentUser));
+        model.addAttribute("myNote", noteService.findNote(order, currentUser).orElse(null));
+        model.addAttribute("noteMaxLength", OrderNote.MAX_LENGTH);
         return "order-detail";
     }
 

@@ -524,7 +524,8 @@ html[data-yy-theme="symbolics"] .list-group {
     --bs-list-group-action-hover-color: var(--neo-green);
 }
 
-html[data-yy-theme="symbolics"] .participant-row {
+html[data-yy-theme="symbolics"] .participant-row,
+html[data-yy-theme="symbolics"] .note-row {
     border-bottom: 1px dashed rgba(var(--neo-cyan-rgb), 0.3);
 }
 
