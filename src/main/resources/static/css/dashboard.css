@@ -561,6 +561,17 @@
     font-size: 14px;
 }
 
+/* Who pays whom, below the total */
+.calc-payout {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 14px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--yy-accent-text);
+}
+
 /* A long adjustment note is cut, the amount stays visible */
 .calc-summary-label {
     min-width: 0;

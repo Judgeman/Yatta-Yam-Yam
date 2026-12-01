@@ -40,6 +40,7 @@
     var modal = window.bootstrap.Modal.getOrCreateInstance(modalEl);
     var dataUrl = modalEl.getAttribute('data-url');
     var orderUrl = modalEl.getAttribute('data-order-url');
+    var userName = (modalEl.getAttribute('data-user') || '').trim(); // the viewer
 
     var payments = [];
     var debts = [];
@@ -652,7 +653,44 @@
         // what others owe the viewer is subtracted
         s.total = s.paymentsTotal + s.unpaidTotal + s.debtsTotal - s.owedTotal + s.adjustment;
         s.empty = !s.orders.length && !s.debts.length && !s.owed.length && !s.adjustment;
+        s.counterpart = counterpart(s);
         return s;
+    }
+
+    // Whom the total is settled with: the one person behind everything ticked (who
+    // advanced the money for the payments, whom the viewer's debts are to, who owes
+    // the viewer). null if that is several people, or the viewer themselves: payments
+    // for the viewer's own orders aren't passed on to anybody.
+    function counterpart(s) {
+        var people = {};
+        function add(name) {
+            var key = personKey(name);
+            if (key && !people[key]) {
+                people[key] = name.trim();
+            }
+        }
+        s.orders.forEach(function (o) {
+            o.rows.forEach(function (p) { add(p.paidBy); });
+        });
+        s.debts.forEach(function (d) { add(d.payee); });
+        s.owed.forEach(function (o) { add(o.debtor); });
+        var keys = Object.keys(people);
+        return keys.length === 1 && keys[0] !== personKey(userName) ? people[keys[0]] : null;
+    }
+
+    // Who pays whom, in words, so a negative total needs no thinking: a positive
+    // total is paid by the viewer, a negative one to the viewer. "me" is how the
+    // viewer is called: "You" in the dialog, the name in the shared summary.
+    function payoutText(s, me) {
+        var other = s.counterpart;
+        var you = me === 'You';
+        if (s.total > 0) {
+            return me + (you ? ' pay' : ' pays') + (other ? ' ' + other : '');
+        }
+        if (s.total < 0) {
+            return other ? other + ' pays ' + (you ? 'you' : me) : me + (you ? ' get' : ' gets');
+        }
+        return 'Nothing to pay';
     }
 
     function update() {
@@ -702,6 +740,9 @@
         byId('calcAdjustLine').title = s.adjustmentNote;
         byId('calcTotal').textContent = money(s.total);
         byId('calcTotal').classList.toggle('text-danger', s.total < 0);
+        byId('calcPayoutLine').classList.toggle('d-none', s.total === 0);
+        byId('calcPayoutText').textContent = payoutText(s, 'You');
+        byId('calcPayoutAmount').textContent = money(Math.abs(s.total));
 
         // Nothing ticked: nothing to share
         var shareBtn = byId('calcShareOpen');
@@ -729,13 +770,13 @@
     var INK = {
         paper: '#ffffff', text: '#212529', soft: '#495057', muted: '#6c757d',
         rule: '#dee2e6', ruleSoft: '#eef0f2', unpaid: '#b45309', negative: '#dc3545',
+        payout: '#3f4cc0', payoutBg: '#eef0fd',
         accent: '#667eea', accent2: '#764ba2'
     };
     // Part of logo.png with the dish and the lettering, as fractions of the image
     var LOGO_CROP = {x: 0.06, y: 0.14, w: 0.88, h: 0.68};
     var LOGO_HEIGHT = 60;
 
-    var userName = (modalEl.getAttribute('data-user') || '').trim();
     var logoUrl = modalEl.getAttribute('data-logo');
     var logo = null;                 // Image, set once it has loaded
     var share = {token: 0, blob: null, file: null, url: null, name: '', text: ''};
@@ -765,7 +806,9 @@
             sections: [],
             parts: [],
             total: money(s.total),
-            negative: s.total < 0
+            negative: s.total < 0,
+            payout: payoutText(s, userName || 'Me'),
+            payoutAmount: s.total ? money(Math.abs(s.total)) : ''
         };
         if (s.orders.length) {
             doc.sections.push({
@@ -841,6 +884,7 @@
             lines.push(part.label + (part.note ? ' (' + part.note + ')' : '') + ': ' + part.amount);
         });
         lines.push('Total: ' + doc.total);
+        lines.push('→ ' + doc.payout + (doc.payoutAmount ? ' ' + doc.payoutAmount : ''));
         return lines.join('\n');
     }
 
@@ -1041,7 +1085,28 @@
         font(20, 700);
         text('Total', L, y + 20, INK.text);
         text(doc.total, R, y + 20, doc.negative ? INK.negative : INK.text, 'right');
-        return y + 20 + 28;
+        y += 20 + 14;
+
+        // Who pays whom, as a highlighted line right below the total
+        var boxHeight = 44;
+        if (draw) {
+            ctx.fillStyle = INK.payoutBg;
+            if (ctx.roundRect) {
+                ctx.beginPath();
+                ctx.roundRect(L, y, R - L, boxHeight, 10);
+                ctx.fill();
+            } else {
+                ctx.fillRect(L, y, R - L, boxHeight);
+            }
+        }
+        font(16, 700);
+        var payoutWidth = doc.payoutAmount ? width(doc.payoutAmount) : 0;
+        if (doc.payoutAmount) {
+            text(doc.payoutAmount, R - 14, y + 28, INK.payout, 'right');
+        }
+        text(fitText(ctx, '→ ' + doc.payout, R - L - 28 - payoutWidth - (payoutWidth ? 16 : 0)),
+            L + 14, y + 28, INK.payout);
+        return y + boxHeight + 24;
     }
 
     function drawSummary(doc) {
