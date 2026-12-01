@@ -112,6 +112,12 @@
         <span class="text-muted small">
             <i class="bi bi-people"></i>
             <span th:text="${order.selections.size()}">0</span> participant(s)
+            <!-- Notes the viewer can see (own + public ones) -->
+            <span th:if="${noteCounts[order.id] != null}" class="ms-2 text-nowrap"
+                  th:title="${noteCounts[order.id] == 1} ? '1 note' : ${noteCounts[order.id]} + ' notes'">
+                <i class="bi bi-sticky"></i>
+                <span th:text="${noteCounts[order.id]}">0</span>
+            </span>
         </span>
                         <span class="text-primary fw-semibold small">View →</span>
                     </div>

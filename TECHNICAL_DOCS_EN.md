@@ -1,7 +1,7 @@
 # Yatta-Yam-Yam – Technical Documentation
 
-**Version:** 1.13.0  
-**Date:** November 2026
+**Version:** 1.14.0  
+**Date:** December 2026
 
 ---
 
@@ -105,6 +105,8 @@ FoodOrder ──── 1:n ──► UserOrderSelection ──── 1:n ──�
   │ n:1                                               n:1 │
   ▼                                                       ▼
 ItemList ──── 1:n ──────────────────────────────────► Item
+
+FoodOrder ──── 1:n ──► OrderNote ◄── n:1 ──── AppUser   (at most one note per user and order)
 ```
 
 ### AppUser
@@ -199,6 +201,19 @@ Contact book entry (e.g. a restaurant or delivery service). Independent of the o
 | `selection` | UserOrderSelection   | Parent selection                   |
 | `item`      | Item                 | Selected dish                      |
 | `quantity`  | int                  | Quantity ordered                   |
+
+### OrderNote
+
+A user's note on an order, whether or not they take part in it. There is at most one note per user and order (unique constraint on `order_id` + `user_id`, table `order_note`).
+
+| Field        | Type          | Description                                                      |
+|--------------|---------------|------------------------------------------------------------------|
+| `id`         | Long (PK)     |                                                                  |
+| `order`      | FoodOrder     | Parent order                                                     |
+| `user`       | AppUser       | Author                                                           |
+| `text`       | String        | Free text with line breaks, at most 1000 characters (`OrderNote.MAX_LENGTH`) |
+| `publicNote` | boolean       | `true`: everyone sees the note; `false` (default): only the author |
+| `updatedAt`  | LocalDateTime | Set automatically via `@PrePersist` / `@PreUpdate`               |
 
 ### ChatMessage
 
@@ -318,6 +333,8 @@ Whoever adds a new hidden page or feature lists it in `links.html` too, so the o
 | POST   | `/orders/{id}/select`        | Save user's item selection                       |
 | POST   | `/orders/{id}/join`          | Cost split: join (status OPEN only)              |
 | POST   | `/orders/{id}/leave`         | Cost split: leave again (status OPEN only)       |
+| POST   | `/orders/{id}/note`          | Save own note (`text`, checkbox `publicNote`); an empty text deletes it |
+| POST   | `/orders/{id}/note/delete`   | Delete own note                                  |
 
 ### Items & Menu Lists
 
@@ -421,6 +438,16 @@ splitShare = splitTotal / numberOfParticipants
 // Rounding: UP to 2 decimal places, so the person who paid never loses cents
 ```
 
+### Notes
+
+Every user can write one note per order, whether or not they take part and whatever the order's status (closed and archived orders included). The "Public" checkbox decides who sees it: ticked, everyone; otherwise only the author (default). Not even the order's creator sees other people's private notes.
+
+- **Order detail:** a "Notes" card on the right, above "All Participants". The own note comes first ("You", with "Edit"), then the public notes of the others in the order they were first written. Each has a "Public" or "Only you" badge and the time of its last change. Adding and editing use the same collapsible form; clearing the text and saving deletes the note (as does the "Delete" button). After saving, the page jumps to `#notes`.
+- **Phone order:** the "Order at …" dialog lists every note the user may see below the item table (their own private one with a lock), so that e.g. "no onions" is not forgotten on the phone.
+- **Dashboard:** next to the participant count, a note icon shows how many notes of the order the user may see.
+
+`OrderNoteService` checks visibility on the server (`OrderNote.isVisibleTo`); other people's private notes never reach the template. On saving, the text is trimmed, line breaks are normalised to `\n` and it is cut to 1000 characters.
+
 ---
 
 ## 8. Payment Handling
@@ -467,10 +494,13 @@ The "Calculator" button next to "New Order" opens a dialog that lists payments f
 - **Unticking:** whole orders (checkbox in the header, half-ticked for a partial selection) or single payments can be left out; the total updates right away. "Select all"/"Select none" apply to the payments currently shown.
 - **Own debts** (optional, switch "Add my open debts"): the open amounts from `getOpenDebts` (the same as in the red badge), each can be unticked; with a "Paid by" filter set, only debts to those people. They are added to the total — someone who collected money for another person and passes it on in cash pays their own debts to that person along with it.
 - **Owed to me** (optional, switch "Subtract what others owe me"): unpaid participations of others in orders with status CLOSED where the viewer is the payee (`getPayee`), each can be unticked. With a "Paid by" filter set, only amounts owed by the selected people count — here it means the debtor, not the payee. So with "Paid by: Max", the viewer's debts to Max (+) and Max's debts to the viewer (−) end up in the same calculation. The amounts are subtracted from the total; while the switch is on, the debtors are offered as "Paid by" chips, too.
-- **Adjustment (±):** a free amount, e.g. cash already handed over (negative).
-- **Result:** Payments + Not paid yet + My debts − Owed to me ± Adjustment = Total (red if negative), pinned to the bottom of the dialog.
+- **Adjustment (±):** a free amount, e.g. cash already handed over (negative), with an optional note (max. 80 characters, e.g. "cash handed over on Friday"). The note is shown in italics next to "Adjustment" in the footer (cut if space is short) and in the shared summary; without an amount it shows nowhere. Like the amount, it only lasts while the page is open.
+- **Result:** Payments + Not paid yet + My debts − Owed to me ± Adjustment = Total (red if negative), pinned to the bottom of the dialog. Below it, who pays whom in words, with the amount without a sign: "You pay Nik" (positive total) or "Nik pays you" (negative); at 0 the line is hidden. The name is the one person behind everything ticked (`counterpart`): the payee of the payments (`paidBy`), the payee of the viewer's debts, the debtor under "Owed to me". If that is several people, or the viewer themselves (payments for one's own orders aren't passed on to anybody), the name is left out: "You pay" or "You get". With a "Paid by" filter on one person it is always clear.
+- **Share:** the "Share" button in the dialog header (disabled while nothing is ticked and there is no adjustment) switches the dialog to a preview of a short summary for the person being paid; the arrow next to the title goes back to the list. The summary only contains what is ticked: "Orders" (place, date and amount per order; with "With people" also one line per participant with payment type or "not paid yet", with "Orders only" just the number of people), "My debts" (… · to *payee*) and "Owed to me" (… · from *debtor*) when their switches are on, the parts of the total (only if there is more than one, the adjustment always, with its note — wrapped below it if it doesn't fit on the line, at most two lines), the total and, highlighted below it, who pays whom ("Paul pays Nik €49.45", "Nik pays Paul €9.40", without a clear person "Paul pays …"/"Paul gets …", at 0 "Nothing to pay"). It says who it is from (the viewer's name) and the date; filters, links, checkboxes, creators and unticked rows are left out. Actions, each only where the browser supports it: *Share…* (Web Share API with the PNG file, e.g. to a messenger on the phone), *Copy image* (Clipboard API; hidden on touch devices that can share, since the share sheet copies too), *Save image* (download `payment-summary-<date>.png`) and *Copy text* (the same summary as plain text; without the Clipboard API, e.g. over plain HTTP, via a hidden text field). Closing the dialog returns it to the list.
 
 Technical: the dialog is the fragment `fragments/payment-calculator.html`, the logic lives in `static/js/payment-calculator.js`. Every time it opens it loads `GET /orders/payment-calculator/data` (`PaymentCalculatorService`; amounts in cents so the browser adds them up without rounding errors); filtering and adding up happen in the browser. The browser remembers the filters and switches in `localStorage` (`yy-payment-calculator`), unticked payments only while the page is open. On phones the filter block starts collapsed; a badge shows the number of active filters.
+
+The footer and the shared summary both take their figures from `collect()`, so they always show the same total. The summary is drawn in the browser on a canvas (`paintSummary`, 560 CSS pixels wide at twice the resolution, always light whatever look is active, with a cut-out of `logo.png`; very long lists are drawn at a lower resolution so the canvas stays below the size limit of mobile Safari) and kept as a PNG `Blob` before anything is clicked, because Safari only shares directly inside the click. No server, no library. The choice "With people"/"Orders only" is stored in the same `localStorage` entry (`shareDetail`). The viewer's name comes from the attribute `data-user` on the dialog.
 
 ### Last transactions (hidden page)
 
@@ -600,7 +630,7 @@ Application available at: `http://localhost:38443`
 
 ```bash
 mvn package
-java -DYATTA_YAM_YAM_PASSWORD=yourPassword -jar target/yatta-yam-yam-1.13.0.jar
+java -DYATTA_YAM_YAM_PASSWORD=yourPassword -jar target/yatta-yam-yam-1.14.0.jar
 ```
 
 ---
@@ -633,6 +663,7 @@ Yatta-Yam-Yam/
     │   │   ├── FoodOrder.java                # Order entity (incl. status and location enums)
     │   │   ├── Item.java                     # Single menu item
     │   │   ├── ItemList.java                 # Menu list (collection of items)
+    │   │   ├── OrderNote.java                # A user's note on an order (private or public)
     │   │   ├── PaymentEvent.java             # Change of a payment status (for "Last transactions")
     │   │   ├── SelectionItem.java            # Links UserOrderSelection to Item + quantity
     │   │   └── UserOrderSelection.java       # User's selection for an order
@@ -643,6 +674,7 @@ Yatta-Yam-Yam/
     │   │   ├── FoodOrderRepository.java
     │   │   ├── ItemListRepository.java
     │   │   ├── ItemRepository.java
+    │   │   ├── OrderNoteRepository.java
     │   │   ├── PaymentEventRepository.java
     │   │   ├── SelectionItemRepository.java
     │   │   └── UserOrderSelectionRepository.java
@@ -650,6 +682,7 @@ Yatta-Yam-Yam/
     │       ├── AppUserService.java           # Create/rename users, statistics
     │       ├── ChatService.java              # Chat: messages, limits, cleanup, who is online
     │       ├── ContactService.java           # Save contacts (incl. image upload), delete
+    │       ├── OrderNoteService.java         # Notes: save, delete, visibility
     │       ├── OrderService.java             # Order logic, cost calculation, payments
     │       ├── PaymentCalculatorService.java # Data for the payment calculator (read-only)
     │       ├── TransactionService.java       # Data for "Last transactions" (read-only)
@@ -686,7 +719,7 @@ Yatta-Yam-Yam/
         │       ├── mario.js                  # Mario visitors: pixel chef, broccoli, bird with pizza, brick block
         │       ├── muertos.js                # Día de los Muertos visitors: monarchs, Catrina, guitar skeleton
         │       ├── pasta.js                  # Pasta visitors: farfalle, meatball, pasta parade
-        │       ├── payment-calculator.js     # Payment calculator on the dashboard: filters, unticking, totals
+        │       ├── payment-calculator.js     # Payment calculator on the dashboard: filters, unticking, totals, sharing
         │       ├── pelmeni.js                # Pelmeni visitors: spoon surfer, dumpling parade, fork
         │       ├── pokemon.js                # Pokémon visitors: made-up pixel lunch monsters, roast chicken, cartridge
         │       ├── pizza.js                  # Pizza visitors: flying pizza, pizza slice, pizzaiolo

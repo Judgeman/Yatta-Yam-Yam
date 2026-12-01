@@ -1,7 +1,7 @@
 # Yatta-Yam-Yam – Technische Dokumentation
 
-**Version:** 1.13.0  
-**Stand:** November 2026
+**Version:** 1.14.0  
+**Stand:** Dezember 2026
 
 ---
 
@@ -105,6 +105,8 @@ FoodOrder ──── 1:n ──► UserOrderSelection ──── 1:n ──�
   │ n:1                                               n:1 │
   ▼                                                       ▼
 ItemList ──── 1:n ──────────────────────────────────► Item
+
+FoodOrder ──── 1:n ──► OrderNote ◄── n:1 ──── AppUser   (höchstens eine Notiz pro Nutzer und Bestellung)
 ```
 
 ### AppUser
@@ -199,6 +201,19 @@ Eintrag im Kontaktbuch (z. B. Restaurant oder Lieferdienst). Unabhängig von den
 | `selection` | UserOrderSelection   | Zugehörige Auswahl        |
 | `item`      | Item                 | Ausgewähltes Gericht      |
 | `quantity`  | int                  | Bestellte Menge           |
+
+### OrderNote
+
+Notiz eines Nutzers zu einer Bestellung, unabhängig davon, ob er teilnimmt. Pro Nutzer und Bestellung gibt es höchstens eine Notiz (Unique-Constraint auf `order_id` + `user_id`, Tabelle `order_note`).
+
+| Feld         | Typ           | Beschreibung                                                     |
+|--------------|---------------|------------------------------------------------------------------|
+| `id`         | Long (PK)     |                                                                  |
+| `order`      | FoodOrder     | Zugehörige Bestellung                                            |
+| `user`       | AppUser       | Verfasser                                                        |
+| `text`       | String        | Freitext mit Zeilenumbrüchen, höchstens 1000 Zeichen (`OrderNote.MAX_LENGTH`) |
+| `publicNote` | boolean       | `true`: alle sehen die Notiz; `false` (Standard): nur der Verfasser |
+| `updatedAt`  | LocalDateTime | Automatisch gesetzt via `@PrePersist` / `@PreUpdate`             |
 
 ### ChatMessage
 
@@ -318,6 +333,8 @@ Wer eine neue versteckte Seite oder Funktion einbaut, trägt sie auch in `links.
 | POST    | `/orders/{id}/select`                       | Artikelauswahl des Nutzers speichern      |
 | POST    | `/orders/{id}/join`                         | Cost split: teilnehmen (nur Status OPEN)  |
 | POST    | `/orders/{id}/leave`                        | Cost split: wieder abmelden (nur Status OPEN) |
+| POST    | `/orders/{id}/note`                         | Eigene Notiz speichern (`text`, Checkbox `publicNote`); leerer Text löscht sie |
+| POST    | `/orders/{id}/note/delete`                  | Eigene Notiz löschen                      |
 
 ### Artikel & Menülisten
 
@@ -421,6 +438,16 @@ splitShare = splitTotal / anzahl_teilnehmer
 // Rundung: UP auf 2 Nachkommastellen, damit die auslegende Person keine Cents verliert
 ```
 
+### Notizen
+
+Jeder Nutzer kann zu jeder Bestellung eine Notiz schreiben, egal ob er teilnimmt und in welchem Status die Bestellung ist (auch geschlossen oder archiviert). Die Checkbox „Public“ steuert, wer sie sieht: angehakt alle, sonst nur der Verfasser (Standard). Auch der Ersteller der Bestellung sieht fremde private Notizen nicht.
+
+- **Bestelldetail:** Karte „Notes“ rechts über „All Participants“. Die eigene Notiz steht oben („You“, mit „Edit“), darunter die öffentlichen Notizen der anderen in der Reihenfolge, in der sie zuerst geschrieben wurden. Jede trägt ein Abzeichen „Public“ oder „Only you“ und die Zeit der letzten Änderung. Hinzufügen und Bearbeiten laufen über dasselbe aufklappbare Formular; wer den Text leert und speichert, löscht die Notiz (ebenso der Knopf „Delete“). Nach dem Speichern springt die Seite zu `#notes`.
+- **Telefonbestellung:** Der Dialog „Order at …“ listet unter der Artikeltabelle alle Notizen, die der Nutzer sehen darf (die eigene private mit Schloss), damit z. B. „ohne Zwiebeln“ beim Anrufen nicht untergeht.
+- **Dashboard:** Neben der Teilnehmerzahl zeigt ein Notizsymbol, wie viele Notizen der Nutzer in der Bestellung sehen darf.
+
+Die Sichtbarkeit prüft `OrderNoteService` serverseitig (`OrderNote.isVisibleTo`); private Notizen anderer gelangen gar nicht erst ins Template. Der Text wird beim Speichern getrimmt, Zeilenumbrüche werden auf `\n` vereinheitlicht und auf 1000 Zeichen gekürzt.
+
 ---
 
 ## 8. Zahlungsabwicklung
@@ -467,10 +494,13 @@ Der Knopf „Calculator“ neben „New Order“ öffnet ein Pop-up, das Zahlung
 - **Abwählen:** Ganze Bestellungen (Checkbox im Kopf, halb gesetzt bei teilweiser Auswahl) oder einzelne Zahlungen lassen sich abwählen; die Summe aktualisiert sich sofort. „Select all“/„Select none“ betreffen die gerade sichtbaren Zahlungen.
 - **Eigene Schulden** (optional, Schalter „Add my open debts“): die offenen Beträge aus `getOpenDebts` (dieselben wie im roten Badge), einzeln abwählbar; bei gesetztem „Paid by“-Filter nur die an diese Empfänger. Sie werden zur Summe addiert – wer Geld für jemanden eingesammelt hat und es bar weitergibt, zahlt so die eigenen Schulden bei dieser Person gleich mit.
 - **Was andere mir schulden** (optional, Schalter „Subtract what others owe me“): noch nicht bezahlte Teilnahmen anderer an Bestellungen im Status CLOSED, bei denen der Betrachter Empfänger ist (`getPayee`), einzeln abwählbar. Bei gesetztem „Paid by“-Filter zählen nur die Beträge der gewählten Personen – hier ist der Schuldner gemeint, nicht der Empfänger. So stehen bei „Paid by: Max“ die eigenen Schulden bei Max (+) und Max' Schulden beim Betrachter (−) in derselben Rechnung. Die Beträge werden von der Summe abgezogen; solange der Schalter an ist, erscheinen die Schuldner auch als „Paid by“-Chips.
-- **Adjustment (±):** freier Betrag, z. B. bereits bar übergebenes Geld (negativ).
-- **Ergebnis:** Payments + Not paid yet + My debts − Owed to me ± Adjustment = Total (negativ in Rot), fest am unteren Rand des Pop-ups.
+- **Adjustment (±):** freier Betrag, z. B. bereits bar übergebenes Geld (negativ), mit optionaler Notiz (max. 80 Zeichen, z. B. „cash handed over on Friday“). Die Notiz steht kursiv neben „Adjustment“ in der Fußzeile (bei Platzmangel gekürzt) und in der geteilten Zusammenfassung; ohne Betrag erscheint sie nirgends. Wie der Betrag bleibt sie nur, solange die Seite offen ist.
+- **Ergebnis:** Payments + Not paid yet + My debts − Owed to me ± Adjustment = Total (negativ in Rot), fest am unteren Rand des Pop-ups. Darunter steht in Worten, wer wen bezahlt, mit dem Betrag ohne Vorzeichen: „You pay Nik“ (Summe positiv) bzw. „Nik pays you“ (negativ); bei 0 fehlt die Zeile. Der Name ist die eine Person hinter allem Angehakten (`counterpart`): Empfänger der Zahlungen (`paidBy`), Empfänger der eigenen Schulden, Schuldner bei „Owed to me“. Sind das mehrere Personen oder ist es der Betrachter selbst (Zahlungen für eigene Bestellungen gibt man an niemanden weiter), fehlt der Name: „You pay“ bzw. „You get“. Mit einem „Paid by“-Filter auf eine Person ist er immer eindeutig.
+- **Teilen:** Der Knopf „Share“ im Kopf des Pop-ups (deaktiviert, solange nichts angehakt und kein Adjustment eingetragen ist) schaltet auf eine Vorschau einer kurzen Zusammenfassung für die Person, die das Geld bekommt; der Pfeil neben dem Titel führt zurück zur Liste. Die Zusammenfassung enthält nur, was angehakt ist: „Orders“ (Ort, Datum und Betrag je Bestellung; mit „With people“ zusätzlich je Teilnehmer eine Zeile mit Zahlungsart bzw. „not paid yet“, mit „Orders only“ nur die Zahl der Personen), „My debts“ (… · to *Empfänger*) und „Owed to me“ (… · from *Schuldner*), wenn ihre Schalter an sind, die Bestandteile der Summe (nur bei mehr als einem, das Adjustment immer, mit seiner Notiz – passt sie nicht in die Zeile, umgebrochen darunter, höchstens zwei Zeilen), die Summe und darunter hervorgehoben, wer wen bezahlt („Paul pays Nik €49.45“, „Nik pays Paul €9.40“, ohne eindeutige Person „Paul pays …“/„Paul gets …“, bei 0 „Nothing to pay“). Oben stehen, von wem sie ist (Name des Betrachters), und das Datum; Filter, Links, Checkboxen, Ersteller und abgewählte Zeilen fehlen. Aktionen, jeweils nur, wenn der Browser sie kann: *Share…* (Web Share API mit der PNG-Datei, z. B. auf dem Handy in einen Messenger), *Copy image* (Clipboard API; auf Touch-Geräten mit Teilen ausgeblendet, das Teilen-Menü kann selbst kopieren), *Save image* (Download `payment-summary-<Datum>.png`) und *Copy text* (dieselbe Zusammenfassung als Text; ohne Clipboard API, etwa über reines HTTP, über ein verstecktes Textfeld). Schließen des Pop-ups führt zurück zur Liste.
 
 Technik: Das Pop-up ist das Fragment `fragments/payment-calculator.html`, die Logik steckt in `static/js/payment-calculator.js`. Bei jedem Öffnen lädt es `GET /orders/payment-calculator/data` (`PaymentCalculatorService`; Beträge in Cent, damit der Browser ohne Rundungsfehler rechnet); gefiltert und summiert wird im Browser. Filter und Schalter merkt sich der Browser in `localStorage` (`yy-payment-calculator`), abgewählte Zahlungen nur, solange die Seite offen ist. Auf dem Handy ist der Filterbereich anfangs eingeklappt; ein Badge zeigt die Zahl aktiver Filter.
+
+Fußzeile und geteilte Zusammenfassung holen ihre Zahlen beide aus `collect()` und zeigen so immer dieselbe Summe. Die Zusammenfassung zeichnet der Browser auf ein Canvas (`paintSummary`, 560 CSS-Pixel breit in doppelter Auflösung, immer hell, egal welcher Look aktiv ist, mit einem Ausschnitt aus `logo.png`; sehr lange Listen werden mit geringerer Auflösung gezeichnet, damit das Canvas unter dem Größenlimit von Safari auf dem Handy bleibt) und hält sie schon vor dem Klick als PNG-`Blob` bereit, weil Safari nur direkt im Klick teilt. Kein Server, keine Bibliothek. Die Wahl „With people“/„Orders only“ steht im selben `localStorage`-Eintrag (`shareDetail`). Den Namen des Betrachters liefert das Attribut `data-user` am Pop-up.
 
 ### Letzte Transaktionen (versteckte Seite)
 
@@ -600,7 +630,7 @@ Anwendung erreichbar unter: `http://localhost:38443`
 
 ```bash
 mvn package
-java -DYATTA_YAM_YAM_PASSWORD=deinPasswort -jar target/yatta-yam-yam-1.13.0.jar
+java -DYATTA_YAM_YAM_PASSWORD=deinPasswort -jar target/yatta-yam-yam-1.14.0.jar
 ```
 
 ---
@@ -633,6 +663,7 @@ Yatta-Yam-Yam/
     │   │   ├── FoodOrder.java                # Bestellungs-Entität (inkl. Status- und Standort-Enum)
     │   │   ├── Item.java                     # Einzelner Menüartikel
     │   │   ├── ItemList.java                 # Menüliste (Sammlung von Items)
+    │   │   ├── OrderNote.java                # Notiz eines Nutzers zu einer Bestellung (privat oder öffentlich)
     │   │   ├── PaymentEvent.java             # Änderung des Zahlungsstatus (für „Last transactions“)
     │   │   ├── SelectionItem.java            # Verbindet UserOrderSelection mit Item + Menge
     │   │   └── UserOrderSelection.java       # Nutzerauswahl für eine Bestellung
@@ -643,6 +674,7 @@ Yatta-Yam-Yam/
     │   │   ├── FoodOrderRepository.java
     │   │   ├── ItemListRepository.java
     │   │   ├── ItemRepository.java
+    │   │   ├── OrderNoteRepository.java
     │   │   ├── PaymentEventRepository.java
     │   │   ├── SelectionItemRepository.java
     │   │   └── UserOrderSelectionRepository.java
@@ -650,6 +682,7 @@ Yatta-Yam-Yam/
     │       ├── AppUserService.java           # Nutzer anlegen, umbenennen, Statistiken
     │       ├── ChatService.java              # Chat: Nachrichten, Limits, Aufräumen, wer online ist
     │       ├── ContactService.java           # Kontakte speichern (inkl. Bild-Upload), löschen
+    │       ├── OrderNoteService.java         # Notizen: speichern, löschen, Sichtbarkeit
     │       ├── OrderService.java             # Bestelllogik, Kostenberechnung, Zahlungen
     │       ├── PaymentCalculatorService.java # Daten für den Zahlungsrechner (nur lesend)
     │       ├── TransactionService.java       # Daten für „Last transactions“ (nur lesend)
@@ -686,7 +719,7 @@ Yatta-Yam-Yam/
         │       ├── mario.js                  # Mario-Besucher: Pixel-Koch, Brokkoli, Vogel mit Pizza, Ziegelblock
         │       ├── muertos.js                # Día-de-los-Muertos-Besucher: Monarchfalter, Catrina, Skelett mit Gitarre
         │       ├── pasta.js                  # Pasta-Besucher: Farfalle, Fleischbällchen, Nudel-Parade
-        │       ├── payment-calculator.js     # Zahlungsrechner auf dem Dashboard: Filter, Abwahl, Summen
+        │       ├── payment-calculator.js     # Zahlungsrechner auf dem Dashboard: Filter, Abwahl, Summen, Teilen
         │       ├── pelmeni.js                # Pelmeni-Besucher: Löffel-Surfer, Teigtaschen-Parade, Gabel
         │       ├── pokemon.js                # Pokémon-Besucher: erfundene Pixel-Essensmonster, Grillhähnchen, Spielmodul
         │       ├── pizza.js                  # Pizza-Besucher: fliegende Pizza, Pizzastück, Pizzabäcker
