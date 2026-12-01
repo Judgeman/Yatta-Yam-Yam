@@ -526,6 +526,87 @@
                 </div>
             </div>
 
+            <!-- Notes: one per user. Private ones are shown to their author only,
+                 public ones to everyone; the own note comes first. -->
+            <div class="summary-card mb-3" id="notes">
+                <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
+                    <h6 class="fw-bold mb-0"><i class="bi bi-sticky"></i> Notes</h6>
+                    <button th:if="${myNote == null}" type="button" class="btn btn-outline-primary btn-sm"
+                            data-bs-toggle="collapse" data-bs-target="#noteForm"
+                            aria-expanded="false" aria-controls="noteForm">
+                        <i class="bi bi-plus"></i> Add note
+                    </button>
+                </div>
+
+                <p th:if="${notes.empty}" class="text-muted small mb-0">
+                    No notes yet. Jot something down just for yourself or for everyone.
+                </p>
+
+                <div class="note-list" th:unless="${notes.empty}">
+                    <div th:each="note : ${notes}" class="note-row"
+                         th:with="mine=${note.isWrittenBy(user)}">
+                        <div class="d-flex align-items-start gap-2">
+                            <div class="mini-avatar"
+                                 th:text="${#strings.toUpperCase(#strings.substring(note.user.name,0,1))}">A</div>
+                            <div class="flex-grow-1" style="min-width:0;">
+                                <div class="d-flex align-items-center gap-2 flex-wrap">
+                                    <span class="fw-semibold small" th:text="${mine} ? 'You' : ${note.user.name}">Name</span>
+                                    <span th:if="${note.publicNote}" class="note-visibility"
+                                          title="Everyone can see this note">
+                                        <i class="bi bi-globe2"></i> Public
+                                    </span>
+                                    <span th:unless="${note.publicNote}" class="note-visibility"
+                                          title="Only you can see this note">
+                                        <i class="bi bi-lock"></i> Only you
+                                    </span>
+                                    <span class="note-time ms-auto"
+                                          th:text="${#temporals.format(note.updatedAt,'dd MMM, HH:mm')}">01 Jan, 12:00</span>
+                                </div>
+                                <div class="note-text small" th:text="${note.text}">Note</div>
+                                <button th:if="${mine}" type="button" class="btn btn-link btn-sm p-0 mt-1 note-edit-btn"
+                                        data-bs-toggle="collapse" data-bs-target="#noteForm"
+                                        aria-expanded="false" aria-controls="noteForm">
+                                    <i class="bi bi-pencil"></i> Edit
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Add / edit the own note; saving an empty text deletes it -->
+                <div class="collapse" id="noteForm">
+                    <form th:action="@{'/orders/' + ${order.id} + '/note'}" method="post" class="note-form">
+                        <label for="noteText" class="form-label small fw-semibold mb-1"
+                               th:text="${myNote == null} ? 'Your note' : 'Edit your note'">Your note</label>
+                        <textarea id="noteText" name="text" class="form-control form-control-sm" rows="3"
+                                  th:maxlength="${noteMaxLength}"
+                                  placeholder="e.g. no onions on my pizza, I'll pay cash on Friday …"
+                                  th:text="${myNote != null} ? ${myNote.text} : ''"></textarea>
+                        <div class="form-check mt-2 mb-0">
+                            <input class="form-check-input" type="checkbox" name="publicNote" value="true"
+                                   id="notePublic" th:checked="${myNote != null and myNote.publicNote}"/>
+                            <label class="form-check-label small" for="notePublic">
+                                Public – everyone can see this note
+                            </label>
+                        </div>
+                        <div class="form-text mt-0">If unticked, only you can see it.</div>
+                        <div class="d-flex gap-2 mt-2 flex-wrap">
+                            <button type="submit" class="btn btn-primary btn-sm">
+                                <i class="bi bi-check-lg"></i> Save note
+                            </button>
+                            <button type="button" class="btn btn-outline-secondary btn-sm"
+                                    data-bs-toggle="collapse" data-bs-target="#noteForm">Cancel</button>
+                            <button th:if="${myNote != null}" type="submit"
+                                    th:formaction="@{'/orders/' + ${order.id} + '/note/delete'}"
+                                    class="btn btn-outline-danger btn-sm ms-auto"
+                                    onclick="return confirm('Delete your note?')">
+                                <i class="bi bi-trash"></i> Delete
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+
             <!-- All participants summary -->
             <!-- Payment info is shown on cost splits only once the order is closed -->
             <div class="summary-card"
@@ -757,6 +838,20 @@
                     </tr>
                     </tfoot>
                 </table>
+
+                <!-- Notes to keep in mind when calling (e.g. "no onions") -->
+                <div th:if="${!notes.empty}" class="mt-3">
+                    <h6 class="fw-semibold small text-muted mb-2"><i class="bi bi-sticky"></i> Notes</h6>
+                    <ul class="list-unstyled small mb-0">
+                        <li th:each="note : ${notes}" class="d-flex gap-1 mb-1">
+                            <span class="fw-semibold text-nowrap">
+                                <span th:text="${note.user.name}">Name</span><i th:unless="${note.publicNote}"
+                                    class="bi bi-lock text-muted ms-1" title="Only you can see this note"></i>:
+                            </span>
+                            <span class="note-text" th:text="${note.text}">Note</span>
+                        </li>
+                    </ul>
+                </div>
             </div>
             <div class="modal-footer">
                 <button th:if="${order.status.name() == 'OPEN' or order.status.name() == 'ORDERED'}"
@@ -1046,6 +1141,16 @@
             const price = parseFloat(this.value) || 0;
             const total = Math.round(price * 100) * count / 100;
             document.getElementById('calculatedTotal').textContent = '€' + total.toFixed(2);
+        });
+    }
+
+    // Notes: focus the text when the form opens, cursor at the end of an existing note
+    const noteForm = document.getElementById('noteForm');
+    if (noteForm) {
+        noteForm.addEventListener('shown.bs.collapse', function () {
+            const text = document.getElementById('noteText');
+            text.focus();
+            text.setSelectionRange(text.value.length, text.value.length);
         });
     }
 

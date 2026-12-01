@@ -305,6 +305,49 @@
     border-bottom: none;
 }
 
+/* ── Order notes ── */
+.note-row {
+    padding: 10px 0;
+    border-bottom: 1px solid var(--yy-divider);
+}
+
+.note-list .note-row:first-child { padding-top: 4px; }
+.note-list .note-row:last-child { border-bottom: none; }
+
+/* Keep the line breaks of the note; long words/links must not widen the card */
+.note-text {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.note-visibility {
+    font-size: 10px;
+    font-weight: 600;
+    padding: 1px 7px;
+    border-radius: 10px;
+    background: var(--yy-surface-muted);
+    border: 1px solid var(--yy-border-soft);
+    color: var(--bs-secondary-color);
+    white-space: nowrap;
+}
+
+.note-time {
+    font-size: 11px;
+    color: var(--bs-secondary-color);
+    white-space: nowrap;
+}
+
+.note-edit-btn {
+    font-size: 12px;
+    text-decoration: none;
+}
+
+.note-form {
+    border-top: 1px solid var(--yy-divider);
+    padding-top: 12px;
+    margin-top: 8px;
+}
+
 /* ── Cost split ── */
 .split-stat {
     background: var(--yy-surface-muted);

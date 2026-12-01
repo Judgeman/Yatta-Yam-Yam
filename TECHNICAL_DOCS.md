@@ -1,7 +1,7 @@
 # Yatta-Yam-Yam – Technische Dokumentation
 
-**Version:** 1.13.0  
-**Stand:** November 2026
+**Version:** 1.14.0  
+**Stand:** Dezember 2026
 
 ---
 
@@ -105,6 +105,8 @@ FoodOrder ──── 1:n ──► UserOrderSelection ──── 1:n ──�
   │ n:1                                               n:1 │
   ▼                                                       ▼
 ItemList ──── 1:n ──────────────────────────────────► Item
+
+FoodOrder ──── 1:n ──► OrderNote ◄── n:1 ──── AppUser   (höchstens eine Notiz pro Nutzer und Bestellung)
 ```
 
 ### AppUser
@@ -199,6 +201,19 @@ Eintrag im Kontaktbuch (z. B. Restaurant oder Lieferdienst). Unabhängig von den
 | `selection` | UserOrderSelection   | Zugehörige Auswahl        |
 | `item`      | Item                 | Ausgewähltes Gericht      |
 | `quantity`  | int                  | Bestellte Menge           |
+
+### OrderNote
+
+Notiz eines Nutzers zu einer Bestellung, unabhängig davon, ob er teilnimmt. Pro Nutzer und Bestellung gibt es höchstens eine Notiz (Unique-Constraint auf `order_id` + `user_id`, Tabelle `order_note`).
+
+| Feld         | Typ           | Beschreibung                                                     |
+|--------------|---------------|------------------------------------------------------------------|
+| `id`         | Long (PK)     |                                                                  |
+| `order`      | FoodOrder     | Zugehörige Bestellung                                            |
+| `user`       | AppUser       | Verfasser                                                        |
+| `text`       | String        | Freitext mit Zeilenumbrüchen, höchstens 1000 Zeichen (`OrderNote.MAX_LENGTH`) |
+| `publicNote` | boolean       | `true`: alle sehen die Notiz; `false` (Standard): nur der Verfasser |
+| `updatedAt`  | LocalDateTime | Automatisch gesetzt via `@PrePersist` / `@PreUpdate`             |
 
 ### ChatMessage
 
@@ -298,6 +313,8 @@ Der Cookie hat eine Ablaufzeit von `Integer.MAX_VALUE` Sekunden (~68 Jahre), ist
 | POST    | `/orders/{id}/select`                       | Artikelauswahl des Nutzers speichern      |
 | POST    | `/orders/{id}/join`                         | Cost split: teilnehmen (nur Status OPEN)  |
 | POST    | `/orders/{id}/leave`                        | Cost split: wieder abmelden (nur Status OPEN) |
+| POST    | `/orders/{id}/note`                         | Eigene Notiz speichern (`text`, Checkbox `publicNote`); leerer Text löscht sie |
+| POST    | `/orders/{id}/note/delete`                  | Eigene Notiz löschen                      |
 
 ### Artikel & Menülisten
 
@@ -397,6 +414,16 @@ Eine Person kauft alles ein; es gibt keine Menüliste und keine Artikel. Nutzer 
 splitShare = splitTotal / anzahl_teilnehmer
 // Rundung: UP auf 2 Nachkommastellen, damit die auslegende Person keine Cents verliert
 ```
+
+### Notizen
+
+Jeder Nutzer kann zu jeder Bestellung eine Notiz schreiben, egal ob er teilnimmt und in welchem Status die Bestellung ist (auch geschlossen oder archiviert). Die Checkbox „Public“ steuert, wer sie sieht: angehakt alle, sonst nur der Verfasser (Standard). Auch der Ersteller der Bestellung sieht fremde private Notizen nicht.
+
+- **Bestelldetail:** Karte „Notes“ rechts über „All Participants“. Die eigene Notiz steht oben („You“, mit „Edit“), darunter die öffentlichen Notizen der anderen in der Reihenfolge, in der sie zuerst geschrieben wurden. Jede trägt ein Abzeichen „Public“ oder „Only you“ und die Zeit der letzten Änderung. Hinzufügen und Bearbeiten laufen über dasselbe aufklappbare Formular; wer den Text leert und speichert, löscht die Notiz (ebenso der Knopf „Delete“). Nach dem Speichern springt die Seite zu `#notes`.
+- **Telefonbestellung:** Der Dialog „Order at …“ listet unter der Artikeltabelle alle Notizen, die der Nutzer sehen darf (die eigene private mit Schloss), damit z. B. „ohne Zwiebeln“ beim Anrufen nicht untergeht.
+- **Dashboard:** Neben der Teilnehmerzahl zeigt ein Notizsymbol, wie viele Notizen der Nutzer in der Bestellung sehen darf.
+
+Die Sichtbarkeit prüft `OrderNoteService` serverseitig (`OrderNote.isVisibleTo`); private Notizen anderer gelangen gar nicht erst ins Template. Der Text wird beim Speichern getrimmt, Zeilenumbrüche werden auf `\n` vereinheitlicht und auf 1000 Zeichen gekürzt.
 
 ---
 
@@ -565,7 +592,7 @@ Anwendung erreichbar unter: `http://localhost:38443`
 
 ```bash
 mvn package
-java -DYATTA_YAM_YAM_PASSWORD=deinPasswort -jar target/yatta-yam-yam-1.13.0.jar
+java -DYATTA_YAM_YAM_PASSWORD=deinPasswort -jar target/yatta-yam-yam-1.14.0.jar
 ```
 
 ---
@@ -598,6 +625,7 @@ Yatta-Yam-Yam/
     │   │   ├── FoodOrder.java                # Bestellungs-Entität (inkl. Status- und Standort-Enum)
     │   │   ├── Item.java                     # Einzelner Menüartikel
     │   │   ├── ItemList.java                 # Menüliste (Sammlung von Items)
+    │   │   ├── OrderNote.java                # Notiz eines Nutzers zu einer Bestellung (privat oder öffentlich)
     │   │   ├── SelectionItem.java            # Verbindet UserOrderSelection mit Item + Menge
     │   │   └── UserOrderSelection.java       # Nutzerauswahl für eine Bestellung
     │   ├── repository/
@@ -607,12 +635,14 @@ Yatta-Yam-Yam/
     │   │   ├── FoodOrderRepository.java
     │   │   ├── ItemListRepository.java
     │   │   ├── ItemRepository.java
+    │   │   ├── OrderNoteRepository.java
     │   │   ├── SelectionItemRepository.java
     │   │   └── UserOrderSelectionRepository.java
     │   └── service/
     │       ├── AppUserService.java           # Nutzer anlegen, umbenennen, Statistiken
     │       ├── ChatService.java              # Chat: Nachrichten, Limits, Aufräumen, wer online ist
     │       ├── ContactService.java           # Kontakte speichern (inkl. Bild-Upload), löschen
+    │       ├── OrderNoteService.java         # Notizen: speichern, löschen, Sichtbarkeit
     │       ├── OrderService.java             # Bestelllogik, Kostenberechnung, Zahlungen
     │       ├── PaymentCalculatorService.java # Daten für den Zahlungsrechner (nur lesend)
     │       └── WrappedService.java           # Zahlen für den Jahresrückblick
