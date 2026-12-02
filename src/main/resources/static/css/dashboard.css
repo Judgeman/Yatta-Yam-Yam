@@ -408,6 +408,113 @@
 .qty-input::-webkit-outer-spin-button,
 .qty-input::-webkit-inner-spin-button { -webkit-appearance: none; }
 
+/* ── Item options: extras (with a base price) and choices (without one) ── */
+.item-options-info {
+    font-size: 12px;
+    color: var(--bs-secondary-color);
+    line-height: 1.35;
+}
+
+/* Once dishes are picked, the chips below show the same */
+.item-card.has-units .item-options-info { display: none; }
+
+.item-units {
+    flex-basis: 100%;
+    border-top: 1px dashed var(--yy-border-soft);
+    padding-top: 8px;
+}
+
+.item-units[hidden] { display: none; }
+
+.item-units-hint {
+    font-size: 12px;
+    color: var(--bs-secondary-color);
+    margin-bottom: 4px;
+}
+
+.item-unit {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    padding: 4px 0;
+}
+
+.item-unit + .item-unit { border-top: 1px solid var(--yy-border-soft); }
+
+.item-unit-no {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--bs-secondary-color);
+    min-width: 18px;
+    padding-top: 4px;
+}
+
+.item-unit-no:empty { display: none; }
+
+.item-unit-options {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.item-option-chip {
+    border: 1px solid var(--bs-border-color);
+    border-radius: 999px;
+    color: var(--bs-body-color);
+    font-size: 12px;
+    padding: 2px 10px;
+}
+
+.item-option-chip:hover { border-color: var(--yy-accent); color: var(--bs-body-color); }
+
+.item-option-price { opacity: 0.75; }
+
+.btn-check:checked + .item-option-chip {
+    background: var(--yy-accent);
+    border-color: var(--yy-accent);
+    color: #fff;
+}
+
+.btn-check:focus-visible + .item-option-chip {
+    box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.35);
+}
+
+.item-unit-remove {
+    border: 0;
+    background: none;
+    color: var(--bs-secondary-color);
+    font-size: 12px;
+    padding: 5px 4px;
+    line-height: 1;
+}
+
+.item-unit-remove:hover { color: var(--bs-danger); }
+
+/* Saving was tried while a dish still misses its choice */
+.was-validated .item-unit:has(.btn-check:invalid) .item-option-chip { border-color: var(--bs-danger); }
+.was-validated .item-units:has(.btn-check:invalid) .item-units-hint { color: var(--bs-danger); }
+
+/* Options editor of the add/edit item forms */
+.option-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 6px;
+}
+
+.option-row .option-name { flex: 1 1 auto; min-width: 0; }
+.option-row .option-price { flex: 0 0 120px; width: 120px; }
+
+.option-row .option-remove,
+.option-row .option-locked {
+    flex: 0 0 32px;
+    text-align: center;
+}
+
+.option-hint { margin-top: 4px; }
+
 /* ── Summary cards ── */
 .summary-card {
     background: var(--yy-surface);

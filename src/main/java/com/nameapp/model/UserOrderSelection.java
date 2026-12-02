@@ -42,7 +42,7 @@ public class UserOrderSelection {
 
     public BigDecimal getSubtotal() {
         return items.stream()
-                .map(si -> si.getItem().getPrice().multiply(BigDecimal.valueOf(si.getQuantity())))
+                .map(SelectionItem::getLineTotal)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 

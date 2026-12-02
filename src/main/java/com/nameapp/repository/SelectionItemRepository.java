@@ -7,4 +7,8 @@ import java.util.List;
 
 public interface SelectionItemRepository extends JpaRepository<SelectionItem, Long> {
     List<SelectionItem> findBySelection(UserOrderSelection selection);
+
+    boolean existsByItem_Id(Long itemId);
+
+    boolean existsByOptions_Id(Long optionId);
 }
