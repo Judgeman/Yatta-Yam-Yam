@@ -1,5 +1,7 @@
 package com.nameapp.controller;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nameapp.model.*;
 import com.nameapp.service.AppUserService;
 import com.nameapp.service.ContactService;
@@ -36,16 +38,19 @@ public class OrderController {
     private final PaymentCalculatorService paymentCalculatorService;
     private final OrderNoteService noteService;
     private final TransactionService transactionService;
+    private final ObjectMapper objectMapper;
 
     public OrderController(OrderService orderService, AppUserService userService,
                            ContactService contactService, PaymentCalculatorService paymentCalculatorService,
-                           OrderNoteService noteService, TransactionService transactionService) {
+                           OrderNoteService noteService, TransactionService transactionService,
+                           ObjectMapper objectMapper) {
         this.orderService = orderService;
         this.userService = userService;
         this.contactService = contactService;
         this.paymentCalculatorService = paymentCalculatorService;
         this.noteService = noteService;
         this.transactionService = transactionService;
+        this.objectMapper = objectMapper;
     }
 
     // ── Helper: redirect to home, preserving the intended URL in session ────────
@@ -633,8 +638,9 @@ public class OrderController {
             return buildOrderDetailModel(id, user.get(), model, true);
         }
 
-        // qty_<item> = number of dishes; opt_<item>_<n> = option(s) picked for dish n (0-based)
-        Map<Long, List<Set<Long>>> units = new LinkedHashMap<>();
+        // qty_<item> = number of dishes; for dish n (0-based) opt_<item>_<n> = option(s)
+        // picked for it and comment_<item>_<n> = its comment, e.g. "no onions"
+        Map<Long, List<OrderService.Dish>> units = new LinkedHashMap<>();
         for (String key : params.keySet()) {
             if (!key.startsWith("qty_")) continue;
             long itemId;
@@ -645,13 +651,13 @@ public class OrderController {
             } catch (NumberFormatException | NullPointerException e) {
                 continue;
             }
-            List<Set<Long>> dishes = new ArrayList<>();
+            List<OrderService.Dish> dishes = new ArrayList<>();
             for (int n = 0; n < qty; n++) {
                 Set<Long> picked = new HashSet<>();
                 for (String value : params.getOrDefault("opt_" + itemId + "_" + n, List.of())) {
                     try { picked.add(Long.parseLong(value.trim())); } catch (NumberFormatException ignored) {}
                 }
-                dishes.add(picked);
+                dishes.add(new OrderService.Dish(picked, params.getFirst("comment_" + itemId + "_" + n)));
             }
             if (!dishes.isEmpty()) units.put(itemId, dishes);
         }
@@ -716,6 +722,14 @@ public class OrderController {
         return contacts;
     }
 
+    private String toJson(Object value) {
+        try {
+            return objectMapper.writeValueAsString(value);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     private String buildOrderDetailModel(Long orderId, AppUser currentUser,
                                          Model model, boolean showOrderedWarning) {
         Optional<FoodOrder> orderOpt = orderService.findOrder(orderId);
@@ -733,22 +747,23 @@ public class OrderController {
         BigDecimal perPersonCharge = orderService.getPerPersonCharge(order);
         BigDecimal myTotal = orderService.getTotalWithTipForUser(order, currentUser);
 
-        // Number of dishes per item, and for items with options what was picked for each
-        // dish as JSON, e.g. [[5],[5],[7]] for two curries with chicken and one with tofu
+        // Number of dishes per item, and per dish what was picked as JSON, e.g.
+        // [{"o":[5],"c":"no onions"},{"o":[5],"c":null}] for two curries with chicken,
+        // one of them without onions (o = option ids, c = comment)
         Map<Long, Integer> itemQuantities = new java.util.HashMap<>();
         Map<Long, String> itemUnits = new java.util.HashMap<>();
         mySelection.ifPresent(sel -> {
-            Map<Long, StringJoiner> units = new java.util.HashMap<>();
+            Map<Long, List<Map<String, Object>>> units = new java.util.HashMap<>();
             for (SelectionItem si : sel.getItems()) {
                 Long itemId = si.getItem().getId();
                 itemQuantities.merge(itemId, si.getQuantity(), Integer::sum);
-                String picked = si.getOptions().stream()
-                        .map(o -> String.valueOf(o.getId()))
-                        .collect(Collectors.joining(",", "[", "]"));
-                StringJoiner dishes = units.computeIfAbsent(itemId, k -> new StringJoiner(",", "[", "]"));
-                for (int n = 0; n < si.getQuantity(); n++) dishes.add(picked);
+                Map<String, Object> dish = new java.util.HashMap<>();
+                dish.put("o", si.getOptions().stream().map(ItemOption::getId).collect(Collectors.toList()));
+                dish.put("c", si.getComment());
+                List<Map<String, Object>> dishes = units.computeIfAbsent(itemId, k -> new ArrayList<>());
+                for (int n = 0; n < si.getQuantity(); n++) dishes.add(dish);
             }
-            units.forEach((itemId, dishes) -> itemUnits.put(itemId, dishes.toString()));
+            units.forEach((itemId, dishes) -> itemUnits.put(itemId, toJson(dishes)));
         });
         // Menu of the order's weekday: items offered that day, plus anything the current
         // user already picked (e.g. before the date was changed) so it can't vanish
@@ -889,10 +904,12 @@ public class OrderController {
         model.addAttribute("item", item);
         model.addAttribute("orderId", orderId);
         model.addAttribute("weekdayOptions", Weekdays.OPTIONS);
-        // Once ordered, the item keeps having (or not having) a base price and its
-        // ordered options can't be removed
-        model.addAttribute("itemOrdered", orderService.isItemOrdered(item.getId()));
+        // Once ordered, the item keeps having (or not having) a base price, its ordered
+        // options can't be removed, and new prices have to be signed for (in blood)
+        boolean ordered = orderService.isItemOrdered(item.getId());
+        model.addAttribute("itemOrdered", ordered);
         model.addAttribute("orderedOptionIds", orderService.getOrderedOptionIds(item));
+        model.addAttribute("itemUsage", ordered ? orderService.getItemUsage(item.getId()) : null);
         return "item-edit";
     }
 
@@ -906,6 +923,7 @@ public class OrderController {
                            @RequestParam(required = false) String imageUrl,
                            @RequestParam(required = false) MultipartFile imageFile,
                            @RequestParam(required = false) Long orderId,
+                           @RequestParam(required = false, defaultValue = "false") boolean priceChangeConfirmed,
                            HttpServletRequest request,
                            RedirectAttributes redirect) throws Exception {
         Optional<AppUser> user = currentUser(request);
@@ -914,7 +932,7 @@ public class OrderController {
         if (ownItem(listId, itemId, user.get()).isPresent()) {
             try {
                 orderService.updateItem(itemId, name, price, description, days, optionInputs(request),
-                        imageUrl, imageFile);
+                        imageUrl, imageFile, priceChangeConfirmed);
             } catch (OrderService.InvalidItemException e) {
                 redirect.addFlashAttribute("itemError", e.getMessage());
                 return "redirect:/orders/itemlist/" + listId + "/items/" + itemId + "/edit"

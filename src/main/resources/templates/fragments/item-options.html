@@ -18,8 +18,10 @@
                        th:value="${opt.name}" maxlength="100" placeholder="e.g. Chicken" aria-label="Option"/>
                 <div class="input-group input-group-sm option-price">
                     <span class="input-group-text option-price-prefix">€</span>
+                    <!-- data-original: the price of an ordered option, to ask before it changes -->
                     <input type="number" name="optionPrice" class="form-control"
-                           th:value="${opt.price}" step="0.01" min="0" placeholder="0.00" aria-label="Option price"/>
+                           th:value="${opt.price}" step="0.01" min="0" placeholder="0.00" aria-label="Option price"
+                           th:attr="data-original=${ordered ? opt.price : null}"/>
                 </div>
                 <button th:unless="${ordered}" type="button" class="btn btn-outline-danger btn-sm option-remove"
                         title="Remove option" aria-label="Remove option" data-remove-option>

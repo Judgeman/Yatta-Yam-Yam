@@ -492,9 +492,66 @@
 
 .item-unit-remove:hover { color: var(--bs-danger); }
 
+/* Per-dish comment ("no onions"): a small button until it's needed */
+.item-unit-body {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.item-unit-comment-btn {
+    border: 1px dashed var(--bs-border-color);
+    border-radius: 999px;
+    background: none;
+    color: var(--bs-secondary-color);
+    font-size: 12px;
+    padding: 2px 10px;
+}
+
+.item-unit-comment-btn:hover,
+.item-unit-comment-btn:focus-visible {
+    border-color: var(--yy-accent);
+    color: var(--bs-body-color);
+}
+
+.item-unit-comment { font-size: 13px; }
+
+/* A dish's comment in summaries, participant list and phone order */
+.dish-comment {
+    display: block;
+    font-size: 12px;
+    font-style: italic;
+    color: var(--bs-secondary-color);
+    word-break: break-word;
+}
+
 /* Saving was tried while a dish still misses its choice */
 .was-validated .item-unit:has(.btn-check:invalid) .item-option-chip { border-color: var(--bs-danger); }
 .was-validated .item-units:has(.btn-check:invalid) .item-units-hint { color: var(--bs-danger); }
+
+/* Signing new prices of an ordered item "in blood" */
+/* Signature for new prices of ordered items. ".modal .form-control" so it stays
+   blood red in the seasonal themes, which restyle every focused input. */
+.modal .form-control.blood-signature {
+    font-family: "Segoe Script", "Bradley Hand", "Brush Script MT", cursive;
+    font-size: 1.5rem;
+    color: var(--bs-danger-text-emphasis);
+    border: 0;
+    border-bottom: 2px solid var(--bs-danger);
+    border-radius: 0;
+    background: transparent;
+}
+
+.modal .form-control.blood-signature:focus {
+    box-shadow: none;
+    border-bottom-color: var(--bs-danger);
+    background: transparent;
+    color: var(--bs-danger-text-emphasis);
+}
+
+.price-change-list li { font-variant-numeric: tabular-nums; }
 
 /* Options editor of the add/edit item forms */
 .option-row {

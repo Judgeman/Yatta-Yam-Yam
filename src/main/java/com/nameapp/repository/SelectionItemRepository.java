@@ -10,5 +10,7 @@ public interface SelectionItemRepository extends JpaRepository<SelectionItem, Lo
 
     boolean existsByItem_Id(Long itemId);
 
+    List<SelectionItem> findByItem_Id(Long itemId);
+
     boolean existsByOptions_Id(Long optionId);
 }

@@ -1,6 +1,6 @@
 # Yatta-Yam-Yam – Technische Dokumentation
 
-**Version:** 1.14.0  
+**Version:** 1.15.0  
 **Stand:** Dezember 2026
 
 ---
@@ -245,8 +245,9 @@ Eintrag im Kontaktbuch (z. B. Restaurant oder Lieferdienst). Unabhängig von den
 | `item`      | Item                 | Ausgewähltes Gericht      |
 | `quantity`  | int                  | Bestellte Menge           |
 | `options`   | Set<ItemOption>      | Gewählte Option bzw. Extras (Tabelle `selection_item_option`); leer bei Artikeln ohne Optionen |
+| `comment`   | String (max. 200)    | Wunsch zu diesem Gericht, z. B. „ohne Zwiebeln“; `null` = keiner |
 
-Eine Zeile steht für eine Sorte Gericht: Zwei Currys mit Hähnchen sind eine Zeile mit Menge 2, ein Curry mit Hähnchen und eins mit Tofu zwei Zeilen. `getUnitPrice()` = Grundpreis (oder 0) + Preise der gewählten Optionen, `getLineTotal()` = Stückpreis × Menge, `getDisplayName()` = Name wie am Telefon: „Rot-Curry (Hähnchen)“ bzw. „Gemischter Salat + Hähnchen + Lachs“.
+Eine Zeile steht für eine Sorte Gericht: Zwei Currys mit Hähnchen sind eine Zeile mit Menge 2, ein Curry mit Hähnchen und eins mit Tofu zwei Zeilen, ebenso ein Döner ohne Zwiebeln und einer ohne Kommentar. `normalizeComment()` fasst Leerraum zusammen, kürzt auf 200 Zeichen und macht aus Leerem `null`. `getUnitPrice()` = Grundpreis (oder 0) + Preise der gewählten Optionen, `getLineTotal()` = Stückpreis × Menge, `getDisplayName()` = Name wie am Telefon: „Rot-Curry (Hähnchen)“ bzw. „Gemischter Salat + Hähnchen + Lachs“.
 
 ### OrderNote
 
@@ -525,12 +526,30 @@ Ein Artikel kann Optionen haben (`ItemOption`, im Artikelformular unter „Optio
 | **mit** Grundpreis | Extras, Preis = Aufpreis | beliebig viele (auch keins) | Gemischter Salat €7, + Hähnchen €3, + Lachs €5 |
 | **ohne** Grundpreis | Auswahl, Preis = voller Preis | genau eine (Pflicht) | Rot-Curry mit Reis: Hähnchen €11.50, Rind €13.50, Tofu €10.00 |
 
-- **Bestellseite:** Unter dem Artikel stehen die Optionen mit Preisen; Artikel mit Auswahl zeigen „from €…“ (günstigste Option). Sobald eine Menge gesetzt ist, erscheint pro Gericht eine Zeile mit Knöpfen (Auswahl: Radio, Extras: Checkboxen); jede Zeile lässt sich mit × einzeln entfernen. Fehlt bei einem Gericht die Auswahl, blockiert der Browser das Speichern und markiert die Zeile rot.
-- **Formularfelder:** `qty_<item>` = Anzahl Gerichte, `opt_<item>_<n>` = gewählte Option(en) für Gericht `n` (ab 0). Der Server (`OrderService.saveSelection` → `linesFor`) prüft, dass Artikel ohne Grundpreis pro Gericht genau eine eigene Option haben (sonst `InvalidSelectionException`, Hinweis auf der Seite, nichts gespeichert), ignoriert Optionen anderer Artikel und fasst gleiche Gerichte zu einer Zeile mit Menge zusammen. Was gewählt war, steht beim Neuladen als JSON in `data-initial` (Model `itemUnits`).
+- **Bestellseite:** Unter dem Artikel stehen die Optionen mit Preisen; Artikel mit Auswahl zeigen „from €…“ (günstigste Option). Sobald eine Menge gesetzt ist, erscheint pro Gericht eine Zeile mit Knöpfen (Auswahl: Radio, Extras: Checkboxen) und dem Knopf „Comment“ (siehe *Kommentare pro Gericht*); jede Zeile lässt sich mit × einzeln entfernen. Fehlt bei einem Gericht die Auswahl, blockiert der Browser das Speichern und markiert die Zeile rot.
+- **Formularfelder:** `qty_<item>` = Anzahl Gerichte, `opt_<item>_<n>` = gewählte Option(en) für Gericht `n` (ab 0), `comment_<item>_<n>` = Kommentar zu Gericht `n`. Der Server (`OrderService.saveSelection` → `linesFor`) prüft, dass Artikel ohne Grundpreis pro Gericht genau eine eigene Option haben (sonst `InvalidSelectionException`, Hinweis auf der Seite, nichts gespeichert), ignoriert Optionen anderer Artikel und fasst gleiche Gerichte zu einer Zeile mit Menge zusammen. Was gewählt war, steht beim Neuladen als JSON in `data-initial` (Model `itemUnits`).
 - **Telefonbestellung:** `OrderService.getOrderLines` zählt gleiche Gerichte über alle Teilnehmer zusammen („2× Rot-Curry mit Reis (Hähnchen)“), in der Reihenfolge der Liste.
-- **Bearbeiten:** Ohne Preis und ohne Optionen lässt sich ein Artikel nicht speichern (`OrderService.checkItem`). Wurde der Artikel schon bestellt, kann er nicht mehr zwischen „mit Grundpreis“ und „ohne“ wechseln, weil sich sonst die Preise bestehender Bestellungen ändern würden (Feld gesperrt; der Server lehnt es mit `InvalidItemException` ab). Bestellte Optionen lassen sich umbenennen und neu bepreisen, aber nicht entfernen (Schloss statt ×). Wie beim Grundpreis gelten Preisänderungen auch für bestehende Bestellungen.
+- **Bearbeiten:** Ohne Preis und ohne Optionen lässt sich ein Artikel nicht speichern (`OrderService.checkItem`). Wurde der Artikel schon bestellt, kann er nicht mehr zwischen „mit Grundpreis“ und „ohne“ wechseln, weil sich sonst die Preise bestehender Bestellungen ändern würden (Feld gesperrt; der Server lehnt es mit `InvalidItemException` ab). Bestellte Optionen lassen sich umbenennen und neu bepreisen, aber nicht entfernen (Schloss statt ×). Wie beim Grundpreis gelten Preisänderungen auch für bestehende Bestellungen und müssen deshalb bestätigt werden (siehe *Neue Preise für bestellte Artikel*).
 - **Datenbank:** Die Tabellen `item_option` und `selection_item_option` legt Hibernate an; `DatabaseMigration` erlaubt `NULL` in `item.price`.
 - Der Menü-Import erkennt keine Optionen; sie werden nach dem Import im Artikelformular ergänzt.
+
+### Kommentare pro Gericht
+
+Jedes Gericht einer Auswahl kann einen eigenen Kommentar für die Küche haben (`SelectionItem.comment`), z. B. drei Döner mit Kalbfleisch: der erste „ohne Zwiebeln“, der zweite „ohne Tomaten“, der dritte ohne Anmerkung.
+
+- **Bestellseite:** Sobald eine Menge gesetzt ist, steht jedes Gericht in einer eigenen Zeile, auch bei Artikeln ohne Optionen. „Comment“ blendet das Eingabefeld ein; ein leer gelassenes Feld verschwindet beim Verlassen wieder. Kommentare werden beim Neuladen wieder eingesetzt (`itemUnits`: pro Gericht `{"o": [Options-IDs], "c": "Kommentar"}`).
+- **Speichern:** `OrderController.saveSelection` baut pro Artikel eine Liste von `OrderService.Dish` (Options-IDs + Kommentar). `linesFor` fasst Gerichte mit gleichen Optionen **und** gleichem Kommentar (nach `normalizeComment`) zu einer Zeile zusammen; drei verschiedene Wünsche ergeben drei Zeilen mit Menge 1.
+- **Anzeige:** Der Kommentar steht mit Sprechblase unter dem Gericht in „Your Order“, „My Summary“, „All Participants“ und in der Telefonbestellung. `getOrderLines` zählt dort gleiche Gerichte mit gleichem Kommentar über alle Teilnehmer zusammen; Gerichte ohne Kommentar stehen vor denen mit.
+- **Abgrenzung:** Notizen (siehe *Notizen*) gelten für die ganze Bestellung, Kommentare für ein einzelnes Gericht.
+
+### Neue Preise für bestellte Artikel
+
+Ändert sich der Preis eines Artikels oder einer Option, die schon jemand bestellt hat, ändern sich auch die Summen bestehender Bestellungen, die Zahlungen und die Statistik. Deshalb muss so eine Änderung bestätigt werden:
+
+1. **Erkennen:** Im Formular tragen Grundpreis und bestellte Optionen ihren alten Preis in `data-original`. Weicht beim Speichern ein Betrag (auf den Cent) davon ab, hält das Skript in `item-edit.html` das Absenden an.
+2. **Mit Blut unterschreiben:** Ein Dialog listet die geänderten Preise (alt → neu) und sagt, wie viele Gerichte in wie vielen Bestellungen betroffen sind, davon wie viele schon abgeschlossen (`OrderService.getItemUsage` → `ItemUsage`). „🩸 Sign“ wird erst aktiv, wenn der eigene Name im Unterschriftsfeld steht (Groß-/Kleinschreibung egal).
+3. **Wirklich sicher?** Ein zweiter Dialog fragt noch einmal nach. Erst „Yes, I know what I'm doing“ setzt das versteckte Feld `priceChangeConfirmed=true` und speichert. „Save with the old prices“ setzt die alten Preise wieder ein und speichert den Rest.
+4. **Server:** `OrderService.updateItem` prüft mit `changesOrderedPrices` (Grundpreis oder Preis einer bestellten Option per `compareTo` geändert) und lehnt ohne Bestätigung mit `InvalidItemException` ab. Umbenennen, neue Optionen und Preise nie bestellter Optionen brauchen keine Unterschrift.
 
 ### Menü-Import
 
@@ -766,7 +785,7 @@ Anwendung erreichbar unter: `http://localhost:38443`
 
 ```bash
 mvn package
-java -DYATTA_YAM_YAM_PASSWORD=deinPasswort -jar target/yatta-yam-yam-1.14.0.jar
+java -DYATTA_YAM_YAM_PASSWORD=deinPasswort -jar target/yatta-yam-yam-1.15.0.jar
 ```
 
 ### Tests
@@ -788,7 +807,7 @@ Yatta-Yam-Yam/
 │   ├── model/ItemOptionsTest.java          # Preise und Namen mit Extras und Auswahl
 │   ├── model/WeekdaysTest.java
 │   ├── service/MenuAttachmentServiceTest.java
-│   ├── service/OrderServiceOptionsTest.java # Auswahl speichern, Telefonbestellung, Artikelprüfung
+│   ├── service/OrderServiceOptionsTest.java # Auswahl und Kommentare speichern, Telefonbestellung, Artikel- und Preisprüfung
 │   └── service/menuimport/                 # Preise, Textparser, Adressprüfung, Claude-Anfrage
 └── src/main/
     ├── java/com/nameapp/
@@ -819,7 +838,7 @@ Yatta-Yam-Yam/
     │   │   ├── MenuAttachment.java           # Hinterlegte Speisekarte: PDF, Bild oder Link
     │   │   ├── OrderNote.java                # Notiz eines Nutzers zu einer Bestellung (privat oder öffentlich)
     │   │   ├── PaymentEvent.java             # Änderung des Zahlungsstatus (für „Last transactions“)
-    │   │   ├── SelectionItem.java            # Verbindet UserOrderSelection mit Item + gewählten Optionen + Menge
+    │   │   ├── SelectionItem.java            # Verbindet UserOrderSelection mit Item + gewählten Optionen + Kommentar + Menge
     │   │   ├── UserOrderSelection.java       # Nutzerauswahl für eine Bestellung
     │   │   └── Weekdays.java                 # Wochentage eines Artikels: speichern, lesen, „Mon–Fri“
     │   ├── repository/
@@ -881,6 +900,7 @@ Yatta-Yam-Yam/
         │   └── js/
         │       ├── christmas.js              # Weihnachts-Besucher: Weihnachtsmann und Rentiere
         │       ├── easter.js                 # Oster-Besucher: Osterhase und Küken
+        │       ├── file-size.js              # checkFileSize(): warnt vor zu großen Bildern vor dem Hochladen
         │       ├── garlic.js                 # Knoblauch-Besucher: Knolle, Fledermaus, Vampir
         │       ├── gta.js                    # GTA-Besucher: Verfolgungsjagd, Hubschrauber, Speedboot, Flamingo, Geldsack
         │       ├── halloween.js              # Halloween-Besucher: Hexe, Skelett, Gespenst, Spinne, Katze
@@ -913,7 +933,7 @@ Yatta-Yam-Yam/
             ├── order-detail.html             # Bestelldetail & Artikelauswahl
             ├── order-edit.html               # Bestellung bearbeiten
             ├── order-close.html              # Bestellung schließen
-            ├── item-edit.html                # Artikel bearbeiten (inkl. Beschreibung, Wochentage und Optionen)
+            ├── item-edit.html                # Artikel bearbeiten (inkl. Beschreibung, Wochentage, Optionen, Unterschrift bei neuen Preisen)
             ├── menu-import.html              # Menü-Import: Quelle wählen, Ergebnis prüfen
             ├── contacts.html                 # Kontaktbuch (Liste mit Standortfilter)
             ├── contact-edit.html             # Kontakt anlegen / bearbeiten

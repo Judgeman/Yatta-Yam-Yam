@@ -1,6 +1,6 @@
 # Yatta-Yam-Yam – Technical Documentation
 
-**Version:** 1.14.0  
+**Version:** 1.15.0  
 **Date:** December 2026
 
 ---
@@ -245,8 +245,9 @@ Contact book entry (e.g. a restaurant or delivery service). Independent of the o
 | `item`      | Item                 | Selected dish                      |
 | `quantity`  | int                  | Quantity ordered                   |
 | `options`   | Set\<ItemOption\>    | Chosen option or extras (table `selection_item_option`); empty for items without options |
+| `comment`   | String (max. 200)    | Wish for this dish, e.g. "no onions"; `null` = none |
 
-A line stands for one kind of dish: two curries with chicken are one line with quantity 2, a curry with chicken and one with tofu are two lines. `getUnitPrice()` = base price (or 0) + prices of the picked options, `getLineTotal()` = unit price × quantity, `getDisplayName()` = the name as said on the phone: "Red curry (Chicken)" or "Mixed salad + Chicken + Salmon".
+A line stands for one kind of dish: two curries with chicken are one line with quantity 2, a curry with chicken and one with tofu are two lines, and so are a kebab without onions and one without a comment. `normalizeComment()` collapses whitespace, cuts to 200 characters and turns blanks into `null`. `getUnitPrice()` = base price (or 0) + prices of the picked options, `getLineTotal()` = unit price × quantity, `getDisplayName()` = the name as said on the phone: "Red curry (Chicken)" or "Mixed salad + Chicken + Salmon".
 
 ### OrderNote
 
@@ -525,12 +526,30 @@ An item can have options (`ItemOption`, entered under "Options" in the item form
 | **with** a base price | extras, price = surcharge | any number (or none) | Mixed salad €7, + chicken €3, + salmon €5 |
 | **without** a base price | choices, price = full price | exactly one (required) | Red curry with rice: chicken €11.50, beef €13.50, tofu €10.00 |
 
-- **Order page:** The options are listed with their prices below the item; items with choices show "from €…" (the cheapest option). Once a quantity is set, there is one row of buttons per dish (choices: radio, extras: checkboxes); each row can be removed on its own with ×. If a dish is missing its choice, the browser blocks saving and marks the row red.
-- **Form fields:** `qty_<item>` = number of dishes, `opt_<item>_<n>` = option(s) picked for dish `n` (from 0). The server (`OrderService.saveSelection` → `linesFor`) checks that items without a base price have exactly one of their own options per dish (otherwise `InvalidSelectionException`, a message on the page, nothing saved), ignores options of other items and merges identical dishes into one line with a quantity. What was picked is put back on reload as JSON in `data-initial` (model `itemUnits`).
+- **Order page:** The options are listed with their prices below the item; items with choices show "from €…" (the cheapest option). Once a quantity is set, there is one row of buttons per dish (choices: radio, extras: checkboxes) with a "Comment" button (see *Comments per dish*); each row can be removed on its own with ×. If a dish is missing its choice, the browser blocks saving and marks the row red.
+- **Form fields:** `qty_<item>` = number of dishes, `opt_<item>_<n>` = option(s) picked for dish `n` (from 0), `comment_<item>_<n>` = comment on dish `n`. The server (`OrderService.saveSelection` → `linesFor`) checks that items without a base price have exactly one of their own options per dish (otherwise `InvalidSelectionException`, a message on the page, nothing saved), ignores options of other items and merges identical dishes into one line with a quantity. What was picked is put back on reload as JSON in `data-initial` (model `itemUnits`).
 - **Phone order:** `OrderService.getOrderLines` adds up identical dishes across all participants ("2× Red curry with rice (Chicken)"), in the order of the list.
-- **Editing:** An item without a price and without options can't be saved (`OrderService.checkItem`). Once ordered, an item can't switch between "with base price" and "without", since the prices of existing orders would change (field locked; the server refuses it with `InvalidItemException`). Ordered options can be renamed and repriced but not removed (lock instead of ×). As with the base price, price changes also apply to existing orders.
+- **Editing:** An item without a price and without options can't be saved (`OrderService.checkItem`). Once ordered, an item can't switch between "with base price" and "without", since the prices of existing orders would change (field locked; the server refuses it with `InvalidItemException`). Ordered options can be renamed and repriced but not removed (lock instead of ×). As with the base price, price changes also apply to existing orders and therefore have to be confirmed (see *New prices for ordered items*).
 - **Database:** Hibernate creates the tables `item_option` and `selection_item_option`; `DatabaseMigration` allows `NULL` in `item.price`.
 - The menu import doesn't recognise options; add them in the item form after importing.
+
+### Comments per dish
+
+Every dish of a selection can have its own comment for the kitchen (`SelectionItem.comment`), e.g. three kebabs with veal: the first "no onions", the second "no tomatoes", the third without a comment.
+
+- **Order page:** Once a quantity is set, every dish has a row of its own, also for items without options. "Comment" shows the input; a field left empty disappears again when you leave it. Comments are put back on reload (`itemUnits`: per dish `{"o": [option ids], "c": "comment"}`).
+- **Saving:** `OrderController.saveSelection` builds a list of `OrderService.Dish` (option ids + comment) per item. `linesFor` merges dishes with the same options **and** the same comment (after `normalizeComment`) into one line; three different wishes make three lines with quantity 1.
+- **Display:** The comment is shown with a speech bubble below the dish in "Your Order", "My Summary", "All Participants" and in the phone order. There, `getOrderLines` adds up identical dishes with the same comment across all participants; dishes without a comment come before those with one.
+- **Not to be confused with:** notes (see *Notes*) are for the whole order, comments for a single dish.
+
+### New prices for ordered items
+
+When the price of an item or option someone has already ordered changes, the totals of existing orders, the payments and the statistics change with it. So such a change has to be confirmed:
+
+1. **Noticing:** In the form, the base price and ordered options carry their old price in `data-original`. If an amount differs from it (to the cent) on saving, the script in `item-edit.html` holds the submit.
+2. **Signing in blood:** A dialog lists the changed prices (old → new) and says how many dishes in how many orders are affected, and how many of those orders are closed (`OrderService.getItemUsage` → `ItemUsage`). "🩸 Sign" only becomes active once your own name is in the signature field (case doesn't matter).
+3. **Really sure?** A second dialog asks once more. Only "Yes, I know what I'm doing" sets the hidden field `priceChangeConfirmed=true` and saves. "Save with the old prices" puts the old prices back and saves the rest.
+4. **Server:** `OrderService.updateItem` checks with `changesOrderedPrices` (base price or price of an ordered option changed, by `compareTo`) and refuses without confirmation with `InvalidItemException`. Renames, new options and prices of options nobody ordered need no signature.
 
 ### Menu import
 
@@ -766,7 +785,7 @@ Application available at: `http://localhost:38443`
 
 ```bash
 mvn package
-java -DYATTA_YAM_YAM_PASSWORD=yourPassword -jar target/yatta-yam-yam-1.14.0.jar
+java -DYATTA_YAM_YAM_PASSWORD=yourPassword -jar target/yatta-yam-yam-1.15.0.jar
 ```
 
 ### Tests
@@ -788,7 +807,7 @@ Yatta-Yam-Yam/
 │   ├── model/ItemOptionsTest.java          # Prices and names with extras and choices
 │   ├── model/WeekdaysTest.java
 │   ├── service/MenuAttachmentServiceTest.java
-│   ├── service/OrderServiceOptionsTest.java # Saving a selection, phone order, item checks
+│   ├── service/OrderServiceOptionsTest.java # Saving selections and comments, phone order, item and price checks
 │   └── service/menuimport/                 # Prices, text parser, address check, Claude request
 └── src/main/
     ├── java/com/nameapp/
@@ -819,7 +838,7 @@ Yatta-Yam-Yam/
     │   │   ├── MenuAttachment.java           # Kept restaurant menu: PDF, picture or link
     │   │   ├── OrderNote.java                # A user's note on an order (private or public)
     │   │   ├── PaymentEvent.java             # Change of a payment status (for "Last transactions")
-    │   │   ├── SelectionItem.java            # Links UserOrderSelection to Item + picked options + quantity
+    │   │   ├── SelectionItem.java            # Links UserOrderSelection to Item + picked options + comment + quantity
     │   │   ├── UserOrderSelection.java       # User's selection for an order
     │   │   └── Weekdays.java                 # An item's weekdays: store, read, "Mon–Fri"
     │   ├── repository/
@@ -881,6 +900,7 @@ Yatta-Yam-Yam/
         │   └── js/
         │       ├── christmas.js              # Christmas visitors: Santa and the reindeer
         │       ├── easter.js                 # Easter visitors: the Easter bunny and a chick
+        │       ├── file-size.js              # checkFileSize(): warns about images that are too large before uploading
         │       ├── garlic.js                 # Garlic visitors: garlic bulb, bat, vampire
         │       ├── gta.js                    # GTA visitors: car chase, helicopter, speedboat, flamingo, bag of cash
         │       ├── halloween.js              # Halloween visitors: witch, skeleton, ghost, spider, cat
@@ -913,7 +933,7 @@ Yatta-Yam-Yam/
             ├── order-detail.html             # Order detail & item selection
             ├── order-edit.html               # Edit order
             ├── order-close.html              # Close order
-            ├── item-edit.html                # Edit item (incl. description, weekdays and options)
+            ├── item-edit.html                # Edit item (incl. description, weekdays, options, signature for new prices)
             ├── menu-import.html              # Menu import: choose source, review result
             ├── contacts.html                 # Contact book (list with location filter)
             ├── contact-edit.html             # Create / edit contact
