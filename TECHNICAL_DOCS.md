@@ -677,7 +677,7 @@ Ein Jahresrückblick im Story-Format (wie Spotify Wrapped): Folien zum Durchtipp
 | Trinkgeld gesamt | Summe `tipAmount` der Artikelbestellungen |
 | Ø Trinkgeld pro Bestellung | Trinkgeld gesamt ÷ Anzahl Artikelbestellungen (auch die ohne Trinkgeld), dazu der Anteil am Artikelwert in Prozent |
 | Personen | Anzahl verschiedener Teilnehmer |
-| Beliebteste Gerichte | Top 3 nach Menge. Artikel mit gleichem Namen (ohne Beachtung der Groß-/Kleinschreibung) werden über Menülisten hinweg zusammengezählt; dazu das Restaurant, aus dem das Gericht am häufigsten kam |
+| Beliebteste Gerichte | Top 3 nach Menge. Artikel mit gleichem Namen (ohne Beachtung der Groß-/Kleinschreibung) werden über Menülisten hinweg zusammengezählt, ebenso alle Varianten eines Artikels (Optionen, Kommentare). Zum ersten Platz das Restaurant, aus dem das Gericht am häufigsten kam, und bei Artikeln mit Optionen die häufigste Variante („usually with Kalbfleisch“, bei Extras z. B. „Chicken and Salmon“); wurde das Gericht meist ohne Extras bestellt, entfällt sie |
 | Lieblingsrestaurant, stärkster Wochentag | nach Anzahl Bestellungen (`placeName` bzw. `orderDate`) |
 | Größte Runde | Bestellung mit den meisten Teilnehmern |
 
@@ -808,6 +808,7 @@ Yatta-Yam-Yam/
 │   ├── model/WeekdaysTest.java
 │   ├── service/MenuAttachmentServiceTest.java
 │   ├── service/OrderServiceOptionsTest.java # Auswahl und Kommentare speichern, Telefonbestellung, Artikel- und Preisprüfung
+│   ├── service/WrappedVariantTest.java     # Wrapped: Top-Gerichte mit häufigster Variante
 │   └── service/menuimport/                 # Preise, Textparser, Adressprüfung, Claude-Anfrage
 └── src/main/
     ├── java/com/nameapp/

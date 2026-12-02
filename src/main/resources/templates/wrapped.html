@@ -118,6 +118,8 @@
                         <div class="wr-hero" th:text="${loc.topProduct.name}">Pizza Margherita</div>
                         <p class="wr-sub">
                             ordered <strong th:text="${loc.topProduct.count} + '×'">0×</strong><th:block
+                                th:if="${loc.topProduct.variant != null}">, usually with
+                            <strong th:text="${loc.topProduct.variant}">Chicken</strong></th:block><th:block
                                 th:if="${loc.topProduct.detail != null}">, mostly from
                             <strong th:text="${loc.topProduct.detail}">Place</strong></th:block>
                         </p>
@@ -238,6 +240,8 @@
                 <div class="wr-hero" th:text="${me.topItem.name}">Pizza Margherita</div>
                 <p class="wr-sub">
                     <strong class="wr-accent" th:text="${me.topItem.count} + '×'">0×</strong> this year<th:block
+                        th:if="${me.topItem.variant != null}">, usually with
+                    <strong th:text="${me.topItem.variant}">Chicken</strong></th:block><th:block
                         th:if="${me.topItem.detail != null}">, mostly from
                     <strong th:text="${me.topItem.detail}">Place</strong></th:block>
                 </p>

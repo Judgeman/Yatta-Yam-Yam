@@ -677,7 +677,7 @@ A year-end review in story format (like Spotify Wrapped): slides to tap through 
 | Tip in total | sum of `tipAmount` of item orders |
 | Ø tip per order | tip in total ÷ number of item orders (including those without a tip), plus its share of the item value in percent |
 | People | number of distinct participants |
-| Most popular dishes | top 3 by quantity. Items with the same name (ignoring case) are added up across menu lists; shown with the restaurant the dish came from most often |
+| Most popular dishes | top 3 by quantity. Items with the same name (ignoring case) are added up across menu lists, and so are all variants of an item (options, comments). The first place comes with the restaurant the dish came from most often and, for items with options, the variant picked most ("usually with Kalbfleisch", for extras e.g. "Chicken and Salmon"); if the dish was mostly ordered without extras, there is none |
 | Favourite place, busiest weekday | by number of orders (`placeName` or `orderDate`) |
 | Biggest feast | the order with the most participants |
 
@@ -808,6 +808,7 @@ Yatta-Yam-Yam/
 │   ├── model/WeekdaysTest.java
 │   ├── service/MenuAttachmentServiceTest.java
 │   ├── service/OrderServiceOptionsTest.java # Saving selections and comments, phone order, item and price checks
+│   ├── service/WrappedVariantTest.java     # Wrapped: top dishes with the variant picked most
 │   └── service/menuimport/                 # Prices, text parser, address check, Claude request
 └── src/main/
     ├── java/com/nameapp/
