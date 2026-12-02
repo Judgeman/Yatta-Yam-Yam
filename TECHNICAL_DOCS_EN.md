@@ -498,7 +498,8 @@ A menu list can contain items that are only offered on certain weekdays – for 
 - **Picks from another day's menu** (picked before the date or the item's days changed; `offDayItemIds`, `offDayPicks`, `offDayPickers` in the model):
   - While the order is open or ordered, an amber "Not on Wednesday's menu" banner above the summary lists every such pick (who, how many, what, which days; your own first). The creator is told to check with the restaurant before calling.
   - The phone order dialog shows the same banner; the affected rows are highlighted, with a days badge and "Picked by …". The date there includes the weekday.
-  - In "My Summary", "All Participants" and "Your Order" every such line carries an amber badge such as "Tue only" (fragment `fragments/weekdays :: offDayTag`).
+  - In "My Summary", "All Participants" and "Your Order" every such line carries an amber badge such as "Tue only" (fragment `fragments/weekdays :: offDayTag`, look `daysTag`).
+  - **Already while changing the date** (`order-edit.html`, open or ordered order) a "Not on Thursday's menu" warning below the date field lists every pick that isn't offered on the chosen date's weekday. It updates in the browser whenever the date changes (the picks with days come as `dayPicks` from `OrderController.editForm`, their days are in `data-days`) and disappears when everything fits. Saving still works; the warning doesn't block anything.
 
 ### Menu import
 

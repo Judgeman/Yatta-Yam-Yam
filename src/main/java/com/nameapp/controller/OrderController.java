@@ -400,8 +400,18 @@ public class OrderController {
         FoodOrder order = orderOpt.get();
         if (!order.getCreator().getId().equals(user.get().getId())) return "redirect:/orders/" + id;
 
+        // Picks of items offered on certain days only (own picks first): the date field
+        // warns when the chosen date's weekday isn't one of them (script in order-edit.html)
+        List<SelectionItem> dayPicks = order.getItemList() == null ? List.of()
+                : orderService.getSelectionsForOrder(order).stream()
+                        .sorted(Comparator.comparing((UserOrderSelection sel) -> !sel.getUser().getId().equals(user.get().getId())))
+                        .flatMap(sel -> sel.getItems().stream())
+                        .filter(si -> !si.getItem().isEveryDay())
+                        .toList();
+
         model.addAttribute("user", user.get());
         model.addAttribute("order", order);
+        model.addAttribute("dayPicks", dayPicks);
         model.addAttribute("itemLists", orderService.getItemListsForUser(user.get()));
         model.addAttribute("locations", FoodOrder.Location.values());
         return "order-edit";

@@ -20,17 +20,21 @@
     </div>
 </th:block>
 
-<!-- Tag for an item someone picked that isn't on the menu of the order's weekday
-     (picked before the order date or the item's days changed), e.g. "Mon only".
-     Renders nothing for other items. offDayIds: ids of such items
-     (OrderController → offDayItemIds), dayName: the order's weekday ("Wednesday"). -->
-<span th:fragment="offDayTag(item, offDayIds, dayName)"
-      th:if="${offDayIds.contains(item.id)}"
-      class="offday-tag"
-      th:title="'Not on ' + ${dayName} + '\'s menu, normally only offered on ' + ${item.availableDaysLabel}">
+<!-- Amber tag with the days an item is offered on, e.g. "Mon only".
+     title: tooltip, or null for none. -->
+<span th:fragment="daysTag(item, title)" class="offday-tag" th:title="${title}">
     <i class="bi bi-calendar-x" aria-hidden="true"></i>
     <span th:text="${item.availableDaysLabel} + ' only'">Mon only</span>
 </span>
+
+<!-- daysTag for an item someone picked that isn't on the menu of the order's weekday
+     (picked before the order date or the item's days changed).
+     Renders nothing for other items. offDayIds: ids of such items
+     (OrderController → offDayItemIds), dayName: the order's weekday ("Wednesday"). -->
+<th:block th:fragment="offDayTag(item, offDayIds, dayName)" th:if="${offDayIds.contains(item.id)}">
+    <span th:replace="~{fragments/weekdays :: daysTag(${item},
+            'Not on ' + ${dayName} + '\'s menu, normally only offered on ' + ${item.availableDaysLabel})}"></span>
+</th:block>
 
 </body>
 </html>

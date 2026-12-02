@@ -498,7 +498,8 @@ Eine Menüliste kann Artikel enthalten, die es nur an bestimmten Wochentagen gib
 - **Auswahl vom Menü eines anderen Tages** (gewählt, bevor sich das Datum oder die Tage des Artikels geändert haben; `offDayItemIds`, `offDayPicks`, `offDayPickers` im Model):
   - Solange die Bestellung offen oder bestellt ist, steht über der Zusammenfassung ein gelbes Banner „Not on Wednesday's menu“ mit jeder betroffenen Auswahl (wer, wie viele, was, an welchen Tagen; die eigene zuerst). Der Ersteller bekommt den Hinweis, vor dem Anruf beim Restaurant nachzufragen.
   - Im Telefon-Bestell-Popup erscheint dasselbe Banner; die betroffenen Zeilen sind gelb hinterlegt, mit Tag-Badge und „Picked by …“. Das Datum zeigt dort den Wochentag.
-  - In „My Summary“, „All Participants“ und „Your Order“ trägt jede solche Zeile ein gelbes Badge wie „Tue only“ (Fragment `fragments/weekdays :: offDayTag`).
+  - In „My Summary“, „All Participants“ und „Your Order“ trägt jede solche Zeile ein gelbes Badge wie „Tue only“ (Fragment `fragments/weekdays :: offDayTag`, Darstellung `daysTag`).
+  - **Schon beim Ändern des Datums** (`order-edit.html`, offene oder bestellte Bestellung) erscheint unter dem Datumsfeld eine Warnung „Not on Thursday's menu“ mit allen Auswahlen, die es am Wochentag des gewählten Datums nicht gibt. Sie aktualisiert sich bei jeder Datumsänderung im Browser (die Auswahlen mit Tagen kommen als `dayPicks` aus `OrderController.editForm`, die Tage stehen in `data-days`); passt alles, verschwindet sie. Gespeichert wird trotzdem, die Warnung blockiert nichts.
 
 ### Menü-Import
 
