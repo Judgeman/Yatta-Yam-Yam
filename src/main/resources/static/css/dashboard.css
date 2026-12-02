@@ -247,6 +247,102 @@
     color: var(--yy-badge-closed-fg);
 }
 
+/* ── Categories: the order page groups the items under headings ── */
+.menu-section-nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.menu-section-link {
+    font-size: 12px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--bs-border-color);
+    background: var(--yy-surface);
+    color: var(--bs-body-color);
+    text-decoration: none;
+}
+
+.menu-section-link:hover,
+.menu-section-link:focus-visible {
+    border-color: var(--yy-accent);
+    color: var(--yy-accent-text);
+}
+
+.menu-section-header {
+    margin-bottom: 12px;
+    padding-bottom: 6px;
+    border-bottom: 2px solid var(--yy-border-soft);
+    scroll-margin-top: 72px;    /* below the sticky navbar when jumped to */
+}
+
+.menu-section-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    font-weight: 700;
+}
+
+.menu-section-count {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: var(--yy-surface-muted);
+    color: var(--bs-secondary-color);
+}
+
+/* The category's note, e.g. "Mon–Fri 11:30–14:30 only": meant to be noticed */
+.menu-section-note {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 6px;
+    margin-top: 6px;
+    padding: 2px 10px;
+    font-size: 13px;
+    border-radius: 6px;
+    background: var(--yy-warn-bg);
+    border: 1px solid var(--yy-warn-border);
+}
+
+.item-category-badge {
+    background: var(--yy-surface-muted);
+    color: var(--bs-secondary-color);
+    border: 1px solid var(--yy-border-soft);
+    font-weight: 500;
+    font-size: 11px;
+}
+
+/* Category management on the order page (#categories) */
+.category-row + .category-row {
+    margin-top: 8px;
+}
+
+/* One box per category, so its buttons clearly belong to it when they wrap */
+.category-box {
+    border: 1px solid var(--yy-border-soft);
+    border-radius: 10px;
+    padding: 8px;
+}
+
+/* Separated from the existing categories above it */
+.category-row + .category-add {
+    padding-top: 8px;
+    border-top: 1px dashed var(--bs-border-color);
+}
+
+#categories {
+    scroll-margin-top: 72px;
+}
+
+.category-assign-select {
+    width: auto;
+    max-width: 45%;
+    flex-shrink: 0;
+}
+
 .weekday-toggles {
     display: flex;
     flex-wrap: wrap;
@@ -320,6 +416,19 @@
 
 .import-price {
     max-width: 130px;
+}
+
+.import-sections {
+    border: 1px solid var(--yy-border-soft);
+    border-radius: 10px;
+    padding: 10px 12px;
+    background: var(--yy-surface-muted);
+}
+
+.import-bulk-category {
+    width: auto;
+    flex: 1 1 220px;
+    max-width: 320px;
 }
 
 .import-busy {

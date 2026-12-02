@@ -37,6 +37,11 @@ public class Item {
     @JoinColumn(name = "item_list_id")
     private ItemList itemList;
 
+    // Section of the list the item is shown under, e.g. "Lunch menu"; null = none
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "category_id")
+    private ItemCategory category;
+
     public Item() {
 
     }
@@ -123,5 +128,13 @@ public class Item {
 
     public void setItemList(ItemList itemList) {
         this.itemList = itemList;
+    }
+
+    public ItemCategory getCategory() {
+        return category;
+    }
+
+    public void setCategory(ItemCategory category) {
+        this.category = category;
     }
 }
