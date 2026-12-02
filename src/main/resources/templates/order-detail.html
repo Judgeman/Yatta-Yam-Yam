@@ -336,8 +336,10 @@
                     <form th:action="@{'/orders/' + ${order.id} + '/select'}" method="post" id="selectionForm">
                         <input type="hidden" name="confirmedOrdered" id="confirmedOrderedInput" value=""/>
                         <div class="row g-3 mb-3">
-                            <div class="col-sm-6 col-lg-6" th:each="item : ${menuItems}">
-                                <div class="item-card">
+                            <div class="col-sm-6 col-lg-6" th:each="item : ${menuItems}"
+                                 th:with="offDay=${offDayItemIds.contains(item.id)}">
+                                <!-- offDay: picked earlier, but not on the menu of the order's weekday -->
+                                <div class="item-card" th:classappend="${offDay} ? 'item-card-offday'">
                                     <!-- Thumbnail opens the large preview (#itemImageModal) -->
                                     <button th:if="${item.imageUrl != null and !item.imageUrl.isEmpty()}"
                                             type="button" class="item-image-btn"
@@ -355,16 +357,23 @@
                                         <i class="bi bi-image text-muted"></i>
                                     </div>
                                     <div class="item-info">
+                                        <div th:if="${offDay}" class="offday-flag">
+                                            <i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
+                                            <span>Not on <span th:text="${orderDayName}">Monday</span>'s menu</span>
+                                        </div>
                                         <div class="fw-semibold" th:text="${item.name}">Item</div>
                                         <div th:if="${item.description != null and !item.description.isEmpty()}"
                                              class="item-description" th:text="${item.description}">Description</div>
                                         <div class="text-primary fw-bold" th:text="'€' + ${#numbers.formatDecimal(item.price,1,2)}">€0.00</div>
-                                        <span th:if="${!item.everyDay}" class="badge item-days-badge"
-                                              th:classappend="${item.isAvailableOn(orderDay)} ? '' : 'item-days-off'"
-                                              th:title="${item.isAvailableOn(orderDay)} ? 'Offered on these days' : 'Not offered on ' + ${orderDayName} + ' — you picked it before the date changed'">
+                                        <span th:if="${!item.everyDay and !offDay}" class="badge item-days-badge"
+                                              title="Offered on these days">
                                             <i class="bi bi-calendar-week"></i>
                                             <span th:text="${item.availableDaysLabel}">Mon</span>
                                         </span>
+                                        <div th:if="${offDay}" class="offday-note">
+                                            Normally only offered on <strong th:text="${item.availableDaysLabel}">Tue</strong>.
+                                            You picked it earlier; set it to 0 to remove it.
+                                        </div>
                                     </div>
                                     <!-- Quantity and owner buttons move to their own row as one group
                                          when the name would get too narrow (see .item-actions) -->
@@ -467,7 +476,10 @@
                         </div>
                         <ul th:if="${mySelection != null}" class="list-unstyled mb-0">
                             <li th:each="si : ${mySelection.items}" class="d-flex justify-content-between py-1 border-bottom">
-                                <span th:text="${si.quantity} + 'x ' + ${si.item.name}">Item</span>
+                                <span>
+                                    <span th:text="${si.quantity} + 'x ' + ${si.item.name}">Item</span>
+                                    <span th:replace="~{fragments/weekdays :: offDayTag(${si.item}, ${offDayItemIds}, ${orderDayName})}"></span>
+                                </span>
                                 <span class="fw-semibold" th:text="'€' + ${#numbers.formatDecimal(lineTotals[si.id],1,2)}">€0.00</span>
                             </li>
                         </ul>
@@ -485,6 +497,30 @@
         <!-- RIGHT: Summary -->
         <div class="col-lg-5">
 
+            <!-- Picks from another day's menu (e.g. the order date changed after people chose).
+                 Shown while the order can still be placed or checked; the lines below keep their tags. -->
+            <div th:if="${!offDayPicks.empty and (order.status.name() == 'OPEN' or order.status.name() == 'ORDERED')}"
+                 class="alert alert-warning offday-alert mb-3" role="alert" id="offDayAlert">
+                <div class="offday-alert-title">
+                    <i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
+                    <span>Not on <span th:text="${orderDayName}">Monday</span>'s menu</span>
+                </div>
+                <p class="small mb-1"
+                   th:text="${offDayPicks.size() == 1} ? 'This pick is normally only offered on other days:' : 'These picks are normally only offered on other days:'">
+                    These picks are normally only offered on other days:</p>
+                <ul class="offday-alert-list small">
+                    <li th:each="si : ${offDayPicks}">
+                        <strong th:text="${si.selection.user.id == user.id} ? 'You' : ${si.selection.user.name}">Name</strong>:
+                        <span th:text="${si.quantity} + 'x ' + ${si.item.name}">1x Item</span>
+                        <span th:replace="~{fragments/weekdays :: offDayTag(${si.item}, ${offDayItemIds}, ${orderDayName})}"></span>
+                    </li>
+                </ul>
+                <p th:if="${isOwner}" class="small mb-0">Check with the restaurant before you order.</p>
+                <p th:if="${!isOwner and !myOffDayItems.empty}" class="small mb-0">
+                    Change your selection if you'd rather pick from <span th:text="${orderDayName}">Monday</span>'s menu.
+                </p>
+            </div>
+
             <!-- My cost summary -->
             <div class="summary-card mb-3"
                  th:with="closed=${order.status.name() == 'CLOSED' or order.status.name() == 'ARCHIVED'}">
@@ -500,7 +536,10 @@
                     <th:block th:if="${!order.splitOrder}">
                         <div th:each="si : ${mySelection.items}"
                              class="d-flex justify-content-between small mb-1">
-                            <span th:text="${si.quantity} + 'x ' + ${si.item.name}">Item</span>
+                            <span>
+                                <span th:text="${si.quantity} + 'x ' + ${si.item.name}">Item</span>
+                                <span th:replace="~{fragments/weekdays :: offDayTag(${si.item}, ${offDayItemIds}, ${orderDayName})}"></span>
+                            </span>
                             <span th:text="'€' + ${#numbers.formatDecimal(si.item.price.multiply(new java.math.BigDecimal(si.quantity)),1,2)}">€0</span>
                         </div>
                         <div class="d-flex justify-content-between small border-top mt-2 pt-2">
@@ -716,6 +755,7 @@
                                 <div th:each="si : ${sel.items}" style="font-size:11px" class="text-muted">
                                     <span th:text="${si.quantity} + 'x ' + ${si.item.name}">item</span>
                                     <span th:text="'– €' + ${#numbers.formatDecimal(allLineTotals[si.id],1,2)}">€0</span>
+                                    <span th:replace="~{fragments/weekdays :: offDayTag(${si.item}, ${offDayItemIds}, ${orderDayName})}"></span>
                                 </div>
                                 <div th:if="${!order.splitOrder and sel.items.empty}" style="font-size:11px" class="text-muted">No items</div>
                             </div>
@@ -982,8 +1022,22 @@
             <div class="modal-body">
                 <p class="text-muted small mb-3">
                     <i class="bi bi-calendar3"></i>
-                    <span th:text="${#temporals.format(order.orderDate,'dd MMM yyyy')}">Date</span>
+                    <span th:text="${#temporals.format(order.orderDate,'EEE, dd MMM yyyy')}">Date</span>
                 </p>
+
+                <!-- Items picked from another day's menu: ask before ordering them -->
+                <div th:if="${!offDayPickers.empty and (order.status.name() == 'OPEN' or order.status.name() == 'ORDERED')}"
+                     class="alert alert-warning offday-alert py-2" role="alert">
+                    <div class="offday-alert-title">
+                        <i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
+                        <span>Not on <span th:text="${orderDayName}">Monday</span>'s menu</span>
+                    </div>
+                    <div class="small"
+                         th:text="(${offDayPickers.size() == 1} ? '1 item below is' : ${offDayPickers.size()} + ' items below are')
+                                  + ' normally only offered on other days. Check with the restaurant before you order.'">
+                        2 items below are normally only offered on other days. Check with the restaurant before you order.
+                    </div>
+                </div>
 
                 <div th:if="${phoneOrderQuantities.empty}" class="text-muted text-center py-3">
                     <i class="bi bi-basket2"></i> No items ordered yet.
@@ -1000,8 +1054,15 @@
                     </tr>
                     </thead>
                     <tbody>
-                    <tr th:each="entry : ${phoneOrderQuantities}">
-                        <td th:text="${phoneOrderNames[entry.key]}">Item</td>
+                    <tr th:each="entry : ${phoneOrderQuantities}"
+                        th:classappend="${offDayPickers.containsKey(entry.key)} ? 'offday-row'">
+                        <td>
+                            <span th:text="${phoneOrderNames[entry.key]}">Item</span>
+                            <th:block th:if="${offDayPickers.containsKey(entry.key)}">
+                                <span th:replace="~{fragments/weekdays :: offDayTag(${phoneOrderItems[entry.key]}, ${offDayItemIds}, ${orderDayName})}"></span>
+                                <div class="offday-pickers" th:text="'Picked by ' + ${offDayPickers[entry.key]}">Picked by Anna</div>
+                            </th:block>
+                        </td>
                         <td class="text-center fw-bold text-primary"
                             th:text="${entry.value}">0</td>
                         <td class="text-end"
