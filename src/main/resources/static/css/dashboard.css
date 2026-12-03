@@ -425,6 +425,17 @@
     border-bottom: none;
 }
 
+/* Still owes money on a closed order: light red block with a red bar on the
+   left, so the open amounts stand out when scrolling through the list */
+.participant-row.participant-unpaid {
+    margin: 4px -10px;
+    padding: 10px 10px 10px 13px;
+    border-radius: 10px;
+    border-bottom-color: transparent;
+    background: var(--bs-danger-bg-subtle);
+    box-shadow: inset 3px 0 0 var(--bs-danger);
+}
+
 /* ── Order notes ── */
 .note-row {
     padding: 10px 0;

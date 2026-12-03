@@ -529,6 +529,12 @@ html[data-yy-theme="symbolics"] .note-row {
     border-bottom: 1px dashed rgba(var(--neo-cyan-rgb), 0.3);
 }
 
+/* Still owes money: red glow instead of the black "subtle" danger background */
+html[data-yy-theme="symbolics"] .participant-row.participant-unpaid {
+    border-bottom-color: transparent;
+    background: rgba(var(--neo-red-rgb), 0.1);
+}
+
 /* ── Modals ── */
 html[data-yy-theme="symbolics"] .modal-backdrop {
     --bs-backdrop-bg: #000;
