@@ -1004,6 +1004,350 @@ html[data-yy-theme="symbolics"] .wrapped-hint {
     bottom: 56px;
 }
 
+/* ── The jukebox (js/jukebox.js) as the terminal program JUKEBOX.EXE ──
+   Instead of the 1950s cabinet: a window with the three dots in its title bar, a
+   spectrum analyzer that dances while a song plays, the songs as a directory listing
+   with their selection codes, square neon buttons. Above the command line (and above
+   January's Wrapped hint). */
+html[data-yy-theme="symbolics"] .yy-jukebox {
+    bottom: 56px;
+}
+
+html[data-yy-theme="symbolics"] body:has(> .wrapped-hint) .yy-jukebox {
+    bottom: 108px;
+}
+
+html[data-yy-theme="symbolics"] .yy-jukebox-panel {
+    width: min(300px, calc(100vw - 32px));
+    padding: 0 10px 10px;
+    border: 2px solid var(--neo-cyan);
+    border-radius: 0;
+    background: var(--neo-panel);
+    color: var(--neo-green);
+    font-family: var(--neo-mono);
+    box-shadow: var(--neo-box-glow);
+}
+
+html[data-yy-theme="symbolics"] .yy-jukebox-panel::before {
+    display: none;
+}
+
+/* Title bar: the three window dots, "JUKEBOX.EXE", the two buttons on the right */
+html[data-yy-theme="symbolics"] .yy-jukebox-head {
+    height: auto;
+    justify-content: flex-start;
+    gap: 6px;
+    margin: 0 -10px 10px;
+    padding: 5px 6px 5px 10px;
+    border-bottom: 1px solid rgba(var(--neo-cyan-rgb), 0.55);
+}
+
+html[data-yy-theme="symbolics"] .yy-jukebox-head::before {
+    content: "";
+    flex: 0 0 auto;
+    width: 52px;
+    height: 12px;
+    background: var(--neo-dots);
+}
+
+html[data-yy-theme="symbolics"] .yy-jukebox-label {
+    flex: 1 1 auto;
+    order: 1;
+    font: 700 13px/1 var(--neo-mono);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    text-align: center;
+    color: var(--neo-cyan);
+    text-shadow: var(--neo-glow);
+}
+
+html[data-yy-theme="symbolics"] .yy-jukebox-label-text::after {
+    content: ".EXE";
+}
+
+html[data-yy-theme="symbolics"] .yy-jukebox-knob {
+    position: static;
+    order: 2;
+    width: 24px;
+    height: 24px;
+    border: 0;
+    background: transparent;
+    color: var(--neo-cyan);
+}
+
+html[data-yy-theme="symbolics"] .yy-jukebox-knob-close {
+    order: 3;
+}
+
+/* Spectrum analyzer instead of the record */
+html[data-yy-theme="symbolics"] .yy-jukebox-dome {
+    height: 56px;
+    margin: 0 0 10px;
+    border-radius: 0;
+    background: #000;
+    box-shadow: inset 0 0 0 1px rgba(var(--neo-cyan-rgb), 0.55);
+}
+
+html[data-yy-theme="symbolics"] .yy-jukebox-dome::after {
+    background: repeating-linear-gradient(to bottom, rgba(0, 0, 0, 0.45) 0 1px, transparent 1px 3px);
+}
+
+html[data-yy-theme="symbolics"] .yy-jukebox-record,
+html[data-yy-theme="symbolics"] .yy-jukebox-tonearm,
+html[data-yy-theme="symbolics"] .yy-jukebox-mini-record {
+    display: none;
+}
+
+html[data-yy-theme="symbolics"] .yy-jukebox-bars {
+    position: absolute;
+    inset: 6px 8px;
+    display: flex;
+    align-items: flex-end;
+    gap: 3px;
+}
+
+/* Green at the bottom, cyan, magenta at the top: the colour shows how high a bar jumps */
+html[data-yy-theme="symbolics"] .yy-jukebox-bars i {
+    flex: 1 1 0;
+    height: 7%;
+    background: linear-gradient(to top, var(--neo-green), var(--neo-cyan) 55%, var(--neo-magenta)) bottom / 100% 44px no-repeat;
+    box-shadow: 0 0 6px rgba(var(--neo-cyan-rgb), 0.55);
+}
+
+html[data-yy-theme="symbolics"] .yy-jukebox.is-playing .yy-jukebox-bars i {
+    animation: yy-jukebox-bar 0.9s ease-in-out infinite alternate;
+}
+
+html[data-yy-theme="symbolics"] .yy-jukebox.is-playing .yy-jukebox-bars i:nth-child(2n) {
+    animation-duration: 0.65s;
+    animation-delay: -0.4s;
+}
+
+html[data-yy-theme="symbolics"] .yy-jukebox.is-playing .yy-jukebox-bars i:nth-child(3n) {
+    animation-duration: 1.15s;
+    animation-delay: -0.8s;
+}
+
+html[data-yy-theme="symbolics"] .yy-jukebox.is-playing .yy-jukebox-bars i:nth-child(5n + 1) {
+    animation-duration: 0.5s;
+    animation-delay: -0.2s;
+}
+
+html[data-yy-theme="symbolics"] .yy-jukebox.is-playing .yy-jukebox-bars i:nth-child(7n + 3) {
+    animation-duration: 0.8s;
+    animation-delay: -0.6s;
+}
+
+@keyframes yy-jukebox-bar {
+    0%   { height: 12%; }
+    25%  { height: 88%; }
+    50%  { height: 38%; }
+    75%  { height: 70%; }
+    100% { height: 22%; }
+}
+
+/* Now playing: "> TITLE" in green with the selection code in a magenta box */
+html[data-yy-theme="symbolics"] .yy-jukebox-card {
+    padding: 0;
+    border-radius: 0;
+    background: transparent;
+    color: var(--neo-green);
+    box-shadow: none;
+}
+
+html[data-yy-theme="symbolics"] .yy-jukebox-code {
+    border: 1px solid var(--neo-magenta);
+    border-radius: 0;
+    background: transparent;
+    color: var(--neo-magenta);
+    font-family: var(--neo-mono);
+    box-shadow: none;
+}
+
+html[data-yy-theme="symbolics"] .yy-jukebox-title::before {
+    content: "> ";
+    color: var(--neo-cyan);
+}
+
+html[data-yy-theme="symbolics"] .yy-jukebox-sub,
+html[data-yy-theme="symbolics"] .yy-jukebox-times {
+    color: var(--neo-dim);
+}
+
+/* Square neon bars; one rule per browser prefix, since a list with an unknown one is dropped whole */
+html[data-yy-theme="symbolics"] .yy-jukebox-seek::-webkit-slider-runnable-track,
+html[data-yy-theme="symbolics"] .yy-jukebox-volume::-webkit-slider-runnable-track {
+    border-radius: 0;
+    background:
+        linear-gradient(var(--neo-cyan), var(--neo-cyan)) 0 0 / var(--yy-jukebox-fill, 0%) 100% no-repeat,
+        #001a1d;
+    box-shadow: inset 0 0 0 1px rgba(var(--neo-cyan-rgb), 0.45);
+}
+
+html[data-yy-theme="symbolics"] .yy-jukebox-seek::-webkit-slider-thumb,
+html[data-yy-theme="symbolics"] .yy-jukebox-volume::-webkit-slider-thumb {
+    width: 8px;
+    border: 0;
+    border-radius: 0;
+    background: var(--neo-magenta);
+    box-shadow: 0 0 6px rgba(var(--neo-magenta-rgb), 0.8);
+}
+
+html[data-yy-theme="symbolics"] .yy-jukebox-seek::-moz-range-track,
+html[data-yy-theme="symbolics"] .yy-jukebox-volume::-moz-range-track {
+    border-radius: 0;
+    background: #001a1d;
+}
+
+html[data-yy-theme="symbolics"] .yy-jukebox-seek::-moz-range-progress,
+html[data-yy-theme="symbolics"] .yy-jukebox-volume::-moz-range-progress {
+    border-radius: 0;
+    background: var(--neo-cyan);
+}
+
+html[data-yy-theme="symbolics"] .yy-jukebox-seek::-moz-range-thumb,
+html[data-yy-theme="symbolics"] .yy-jukebox-volume::-moz-range-thumb {
+    width: 8px;
+    border: 0;
+    border-radius: 0;
+    background: var(--neo-magenta);
+}
+
+html[data-yy-theme="symbolics"] .yy-jukebox-btn {
+    border: 1px solid var(--neo-cyan);
+    border-radius: 0;
+    background: #000;
+    color: var(--neo-cyan);
+    box-shadow: none;
+}
+
+html[data-yy-theme="symbolics"] .yy-jukebox-btn:hover:not(:disabled) {
+    background: var(--neo-cyan);
+    color: #000;
+    filter: none;
+}
+
+html[data-yy-theme="symbolics"] .yy-jukebox-btn:active:not(:disabled) {
+    transform: none;
+    box-shadow: none;
+}
+
+html[data-yy-theme="symbolics"] .yy-jukebox-play {
+    background: var(--neo-cyan);
+    color: #000;
+    box-shadow: var(--neo-glow);
+}
+
+html[data-yy-theme="symbolics"] .yy-jukebox-play.is-nudge {
+    animation-name: yy-jukebox-nudge-neo;
+}
+
+@keyframes yy-jukebox-nudge-neo {
+    0%, 100% { box-shadow: var(--neo-glow), 0 0 0 0 rgba(var(--neo-cyan-rgb), 0.8); }
+    50%      { box-shadow: var(--neo-glow), 0 0 0 8px rgba(var(--neo-cyan-rgb), 0); }
+}
+
+html[data-yy-theme="symbolics"] .yy-jukebox-knob,
+html[data-yy-theme="symbolics"] .yy-jukebox-mute {
+    border: 0;
+    background: transparent;
+}
+
+html[data-yy-theme="symbolics"] .yy-jukebox-btn:focus-visible,
+html[data-yy-theme="symbolics"] .yy-jukebox-pill:focus-visible,
+html[data-yy-theme="symbolics"] .yy-jukebox-track:focus-visible,
+html[data-yy-theme="symbolics"] .yy-jukebox-seek:focus-visible,
+html[data-yy-theme="symbolics"] .yy-jukebox-volume:focus-visible {
+    outline-color: var(--neo-magenta);
+}
+
+/* The songs as a directory listing */
+html[data-yy-theme="symbolics"] .yy-jukebox-list {
+    gap: 0;
+    padding: 4px 0 0;
+    border-top: 1px dashed rgba(var(--neo-cyan-rgb), 0.35);
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    scrollbar-color: var(--neo-cyan) #000;
+}
+
+html[data-yy-theme="symbolics"] .yy-jukebox-track {
+    padding: 2px 4px;
+    border-radius: 0;
+    background: transparent;
+    color: var(--neo-cyan);
+    font-weight: 400;
+    box-shadow: none;
+}
+
+html[data-yy-theme="symbolics"] .yy-jukebox-track:hover {
+    background: rgba(var(--neo-cyan-rgb), 0.12);
+}
+
+html[data-yy-theme="symbolics"] .yy-jukebox-track-no {
+    min-width: 22px;
+    padding: 0;
+    background: transparent;
+    color: var(--neo-magenta);
+    text-align: left;
+}
+
+html[data-yy-theme="symbolics"] .yy-jukebox-track.is-current {
+    background: transparent;
+    color: var(--neo-green);
+    text-shadow: 0 0 6px rgba(var(--neo-green-rgb), 0.7);
+    box-shadow: none;
+}
+
+html[data-yy-theme="symbolics"] .yy-jukebox-track.is-current .yy-jukebox-track-title::before {
+    content: "\25B6  ";
+}
+
+/* No speaker grille: just "VOL" with the volume */
+html[data-yy-theme="symbolics"] .yy-jukebox-grille {
+    margin-top: 8px;
+    padding: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+}
+
+html[data-yy-theme="symbolics"] .yy-jukebox-plate {
+    padding: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+}
+
+html[data-yy-theme="symbolics"] .yy-jukebox-plate::before {
+    content: "VOL";
+    font-size: 11px;
+    color: var(--neo-dim);
+}
+
+/* Made smaller: a terminal box with three dancing bars */
+html[data-yy-theme="symbolics"] .yy-jukebox-pill {
+    padding: 0 12px;
+    border: 2px solid var(--neo-cyan);
+    border-radius: 0;
+    background: #000;
+    color: var(--neo-cyan);
+    font-family: var(--neo-mono);
+    box-shadow: var(--neo-box-glow);
+}
+
+html[data-yy-theme="symbolics"] .yy-jukebox-eq {
+    display: inline-flex;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    html[data-yy-theme="symbolics"] .yy-jukebox.is-playing .yy-jukebox-bars i {
+        animation: none;
+        height: 45%;
+    }
+}
+
 @media (pointer: coarse) {
     html[data-yy-theme="symbolics"] .yy-terminal {
         font-size: 16px; /* phones zoom into smaller fields */
@@ -1494,8 +1838,10 @@ html[data-yy-theme="symbolics"] .yy-season-hint {
     display: block;
     position: fixed;
     right: 16px;
-    bottom: 56px;                        /* above the command line */
+    bottom: calc(56px + var(--yy-jukebox-space, 0px)); /* above the command line and an open jukebox */
     width: min(360px, calc(100vw - 32px));
+    max-height: max(140px, calc(100vh - 64px - var(--yy-jukebox-space, 0px))); /* a phone with the jukebox open: scroll, stay on screen */
+    overflow-y: auto;
     z-index: 1045;                       /* above the page and the menu bar, below modals */
     animation: yy-hint-in 0.4s ease-out both;
 }

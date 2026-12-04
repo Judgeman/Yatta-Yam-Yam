@@ -19,6 +19,7 @@
 10. [Lokales Setup](#10-lokales-setup)
 11. [Projektstruktur](#11-projektstruktur)
 12. [Farbschema (Dark Mode)](#12-farbschema-dark-mode)
+13. [Jukebox](#13-jukebox)
 
 ---
 
@@ -45,6 +46,7 @@ Yatta-Yam-Yam ist eine interne Web-App zur kollektiven Essensbestellung. Nutzer 
 - Dark Mode, der der Einstellung des Betriebssystems folgt
 - Saisonale Looks mit gelegentlichen Besuchern: Pizza (6.–12. Februar), Ostern (zwei Wochen vor Ostern bis Ostermontag), Knoblauch (19. April und 6. Oktober), Halloween (18.–31. Oktober), Día de los Muertos (1.–7. November), Weihnachten (Montag nach Totensonntag bis 26. Dezember)
 - Jahresrückblick „Wrapped“ mit Statistik pro Standort und pro Person (`/wrapped`)
+- Jukebox: Songs, die auf einer versteckten Seite hochgeladen werden, laufen in einem kleinen Player unten rechts, den ein Link (`?music=1,2,3`) auf jeder Seite öffnet; zählt, wie oft jeder Song lief
 
 ---
 
@@ -113,6 +115,8 @@ ItemList ──── 1:n ──────────────────
   └─── 1:n ──► MenuAttachment  (Speisekarte: PDF, Bild oder Link)
 
 FoodOrder ──── 1:n ──► OrderNote ◄── n:1 ──── AppUser   (höchstens eine Notiz pro Nutzer und Bestellung)
+
+Song ──── n:1 ──► AppUser   (addedBy: wer ihn hochgeladen hat; Songs für die Jukebox)
 ```
 
 ### AppUser
@@ -269,6 +273,24 @@ Eine Änderung des Zahlungsstatus einer Teilnahme, für die versteckte Seite [Le
 | `method`      | PaymentMethod  | Zahlungsart; bei einer Rücknahme die zurückgenommene            |
 | `action`      | Action         | `PAID` (selbst markiert), `PAID_BY_OWNER` (vom Ersteller markiert), `UNDONE` (selbst zurückgenommen), `UNDONE_BY_OWNER` (vom Ersteller zurückgenommen) |
 
+### Song
+
+Ein Song für die [Jukebox](#13-jukebox) (Tabelle `song`), hochgeladen auf der versteckten Seite `/music`.
+
+| Feld           | Typ           | Beschreibung                                                     |
+|----------------|---------------|------------------------------------------------------------------|
+| `id`           | Long (PK)     | Zugleich die Nummer des Songs in Jukebox-Links (`?music=3,7,12`)  |
+| `title`        | String        | Angezeigt in der Liste und in der Jukebox (höchstens 200 Zeichen); anfangs der Dateiname ohne Endung, `_` als Leerzeichen |
+| `songDate`     | LocalDate     | Das Datum des Songs (entstanden, veröffentlicht, …); beim Hochladen wählbar, Standard der Tag des Uploads, änderbar |
+| `fileName`     | String        | `<uuid>.<ext>` unter `music/`; die Endung passt zum erkannten Inhalt |
+| `contentType`  | String        | `audio/mpeg`, `audio/mp4`, `audio/aac`, `audio/ogg`, `audio/wav`, `audio/flac` oder `audio/webm` |
+| `fileSize`     | long          | Größe in Bytes                                                   |
+| `sha256`       | String        | Prüfsumme, damit dieselbe Datei nur einmal gespeichert wird; zugleich das ETag der Datei |
+| `playCount`    | int           | Wie oft der Song in der Jukebox lief (siehe [Wiedergaben zählen](#wiedergaben-zählen)) |
+| `lastPlayedAt` | LocalDateTime | Wann zuletzt eine Wiedergabe gezählt wurde                       |
+| `addedAt`      | LocalDateTime | Zeitpunkt des Uploads                                            |
+| `addedBy`      | AppUser       | Wer ihn hochgeladen hat; nur diese Person darf ihn bearbeiten oder löschen |
+
 ---
 
 ## 5. Authentifizierung & Session
@@ -307,7 +329,7 @@ Nach dem Passwort identifiziert sich jeder Nutzer über seinen Namen. Die Identi
 
 Der Cookie hat eine Ablaufzeit von `Integer.MAX_VALUE` Sekunden (~68 Jahre), ist `HttpOnly` und gilt für den Pfad `/`.
 
-**Redirect-Preservation:** Ruft jemand ohne Namens-Cookie eine Bestell- oder Kontaktseite auf (`/orders/**`, `/contacts/**`) oder den Jahresrückblick (`/wrapped`), wird die URL in der Session unter `redirectAfterLogin` gespeichert und nach der Namenseingabe wiederhergestellt. Zusammen mit der Weiterleitung aus Stufe 1 landet ein geteilter Link so nach Passwort und Namenseingabe auf der richtigen Seite.
+**Redirect-Preservation:** Ruft jemand ohne Namens-Cookie eine Bestell- oder Kontaktseite auf (`/orders/**`, `/contacts/**`), den Jahresrückblick (`/wrapped`) oder die Musikseite (`/music`), wird die URL in der Session unter `redirectAfterLogin` gespeichert und nach der Namenseingabe wiederhergestellt. Zusammen mit der Weiterleitung aus Stufe 1 landet ein geteilter Link so nach Passwort und Namenseingabe auf der richtigen Seite.
 
 ---
 
@@ -429,6 +451,21 @@ Das Kontaktbuch ist über den Knopf „Contacts“ im Dashboard erreichbar. Im T
 | POST    | `/chat/messages` | JSON `{ text }` → die gespeicherte Nachricht. Braucht das CSRF-Token im Header (das Theme-Fragment legt es als `<meta name="yy-csrf">` in jede Seite). Mehr als 5 Nachrichten in 5 Sekunden: 429 mit `retryAfter` (ms). |
 
 Beide nur mit Namens-Cookie (sonst 401). Wer gerade „online“ ist, hält `ChatService` im Speicher (nach einem Neustart leer).
+
+### Jukebox (`MusicController`, Präfix `/music`)
+
+Alles nur mit Namens-Cookie: Die Seite schickt Besucher ohne ihn zur Namenseingabe und danach zurück, die übrigen Routen antworten mit 401. Siehe [Jukebox](#13-jukebox).
+
+| Methode | Pfad                         | Beschreibung                                                     |
+|---------|------------------------------|------------------------------------------------------------------|
+| GET     | `/music`                     | Versteckte Seite (nirgends verlinkt): Songs hochladen, abspielen, herunterladen und bearbeiten, Jukebox-Links bauen |
+| POST    | `/music/upload`              | Songs hochladen (`files`, mehrere auf einmal; `songDate` = `yyyy-MM-dd` für alle, Standard heute) |
+| POST    | `/music/{id}/edit`           | Titel und Datum ändern (`title`, `songDate`); nur wer ihn hochgeladen hat |
+| POST    | `/music/{id}/delete`         | Song samt Datei löschen; nur wer ihn hochgeladen hat             |
+| GET     | `/music/{id}/audio`          | Die Song-Datei zum Abspielen; Range-Requests (Spulen) werden mit 206 beantwortet |
+| GET     | `/music/{id}/download`       | Die Song-Datei als Download, benannt nach dem Titel              |
+| GET     | `/music/playlist?ids=3,7,12` | JSON für die Jukebox: `[{ id, title, date, url }]` in der Reihenfolge des Links; unbekannte Nummern fallen weg |
+| POST    | `/music/{id}/played`         | Zählt eine Wiedergabe (aus der Jukebox, nach 30 s Zuhören). Braucht das CSRF-Token im Header; 204, oder 404 bei einem unbekannten Song |
 
 ---
 
@@ -687,6 +724,8 @@ Alle Einstellungen befinden sich in `src/main/resources/application.properties`.
 
 Hochgeladene Artikel- und Kontaktbilder werden unter `uploads/` im Arbeitsverzeichnis gespeichert und über den Pfad `/uploads/{filename}` ausgeliefert. Hinterlegte Speisekarten (PDFs, Bilder) liegen unter `uploads/menus/` und sind unter `/uploads/menus/{uuid}.{ext}` erreichbar.
 
+Songs für die Jukebox liegen unter `music/` im Arbeitsverzeichnis – nicht unter `uploads/`, das ohne Passwort erreichbar ist – und werden nur nach beiden Login-Stufen über `/music/{id}/audio` ausgeliefert (siehe [Jukebox](#13-jukebox)). Der Ordner steht in `.gitignore`.
+
 ### H2-Konsole
 
 Die H2-Web-Konsole ist abgeschaltet (`spring.h2.console.enabled=false`); `/h2-console` zeigt nach der Passworteingabe die 404-Seite. Nutzbar war sie auch eingeschaltet nicht: Spring Security lehnte das Absenden ihres Login-Formulars („Connect“, `POST /h2-console/login.do`) mangels CSRF-Token mit 403 ab, und ihre Frames wären danach an `X-Frame-Options: DENY` gescheitert. Sie lauffähig zu machen, hätte jedem mit dem gemeinsamen Passwort vollen SQL-Zugriff auf die Produktionsdatenbank gegeben – und über H2-Funktionen wie `CREATE ALIAS` auch das Ausführen von Code auf dem Server.
@@ -751,6 +790,7 @@ Yatta-Yam-Yam/
 ├── src/test/java/com/nameapp/              # Unit-Tests (mvn test)
 │   ├── model/WeekdaysTest.java
 │   ├── service/MenuAttachmentServiceTest.java
+│   ├── service/SongServiceTest.java
 │   └── service/menuimport/                 # Preise, Textparser, Adressprüfung, Claude-Anfrage
 └── src/main/
     ├── java/com/nameapp/
@@ -768,6 +808,7 @@ Yatta-Yam-Yam/
     │   │   ├── LoginController.java          # Cookie-Login, Nutzer-Flow, /users, /version, /themes, /links
     │   │   ├── MenuAttachmentController.java # Speisekarte hinterlegen: Dateien hochladen, Links, entfernen
     │   │   ├── MenuImportController.java     # Menü-Import: hochladen/URL, prüfen, übernehmen
+    │   │   ├── MusicController.java          # Jukebox: versteckte Seite /music, Song-Dateien, Playlist, Zähler
     │   │   ├── OrderController.java          # Bestellungen, Auswahl, Zahlungen, Artikelverwaltung
     │   │   └── WrappedController.java        # Jahresrückblick /wrapped
     │   ├── model/
@@ -781,6 +822,7 @@ Yatta-Yam-Yam/
     │   │   ├── OrderNote.java                # Notiz eines Nutzers zu einer Bestellung (privat oder öffentlich)
     │   │   ├── PaymentEvent.java             # Änderung des Zahlungsstatus (für „Last transactions“)
     │   │   ├── SelectionItem.java            # Verbindet UserOrderSelection mit Item + Menge
+    │   │   ├── Song.java                     # Song für die Jukebox (Titel, Datum, Zähler)
     │   │   ├── UserOrderSelection.java       # Nutzerauswahl für eine Bestellung
     │   │   └── Weekdays.java                 # Wochentage eines Artikels: speichern, lesen, „Mon–Fri“
     │   ├── repository/
@@ -794,6 +836,7 @@ Yatta-Yam-Yam/
     │   │   ├── OrderNoteRepository.java
     │   │   ├── PaymentEventRepository.java
     │   │   ├── SelectionItemRepository.java
+    │   │   ├── SongRepository.java
     │   │   └── UserOrderSelectionRepository.java
     │   └── service/
     │       ├── AppUserService.java           # Nutzer anlegen, umbenennen, Statistiken
@@ -803,6 +846,7 @@ Yatta-Yam-Yam/
     │       ├── OrderNoteService.java         # Notizen: speichern, löschen, Sichtbarkeit
     │       ├── OrderService.java             # Bestelllogik, Kostenberechnung, Zahlungen
     │       ├── PaymentCalculatorService.java # Daten für den Zahlungsrechner (nur lesend)
+    │       ├── SongService.java              # Songs: Dateien prüfen und speichern, Playlist eines Links, Zähler
     │       ├── TransactionService.java       # Daten für „Last transactions“ (nur lesend)
     │       ├── WrappedService.java           # Zahlen für den Jahresrückblick
     │       └── menuimport/                   # Menü-Import
@@ -826,6 +870,7 @@ Yatta-Yam-Yam/
         │   │   ├── garlic.css                # Knoblauch-Look (ohne Wirkung außerhalb der zwei Tage)
         │   │   ├── gta.css                   # GTA-VI-Hommage (nur per Link, ohne Saison)
         │   │   ├── halloween.css             # Halloween-Look (ohne Wirkung außerhalb der Saison)
+        │   │   ├── jukebox.css               # Jukebox unten rechts (?music=…)
         │   │   ├── mario.css                 # Super-Mario-Hommage (MAR10-Tag, 10. März)
         │   │   ├── muertos.css               # Día-de-los-Muertos-Look (ohne Wirkung außerhalb der Saison)
         │   │   ├── pasta.css                 # Pasta-Look (nur per Link, ohne Saison)
@@ -845,8 +890,10 @@ Yatta-Yam-Yam/
         │       ├── garlic.js                 # Knoblauch-Besucher: Knolle, Fledermaus, Vampir
         │       ├── gta.js                    # GTA-Besucher: Verfolgungsjagd, Hubschrauber, Speedboot, Flamingo, Geldsack
         │       ├── halloween.js              # Halloween-Besucher: Hexe, Skelett, Gespenst, Spinne, Katze
+        │       ├── jukebox.js                # Jukebox: Playlist aus ?music=…, bleibt im Tab, zählt Wiedergaben
         │       ├── mario.js                  # Mario-Besucher: Pixel-Koch, Brokkoli, Vogel mit Pizza, Ziegelblock
         │       ├── muertos.js                # Día-de-los-Muertos-Besucher: Monarchfalter, Catrina, Skelett mit Gitarre
+        │       ├── music-links.js            # /music: Link-Generator, immer nur ein Song gleichzeitig
         │       ├── pasta.js                  # Pasta-Besucher: Farfalle, Fleischbällchen, Nudel-Parade
         │       ├── payment-calculator.js     # Zahlungsrechner auf dem Dashboard: Filter, Abwahl, Summen, Teilen
         │       ├── pelmeni.js                # Pelmeni-Besucher: Löffel-Surfer, Teigtaschen-Parade, Gabel
@@ -879,6 +926,7 @@ Yatta-Yam-Yam/
             ├── contact-edit.html             # Kontakt anlegen / bearbeiten
             ├── itemlists.html                # Versteckte Seite: alle Menülisten + Sichtbarkeitsschalter
             ├── links.html                    # Versteckte Seite: Übersicht aller versteckten Seiten und Funktionen
+            ├── music.html                    # Versteckte Seite: Songs für die Jukebox und der Link-Generator
             ├── last-transactions.html        # Versteckte Seite: letzte Bezahlt-Markierungen und Rücknahmen
             ├── themes.html                   # Versteckte Seite: alle Looks mit Vorschau-Links
             ├── users.html                    # Nutzerstatistiken
@@ -889,7 +937,7 @@ Yatta-Yam-Yam/
                 ├── open-debt-badge.html      # Rotes Badge mit offenem Betrag neben dem Namen
                 ├── payment-calculator.html   # Pop-up „Payment calculator“ auf dem Dashboard
                 ├── payment-method.html       # Badge für eine Zahlungsart (PayPal, Wero, Cash)
-                ├── theme.html                # Einbindung im <head>: Theme-Skripte und -Styles, im Januar der Wrapped-Hinweis
+                ├── theme.html                # Einbindung im <head>: Theme-Skripte und -Styles, die Jukebox, im Januar der Wrapped-Hinweis
                 └── weekdays.html             # Wochentag-Knöpfe Mo–So für Artikel
 ```
 
@@ -998,4 +1046,45 @@ Ein versteckter dritter Look im Stil von symbolics.com, der ersten jemals regist
 - **Per Link:** `?theme=symbolics` an die URL einer beliebigen Seite hängen (z. B. `/orders/12?theme=symbolics`, bzw. `&theme=symbolics`, wenn die URL schon Parameter hat); `?theme=default` schaltet zurück (und beendet auch eine Saison-Vorschau). Der Parameter übersteht beide Login-Schritte. Sobald die Wahl gespeichert ist, entfernt `theme.js` ihn aus der Adressleiste, damit Neuladen oder Kopieren der URL nicht erneut umschaltet.
 - Die Wahl wird pro Browser in `localStorage` gespeichert (`yy-theme` = `symbolics`); andere offene Tabs ziehen mit. Ist der Speicher blockiert, gilt der Modus nur für die aktuelle Seite.
 - Styles: `static/css/symbolics.css`. Alle Regeln sind auf `html[data-yy-theme="symbolics"]` beschränkt, die Datei wirkt also sonst nicht. In diesem Modus ist `data-bs-theme` unabhängig von der Systemeinstellung immer `dark`.
+- Die [Jukebox](#13-jukebox) erscheint als Terminal-Programm `JUKEBOX.EXE`.
 - In den Release Notes (ab 1.13.0) nur angedeutet, ohne zu verraten, wie man den Modus einschaltet.
+
+---
+
+## 13. Jukebox
+
+Eine versteckte Musikecke: Songs werden auf der versteckten Seite `/music` hochgeladen, und ein Link mit `?music=3,7,12` lässt unten rechts auf jeder Seite der App eine kleine Jukebox aufploppen, die genau diese Songs spielt. Wie alle versteckten Funktionen steht sie nur auf `/links`, nicht in den Release Notes.
+
+### Die versteckte Seite `/music`
+
+`music.html`, `MusicController`, `SongService`. Nirgends verlinkt; ohne Namens-Cookie schickt sie Besucher zur Namenseingabe und danach zurück.
+
+- **Hochladen:** eine oder mehrere Dateien auf einmal, mit einem Datum für alle (Standard: heute). Erlaubt sind MP3, M4A/AAC, OGG/Opus, WAV, FLAC und WebM, bis 50 MB pro Datei. Der Typ wird an den ersten Bytes der Datei erkannt, nicht am Namen oder an der Angabe des Browsers; alles andere wird mit Meldung abgelehnt. Der Titel kommt aus dem Dateinamen (ohne Endung, `_` → Leerzeichen). Dieselbe Datei zweimal (gleicher SHA-256) wird nur einmal gespeichert – die Seite meldet, dass sie schon da war.
+- **Liste:** alle Songs, neuestes Datum zuerst, jeweils mit Titel, Datum, Format und Größe, wie oft er in der Jukebox lief (Tooltip: wann zuletzt), wer ihn hinzugefügt hat, einem Player und einem **Download**-Knopf (die Datei heißt wie der Titel; Zeichen, die Dateisysteme nicht mögen, werden ersetzt). Ein Song, der auf der Seite startet, pausiert die anderen und die Jukebox.
+- **Bearbeiten / Löschen:** nur wer einen Song hochgeladen hat, kann Titel und Datum ändern oder ihn löschen (samt Datei).
+- **Link-Generator:** Songs in der Liste ankreuzen; sie erscheinen rechts in der Reihenfolge des Ankreuzens, ↑/↓ ändern die Reihenfolge, × nimmt einen heraus („All“/„None“ für alle). Dazu die Seite wählen, auf der der Link öffnet: Dashboard, Startseite, Archiv, Kontakte, diese Seite oder eine andere Seite der App (ein eingefügter Link behält seine eigenen Parameter und seinen `#Anker`; Links auf fremde Seiten werden abgelehnt). Der Link (z. B. `…/orders/dashboard?music=3,1,2`) lässt sich kopieren oder in einem neuen Tab öffnen. Höchstens 50 Songs pro Link.
+
+### Die Jukebox (`?music=…`)
+
+`static/js/jukebox.js` und `static/css/jukebox.css`, auf jeder Seite über `fragments/theme.html` eingebunden.
+
+- `?music=3,7,12` an der URL einer beliebigen Seite (`&music=…`, wenn sie schon Parameter hat) öffnet die Jukebox mit diesen Songs in dieser Reihenfolge. Die Titel lädt sie über `GET /music/playlist`; unbekannte Ids fallen weg, ohne einen bekannten Song öffnet sich nichts.
+- **Nichts spielt von selbst**, wenn ein Link geöffnet wird – im Büro soll ein Song erst nach einem Klick starten. Bis dahin pulsiert der Play-Knopf.
+- Playlist, aktueller Song, Position und ob er lief oder die Jukebox verkleinert war, bleiben für den Rest des Tabs erhalten (`sessionStorage`, `yy-jukebox`): Auf der nächsten Seite ist die Jukebox wieder da, und ein laufender Song spielt an derselben Stelle weiter (wenn der Browser dort Ton ohne Klick erlaubt; sonst pulsiert der Play-Knopf). Sobald gespeichert, verschwindet der Parameter aus der Adressleiste, damit Neuladen oder eine kopierte URL sie nicht erneut öffnet.
+- **×** oder `?music=off` schließt sie für den Tab, **−** verkleinert sie zu einer Pille mit kleiner Platte und Titel (ein Klick öffnet sie wieder).
+- Bedienung: Play/Pause, zurück (an den Anfang des Songs, außer er hat gerade erst begonnen), weiter, Fortschrittsbalken, Songliste, Stummschalten und Lautstärke. Die Lautstärke gilt pro Browser (`localStorage`, `yy-jukebox-volume`); auf Touch-Geräten gibt es nur Stummschalten, den Rest machen die Tasten des Geräts. Nach dem letzten Song geht es zurück zum ersten und hält an; ein Song, der sich nicht abspielen lässt, wird beim Spielen übersprungen. Medientasten und Sperrbildschirm funktionieren über die Media Session API.
+- Songs brauchen beide Login-Stufen: davor (und auf `/login`) wartet die Jukebox auf die nächste Seite.
+- Position: fest unten rechts, unter Dialogen (`z-index` 1035). Im Januar sitzt sie über dem Wrapped-Hinweis, im Symbolics-Modus über der Kommandozeile und schiebt den Saison-Hinweis nach oben (`--yy-jukebox-space`, per `ResizeObserver` aus ihrer Höhe gesetzt). Wird nicht gedruckt.
+
+### Der Look
+
+- **Standard (hell, dunkel, Saison-Looks):** eine Jukebox der 50er – ein gewölbtes Holzgehäuse mit einem Rand aus Bubble-Lights, die durch die Farben laufen, solange ein Song spielt, eine Glaskuppel mit einer Platte, die sich dreht, und einem Tonarm, der auf sie schwenkt, ein cremefarbener Titelstreifen mit dem Wahlcode (A1…A9, B1…, wie die Tasten einer echten Jukebox), Chromknöpfe mit rotem Play-Knopf, Titelstreifen für die Songliste und ein Lautsprechergitter mit Stummschalter und Lautstärke. Das Plattenetikett nimmt die Akzentfarbe des Looks an (`--yy-accent`, z. B. rot zu Weihnachten, orange zu Halloween). Auf niedrigen Bildschirmen (Handy quer) fällt die Kuppel weg. Mit `prefers-reduced-motion` halten Lichter, Platte und Tonarm still.
+- **Symbolics-Modus:** das Terminal-Programm `JUKEBOX.EXE` – ein Fenster mit den drei Punkten in der Titelleiste, ein Spektrum-Analyzer mit 16 Balken (grün → cyan → magenta) statt der Platte, die Songliste als DOS-Listing (`▶` vor dem aktuellen Song), eckige Neon-Knöpfe und -Regler; die Pille zeigt einen kleinen Equalizer. Alle Regeln stehen in `static/css/symbolics.css`.
+
+### Wiedergaben zählen
+
+Eine Wiedergabe zählt einmal pro Song-Start nach 30 Sekunden Zuhören, bei kürzeren Songs nach 90 %. Es zählt nur tatsächlich gehörte Zeit – sie wird in kleinen Schritten aus dem Fortschritt des Players aufaddiert, Vorspulen zählt also nicht. Dann schickt die Jukebox `POST /music/{id}/played` (mit CSRF-Token im Header, `keepalive`), und der Server erhöht `playCount` in einem einzigen Update um eins und setzt `lastPlayedAt` (`SongRepository.countPlay`). Wiedergaben auf der versteckten Seite selbst zählen nicht. Ein Song, der nach einem Seitenwechsel weiterspielt, behält seine gehörte Zeit und wird nicht doppelt gezählt.
+
+### Dateien
+
+Songs liegen als `<uuid>.<endung>` unter `music/` im Arbeitsverzeichnis (siehe [Datei-Uploads](#datei-uploads)), der Originalname lebt nur als Titel weiter. `/music/{id}/audio` und `/music/{id}/download` liefern sie mit dem beim Hochladen erkannten Typ aus, mit Range-Requests (206) zum Spulen, ETag (SHA-256) und `Cache-Control: private, max-age=30 Tage`; ein Dateiname, der aus dem Ordner herauszeigt, wird nie ausgeliefert.

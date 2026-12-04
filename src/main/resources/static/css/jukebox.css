@@ -1,0 +1,666 @@
+/* Jukebox at the bottom right of every page, opened by a link with ?music=1,2,3
+   (built on the hidden page /music). Markup and behaviour: js/jukebox.js.
+
+   Looks like a 1950s jukebox, the same in light and dark mode: a cherry-wood cabinet
+   with an arch of bubble lights (they run through the colours while a song plays), a
+   glass dome with a record that turns and a tone arm that swings onto it, the cream
+   title strip with its red selection code, chrome push buttons and a speaker grille.
+   The record's label takes the accent of the current look (red at Christmas, orange
+   at Halloween, …). The Symbolics mode turns it into the terminal program JUKEBOX.EXE
+   (css/symbolics.css); the spectrum analyzer it shows is hidden here. */
+
+.yy-jukebox {
+    --yy-jukebox-gap: max(16px, env(safe-area-inset-bottom));
+    --jb-cream: #fbf1d6;
+    --jb-cream-text: #f8e6c0;
+    --jb-ink: #2b170e;
+    --jb-red: #c1121f;
+    --jb-red-dark: #7d0a14;
+    --jb-gold: #ffc94a;
+    --jb-chrome: linear-gradient(180deg, #ffffff 0%, #e3e6ea 30%, #a8adb4 50%, #d5d9de 72%, #f4f5f7 100%);
+    --jb-chrome-edge: #6f747b;
+    --jb-lights: linear-gradient(90deg, #ff4d4d, #ff9f1c, #ffe066, #4ade80, #38bdf8, #a78bfa, #f472b6, #ff4d4d);
+    position: fixed;
+    right: 16px;
+    bottom: var(--yy-jukebox-gap);
+    z-index: 1035; /* above the page and January's Wrapped hint, below dialogs (1050+) */
+    font-size: 14px;
+    line-height: 1.3;
+}
+
+/* January: the Wrapped hint keeps its place in the corner, the jukebox sits above it */
+body:has(> .wrapped-hint) .yy-jukebox {
+    bottom: calc(var(--yy-jukebox-gap) + 52px);
+}
+
+.yy-jukebox.is-new {
+    animation: yy-jukebox-pop 0.5s cubic-bezier(0.2, 1.4, 0.4, 1) both;
+    transform-origin: 100% 100%;
+}
+
+@keyframes yy-jukebox-pop {
+    from { opacity: 0; transform: translateY(28px) scale(0.8); }
+    to   { opacity: 1; transform: none; }
+}
+
+/* ── The cabinet ── */
+
+.yy-jukebox-panel {
+    position: relative;
+    width: min(296px, calc(100vw - 42px));
+    padding: 6px 14px 12px;
+    border-radius: 50% 50% 20px 20px / 64px 64px 20px 20px;
+    background:
+        linear-gradient(90deg, rgba(0, 0, 0, 0.38), rgba(0, 0, 0, 0) 13%, rgba(255, 255, 255, 0.07) 50%, rgba(0, 0, 0, 0) 87%, rgba(0, 0, 0, 0.38)),
+        repeating-linear-gradient(97deg, #6c2417 0 6px, #5b1d12 6px 11px, #772b1b 11px 14px, #601f14 14px 22px);
+    color: var(--jb-cream-text);
+    box-shadow:
+        inset 0 0 0 2px rgba(255, 214, 140, 0.35),
+        inset 0 -10px 18px rgba(0, 0, 0, 0.35),
+        0 12px 32px rgba(20, 6, 2, 0.5);
+}
+
+/* The arch of bubble lights around the cabinet */
+.yy-jukebox-panel::before {
+    content: "";
+    position: absolute;
+    inset: -5px;
+    z-index: -1;
+    border-radius: 50% 50% 25px 25px / 69px 69px 25px 25px;
+    background: var(--jb-lights);
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4), 0 0 10px rgba(255, 170, 60, 0.25);
+    transition: box-shadow 0.4s;
+}
+
+.yy-jukebox.is-playing .yy-jukebox-panel::before {
+    animation: yy-jukebox-lights 5s linear infinite;
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4), 0 0 18px 3px rgba(255, 170, 60, 0.55);
+}
+
+@keyframes yy-jukebox-lights {
+    to { filter: hue-rotate(360deg); }
+}
+
+.yy-jukebox.is-min .yy-jukebox-panel {
+    display: none;
+}
+
+/* ── The sign and the two knobs ── */
+
+.yy-jukebox-head {
+    position: relative;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    height: 30px;
+}
+
+.yy-jukebox-label {
+    font: italic 700 21px/1 Georgia, "Times New Roman", serif;
+    letter-spacing: 0.02em;
+    color: #ffefc4;
+    text-shadow: 0 0 4px rgba(255, 200, 110, 0.95), 0 0 12px rgba(255, 120, 40, 0.75), 0 0 22px rgba(255, 80, 30, 0.45);
+}
+
+/* Minimise on the left, close on the right, beside the dome */
+.yy-jukebox-knob {
+    position: absolute;
+    top: 40px;
+}
+
+.yy-jukebox-knob-min {
+    left: -4px;
+}
+
+.yy-jukebox-knob-close {
+    right: -4px;
+}
+
+/* ── The glass dome with the record ── */
+
+.yy-jukebox-dome {
+    position: relative;
+    height: 84px;
+    margin: 0 28px 10px;
+    overflow: hidden;
+    border-radius: 50% 50% 10px 10px / 62px 62px 10px 10px;
+    background:
+        radial-gradient(ellipse at 50% 0%, rgba(255, 214, 150, 0.28), rgba(255, 214, 150, 0) 62%),
+        radial-gradient(ellipse at 50% 100%, #2c150c, #0c0503 78%);
+    box-shadow:
+        inset 0 0 0 3px #d2d5da,
+        inset 0 0 0 4px #6f747b,
+        inset 0 8px 16px rgba(0, 0, 0, 0.85);
+}
+
+/* A reflection on the glass, in front of the record */
+.yy-jukebox-dome::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(115deg, rgba(255, 255, 255, 0) 30%, rgba(255, 255, 255, 0.13) 38%, rgba(255, 255, 255, 0) 46%);
+    pointer-events: none;
+}
+
+.yy-jukebox-record {
+    position: absolute;
+    left: 50%;
+    bottom: -24px;
+    width: 96px;
+    height: 96px;
+    margin-left: -48px;
+    border-radius: 50%;
+    background:
+        radial-gradient(circle, rgba(255, 255, 255, 0) 0 46%, rgba(255, 255, 255, 0.05) 47%, rgba(255, 255, 255, 0) 49%),
+        repeating-radial-gradient(circle, #151515 0 1.5px, #262626 1.5px 2.6px);
+    box-shadow: 0 0 0 2px #070707, 0 4px 12px rgba(0, 0, 0, 0.7);
+    animation: yy-jukebox-spin 1.8s linear infinite;
+    animation-play-state: paused;
+}
+
+/* The label with its printing, in the accent of the current look; it shows the turning */
+.yy-jukebox-record-label {
+    position: absolute;
+    inset: 35%;
+    border-radius: 50%;
+    background:
+        radial-gradient(circle, #0d0d0d 0 9%, rgba(0, 0, 0, 0) 10%),
+        linear-gradient(var(--jb-cream), var(--jb-cream)) 50% 24% / 52% 9% no-repeat,
+        linear-gradient(var(--jb-cream), var(--jb-cream)) 50% 76% / 32% 7% no-repeat,
+        var(--yy-accent, var(--jb-red));
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5);
+}
+
+.yy-jukebox.is-playing .yy-jukebox-record {
+    animation-play-state: running;
+}
+
+@keyframes yy-jukebox-spin {
+    to { transform: rotate(360deg); }
+}
+
+/* The tone arm: beside the record while paused, on it while a song plays */
+.yy-jukebox-tonearm {
+    position: absolute;
+    top: 10px;
+    right: 26px;
+    width: 5px;
+    height: 58px;
+    border-radius: 3px;
+    background: var(--jb-chrome);
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.6);
+    transform-origin: 50% 4px;
+    transform: rotate(14deg);
+    transition: transform 0.7s ease-in-out;
+}
+
+.yy-jukebox-tonearm::before {
+    content: "";
+    position: absolute;
+    top: -4px;
+    left: -4px;
+    width: 13px;
+    height: 13px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 35%, #ffffff, #9aa0a6 70%);
+}
+
+.yy-jukebox-tonearm::after {
+    content: "";
+    position: absolute;
+    bottom: -3px;
+    left: -2px;
+    width: 9px;
+    height: 10px;
+    border-radius: 2px;
+    background: #2a2a2a;
+}
+
+.yy-jukebox.is-playing .yy-jukebox-tonearm {
+    transform: rotate(34deg);
+}
+
+/* The Symbolics mode's spectrum analyzer */
+.yy-jukebox-bars {
+    display: none;
+}
+
+/* ── The title strip ── */
+
+.yy-jukebox-card {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 9px;
+    align-items: center;
+    padding: 6px 10px;
+    border-radius: 3px;
+    background: var(--jb-cream);
+    color: var(--jb-ink);
+    box-shadow:
+        inset 0 3px 0 var(--jb-red),
+        inset 0 -3px 0 var(--jb-red),
+        0 0 0 2px #cfd3d8,
+        0 0 0 3px var(--jb-chrome-edge),
+        0 3px 8px rgba(0, 0, 0, 0.45);
+}
+
+.yy-jukebox-code {
+    grid-row: span 2;
+    min-width: 30px;
+    padding: 6px 5px;
+    border-radius: 3px;
+    background: var(--jb-red);
+    color: #fff;
+    font: 700 13px/1 "Segoe UI", system-ui, sans-serif;
+    text-align: center;
+    letter-spacing: 0.04em;
+    box-shadow: inset 0 -2px 0 var(--jb-red-dark);
+}
+
+.yy-jukebox-title {
+    font-weight: 800;
+    font-size: 13.5px;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.yy-jukebox-sub {
+    font-size: 11.5px;
+    color: #6e5442;
+}
+
+/* ── Seek bar, times ── */
+
+/* Seek and volume bars: drawn here, so they suit the cabinet in every look (the
+   browser's own bar would be white in dark mode). jukebox.js sets --yy-jukebox-fill
+   to the played share. */
+.yy-jukebox-seek,
+.yy-jukebox-volume {
+    --yy-jukebox-bar: #2b0e07;
+    --yy-jukebox-bar-fill: linear-gradient(90deg, #ff9f1c, var(--jb-gold));
+    -webkit-appearance: none;
+    appearance: none;
+    height: 16px;
+    margin: 0;
+    padding: 0;
+    background: transparent;
+    cursor: pointer;
+}
+
+.yy-jukebox-seek::-webkit-slider-runnable-track,
+.yy-jukebox-volume::-webkit-slider-runnable-track {
+    height: 5px;
+    border-radius: 3px;
+    background:
+        linear-gradient(90deg, #ff9f1c, var(--jb-gold)) 0 0 / var(--yy-jukebox-fill, 0%) 100% no-repeat,
+        var(--yy-jukebox-bar);
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.7), 0 1px 0 rgba(255, 220, 160, 0.2);
+}
+
+.yy-jukebox-seek::-webkit-slider-thumb,
+.yy-jukebox-volume::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 14px;
+    height: 14px;
+    margin-top: -4.5px;
+    border: 1px solid var(--jb-chrome-edge);
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, #ffffff, #b9bec5 65%, #8d939a);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+}
+
+.yy-jukebox-seek::-moz-range-track,
+.yy-jukebox-volume::-moz-range-track {
+    height: 5px;
+    border-radius: 3px;
+    background: var(--yy-jukebox-bar);
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.7);
+}
+
+.yy-jukebox-seek::-moz-range-progress,
+.yy-jukebox-volume::-moz-range-progress {
+    height: 5px;
+    border-radius: 3px;
+    background: var(--yy-jukebox-bar-fill);
+}
+
+.yy-jukebox-seek::-moz-range-thumb,
+.yy-jukebox-volume::-moz-range-thumb {
+    width: 14px;
+    height: 14px;
+    border: 1px solid var(--jb-chrome-edge);
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, #ffffff, #b9bec5 65%, #8d939a);
+}
+
+.yy-jukebox-seek {
+    display: block;
+    width: 100%;
+    margin-top: 10px;
+}
+
+.yy-jukebox-volume {
+    width: 70px;
+}
+
+/* Phones ignore the page's volume; the buttons on the side do it there */
+@media (pointer: coarse) {
+    .yy-jukebox-volume {
+        display: none;
+    }
+}
+
+.yy-jukebox-times {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    color: rgba(248, 230, 192, 0.85);
+    margin: 1px 0 2px;
+}
+
+/* ── Chrome buttons ── */
+
+.yy-jukebox-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 46px;
+    height: 34px;
+    padding: 0;
+    border: 1px solid var(--jb-chrome-edge);
+    border-radius: 9px;
+    background: var(--jb-chrome);
+    color: #2c2f33;
+    font-size: 19px;
+    line-height: 1;
+    cursor: pointer;
+    box-shadow: inset 0 1px 0 #ffffff, 0 3px 0 #3a120b, 0 4px 6px rgba(0, 0, 0, 0.45);
+}
+
+.yy-jukebox-btn:hover:not(:disabled) {
+    filter: brightness(1.06);
+}
+
+.yy-jukebox-btn:active:not(:disabled) {
+    transform: translateY(2px);
+    box-shadow: inset 0 1px 0 #ffffff, 0 1px 0 #3a120b, 0 2px 3px rgba(0, 0, 0, 0.45);
+}
+
+.yy-jukebox-btn:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+
+.yy-jukebox-btn-sm {
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    font-size: 14px;
+    box-shadow: inset 0 1px 0 #ffffff, 0 2px 0 #3a120b, 0 3px 4px rgba(0, 0, 0, 0.45);
+}
+
+.yy-jukebox-knob {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    font-size: 13px;
+    background: radial-gradient(circle at 35% 30%, #ffffff, #c9cdd2 55%, #8f959c);
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.55);
+}
+
+.yy-jukebox-controls {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 12px;
+    margin: 4px 0 2px;
+}
+
+/* The big red play button */
+.yy-jukebox-play {
+    width: 54px;
+    height: 42px;
+    border-color: var(--jb-red-dark);
+    background: linear-gradient(180deg, #ff6a6a 0%, #e0242f 45%, #b0101b 55%, #d61e29 100%);
+    color: #ffffff;
+    font-size: 22px;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 3px 0 #3a120b, 0 4px 8px rgba(0, 0, 0, 0.5);
+}
+
+/* "Press me": a fresh link, or the browser did not let the song go on by itself */
+.yy-jukebox-play.is-nudge {
+    animation: yy-jukebox-nudge 1.6s ease-in-out infinite;
+}
+
+@keyframes yy-jukebox-nudge {
+    0%, 100% { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 3px 0 #3a120b, 0 0 0 0 rgba(255, 201, 74, 0.8); }
+    50%      { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 3px 0 #3a120b, 0 0 0 9px rgba(255, 201, 74, 0); }
+}
+
+.yy-jukebox-icon {
+    display: inline-flex;
+}
+
+.yy-jukebox-btn:focus-visible,
+.yy-jukebox-pill:focus-visible,
+.yy-jukebox-track:focus-visible,
+.yy-jukebox-seek:focus-visible,
+.yy-jukebox-volume:focus-visible {
+    outline: 2px solid var(--jb-gold);
+    outline-offset: 2px;
+}
+
+/* ── The selection: one title strip per song ── */
+
+.yy-jukebox-list {
+    list-style: none;
+    display: grid;
+    gap: 4px;
+    margin: 10px 0 0;
+    padding: 4px;
+    max-height: 116px;
+    overflow-y: auto;
+    border-radius: 4px;
+    background: rgba(0, 0, 0, 0.3);
+    box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.6);
+    scrollbar-width: thin;
+    scrollbar-color: #c9a46a transparent;
+}
+
+.yy-jukebox-track {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 3px 8px 3px 4px;
+    border: 0;
+    border-radius: 2px;
+    background: var(--jb-cream);
+    color: var(--jb-ink);
+    font-size: 12.5px;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+    box-shadow: inset 0 2px 0 rgba(193, 18, 31, 0.75), inset 0 -2px 0 rgba(193, 18, 31, 0.75);
+}
+
+.yy-jukebox-track:hover {
+    background: #fff8e6;
+}
+
+.yy-jukebox-track-no {
+    flex: 0 0 auto;
+    min-width: 26px;
+    padding: 2px 3px;
+    border-radius: 2px;
+    background: var(--jb-red);
+    color: #ffffff;
+    font-size: 11px;
+    font-weight: 700;
+    text-align: center;
+}
+
+.yy-jukebox-track-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* The song playing glows */
+.yy-jukebox-track.is-current {
+    background: #fff4cf;
+    box-shadow: inset 0 2px 0 var(--jb-red), inset 0 -2px 0 var(--jb-red), 0 0 0 2px var(--jb-gold), 0 0 10px rgba(255, 201, 74, 0.7);
+}
+
+/* ── The speaker grille ── */
+
+.yy-jukebox-grille {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 10px;
+    padding: 4px;
+    border-radius: 10px;
+    background: repeating-linear-gradient(90deg, #b9bec5 0 2px, #2a0d07 2px 7px);
+    box-shadow: inset 0 0 0 2px #8f959c, inset 0 2px 6px rgba(0, 0, 0, 0.7);
+}
+
+.yy-jukebox-plate {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 10px 2px 2px;
+    border-radius: 999px;
+    background: #2a0d07;
+    box-shadow: 0 0 0 1px #8f959c;
+}
+
+/* ── Made smaller: a pill with a small record and the song's title ── */
+
+.yy-jukebox-pill {
+    display: none;
+    align-items: center;
+    gap: 8px;
+    max-width: min(230px, calc(100vw - 32px));
+    height: 42px;
+    padding: 0 14px 0 6px;
+    border: 3px solid transparent;
+    border-radius: 999px;
+    background:
+        linear-gradient(180deg, #6c2417, #4a150d) padding-box,
+        var(--jb-lights) border-box;
+    color: var(--jb-cream-text);
+    font-weight: 600;
+    box-shadow: 0 6px 18px rgba(20, 6, 2, 0.45);
+    cursor: pointer;
+}
+
+.yy-jukebox.is-min .yy-jukebox-pill {
+    display: inline-flex;
+}
+
+.yy-jukebox-pill-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.yy-jukebox-mini-record {
+    flex: 0 0 auto;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background:
+        radial-gradient(circle, #0d0d0d 0 6%, var(--yy-accent, var(--jb-red)) 7% 30%, rgba(0, 0, 0, 0) 31%),
+        linear-gradient(var(--jb-cream), var(--jb-cream)) 50% 36% / 26% 6% no-repeat,
+        repeating-radial-gradient(circle, #151515 0 1px, #2a2a2a 1px 2px);
+    box-shadow: 0 0 0 1px #000;
+    animation: yy-jukebox-spin 1.8s linear infinite;
+    animation-play-state: paused;
+}
+
+.yy-jukebox.is-playing .yy-jukebox-mini-record {
+    animation-play-state: running;
+}
+
+/* Three bars that dance while a song plays (shown in the Symbolics mode) */
+.yy-jukebox-eq {
+    display: none;
+    align-items: flex-end;
+    gap: 2px;
+    height: 14px;
+    flex-shrink: 0;
+}
+
+.yy-jukebox-eq i {
+    width: 3px;
+    height: 5px;
+    border-radius: 1px;
+    background: currentColor;
+}
+
+.yy-jukebox.is-playing .yy-jukebox-eq i {
+    animation: yy-jukebox-eq 0.9s ease-in-out infinite;
+}
+
+.yy-jukebox.is-playing .yy-jukebox-eq i:nth-child(2) {
+    animation-delay: -0.3s;
+}
+
+.yy-jukebox.is-playing .yy-jukebox-eq i:nth-child(3) {
+    animation-delay: -0.6s;
+}
+
+@keyframes yy-jukebox-eq {
+    0%, 100% { height: 4px; }
+    50%      { height: 14px; }
+}
+
+/* ── Low screens (a phone held sideways): the dome steps aside so the controls stay in view ── */
+
+@media (max-height: 540px) {
+    .yy-jukebox-dome {
+        display: none;
+    }
+
+    .yy-jukebox-list {
+        max-height: 64px;
+    }
+
+    /* The two knobs now sit beside the title strip */
+    html:not([data-yy-theme="symbolics"]) .yy-jukebox-card {
+        margin-inline: 24px;
+    }
+}
+
+/* ── Less motion: the lights, the record and the bars hold still ── */
+
+@media (prefers-reduced-motion: reduce) {
+    .yy-jukebox.is-new,
+    .yy-jukebox-play.is-nudge,
+    .yy-jukebox.is-playing .yy-jukebox-panel::before,
+    .yy-jukebox-record,
+    .yy-jukebox-mini-record,
+    .yy-jukebox.is-playing .yy-jukebox-eq i {
+        animation: none;
+    }
+
+    .yy-jukebox-tonearm {
+        transition: none;
+    }
+
+    .yy-jukebox.is-playing .yy-jukebox-eq i {
+        height: 10px;
+    }
+}
+
+@media print {
+    .yy-jukebox {
+        display: none;
+    }
+}

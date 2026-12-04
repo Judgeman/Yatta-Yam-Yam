@@ -105,6 +105,18 @@
             </div>
             <i class="bi bi-chevron-right text-muted align-self-center"></i>
         </a>
+        <a th:href="@{/music}" class="list-group-item list-group-item-action d-flex gap-3 py-3">
+            <i class="bi bi-music-note-beamed hl-icon text-primary"></i>
+            <div class="flex-grow-1">
+                <div class="d-flex flex-wrap align-items-baseline column-gap-2">
+                    <span class="fw-semibold">Music</span>
+                    <code class="hl-path">/music</code>
+                </div>
+                <div class="small text-muted">Songs for the jukebox: upload, play, download, see how often each
+                    was played, and build jukebox links.</div>
+            </div>
+            <i class="bi bi-chevron-right text-muted align-self-center"></i>
+        </a>
         <a th:href="@{/wrapped}" class="list-group-item list-group-item-action d-flex gap-3 py-3">
             <i class="bi bi-gift hl-icon text-primary"></i>
             <div class="flex-grow-1">
@@ -133,6 +145,22 @@
             </div>
             <i class="bi bi-chevron-right text-muted align-self-center"></i>
         </a>
+        <div class="list-group-item d-flex gap-3 py-3">
+            <i class="bi bi-boombox hl-icon text-primary"></i>
+            <div class="flex-grow-1">
+                <div class="d-flex flex-wrap align-items-baseline column-gap-2">
+                    <span class="fw-semibold">Jukebox</span>
+                    <code class="hl-path">?music=1,2,3</code>
+                </div>
+                <div class="small text-muted mb-2">Add <code>?music=</code> and song numbers to any page: a small
+                    jukebox with those songs pops up at the bottom right and stays while the tab is open.
+                    <code>?music=off</code> closes it. Build the links on the Music page.</div>
+                <div class="d-flex flex-wrap gap-2">
+                    <a th:href="@{/music}" class="btn btn-outline-primary btn-sm">Build a link</a>
+                    <a th:href="@{/orders/dashboard(music='off')}" class="btn btn-outline-secondary btn-sm">Close the jukebox</a>
+                </div>
+            </div>
+        </div>
         <div class="list-group-item d-flex gap-3 py-3">
             <i class="bi bi-gift hl-icon text-primary"></i>
             <div class="flex-grow-1">

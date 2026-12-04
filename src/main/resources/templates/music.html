@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8"/>
+    <link rel="icon" type="image/svg+xml" href="/images/favicon.svg"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1"/>
+    <title>Music – Yatta-Yam-Yam</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"/>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css"/>
+    <link rel="stylesheet" th:href="@{/css/style.css}"/>
+    <link rel="stylesheet" th:href="@{/css/dashboard.css}"/>
+    <style>
+        .mu-song audio {
+            width: 100%;
+            height: 40px;
+        }
+        .mu-song.is-picked {
+            background: var(--yy-surface-muted);
+        }
+        .mu-song .form-check-input {
+            width: 1.25rem;
+            height: 1.25rem;
+            margin-top: 0.15rem;
+            cursor: pointer;
+        }
+        .mu-id {
+            font-size: 0.75rem;
+        }
+        .mu-title {
+            overflow-wrap: anywhere;
+        }
+        .mu-pick-list li {
+            display: flex;
+            align-items: center;
+            gap: 0.35rem;
+            padding: 0.3rem 0;
+            border-bottom: 1px solid var(--yy-divider);
+        }
+        .mu-pick-list li:last-child {
+            border-bottom: 0;
+        }
+        .mu-pick-list .mu-pick-title {
+            flex: 1 1 auto;
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .mu-pick-list .btn {
+            --bs-btn-padding-y: 0.05rem;
+            --bs-btn-padding-x: 0.35rem;
+        }
+        .mu-link-output {
+            font-family: var(--bs-font-monospace);
+            font-size: 0.8rem;
+        }
+        @media (min-width: 992px) {
+            .mu-generator {
+                position: sticky;
+                top: 5rem;
+            }
+        }
+    </style>
+    <th:block th:replace="~{fragments/theme :: head}"></th:block>
+</head>
+<body>
+
+<nav class="navbar navbar-expand-lg navbar-dark sticky-top">
+    <div class="container">
+        <a class="navbar-brand fw-bold" th:href="@{/orders/dashboard}">Yatta-Yam-Yam</a>
+        <div class="d-flex align-items-center gap-3">
+            <a th:href="@{/}" class="d-flex align-items-center gap-2 text-decoration-none">
+                <div class="user-badge">
+                    <span th:text="${#strings.toUpperCase(#strings.substring(user.name,0,1))}">A</span>
+                </div>
+                <span class="text-white fw-semibold" th:text="${user.name}">Name</span>
+                <span th:replace="~{fragments/open-debt-badge :: badge}"></span>
+            </a>
+        </div>
+    </div>
+</nav>
+
+<!-- Hidden page (not linked anywhere, listed on /links): songs for the jukebox and the
+     generator for jukebox links (?music=1,2,3). The jukebox itself is js/jukebox.js. -->
+<div class="container py-4" style="max-width: 1140px;">
+    <div class="d-flex justify-content-between align-items-center gap-3 mb-3">
+        <div>
+            <h2 class="fw-bold mb-1"><i class="bi bi-music-note-beamed"></i> Music</h2>
+            <p class="text-muted mb-0">Songs for the jukebox. Pick some and build a link: it opens the page
+                with a small jukebox at the bottom right.</p>
+        </div>
+        <a th:href="@{/orders/dashboard}" class="btn btn-outline-secondary btn-sm text-nowrap">
+            <i class="bi bi-arrow-left"></i> Dashboard
+        </a>
+    </div>
+
+    <div th:if="${musicNotice != null and !#strings.isEmpty(musicNotice)}"
+         class="alert alert-success alert-dismissible fade show" role="alert">
+        <span th:text="${musicNotice}">Saved.</span>
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+    </div>
+    <div th:if="${musicErrors != null and !musicErrors.isEmpty()}"
+         class="alert alert-danger alert-dismissible fade show" role="alert">
+        <div th:each="error : ${musicErrors}" th:text="${error}">Error</div>
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+    </div>
+
+    <!-- ── Upload ─────────────────────────────────────────────────────────── -->
+    <div class="card shadow-sm mb-4">
+        <div class="card-body">
+            <h5 class="fw-bold mb-3"><i class="bi bi-upload"></i> Upload songs</h5>
+            <form th:action="@{/music/upload}" method="post" enctype="multipart/form-data"
+                  class="row g-2 align-items-end">
+                <div class="col-12 col-md">
+                    <label for="mu-files" class="form-label small text-muted mb-1">Songs</label>
+                    <input id="mu-files" type="file" name="files" class="form-control" multiple required
+                           accept="audio/*,.mp3,.m4a,.aac,.ogg,.oga,.opus,.wav,.flac,.webm"/>
+                </div>
+                <div class="col-7 col-md-auto">
+                    <label for="mu-date" class="form-label small text-muted mb-1">Date</label>
+                    <input id="mu-date" type="date" name="songDate" class="form-control"
+                           th:value="${today}"/>
+                </div>
+                <div class="col-5 col-md-auto">
+                    <button type="submit" class="btn btn-primary w-100">
+                        <i class="bi bi-cloud-arrow-up"></i> Upload
+                    </button>
+                </div>
+            </form>
+            <div class="form-text">MP3, M4A, AAC, OGG/Opus, WAV, FLAC or WebM, up to 50&nbsp;MB per song and
+                100&nbsp;MB per upload. The date applies to all songs of the upload; you can change it later.</div>
+        </div>
+    </div>
+
+    <div class="row g-4">
+        <!-- ── Songs ──────────────────────────────────────────────────────── -->
+        <div class="col-lg-7">
+            <h5 class="fw-bold mb-2">
+                Songs <span class="text-muted fw-normal" th:text="'(' + ${songs.size()} + ')'">(0)</span>
+            </h5>
+
+            <div th:if="${songs.isEmpty()}" class="card shadow-sm">
+                <div class="card-body text-center text-muted py-5">
+                    <i class="bi bi-music-note-list fs-1 d-block mb-2"></i>
+                    No songs yet. Upload the first one above.
+                </div>
+            </div>
+
+            <div th:unless="${songs.isEmpty()}" class="list-group shadow-sm">
+                <div th:each="song : ${songs}" class="list-group-item mu-song py-3"
+                     th:with="mine=${song.addedBy != null and song.addedBy.id == user.id}"
+                     th:id="'song-' + ${song.id}">
+                    <div class="d-flex gap-3 align-items-start">
+                        <input type="checkbox" class="form-check-input mu-pick flex-shrink-0"
+                               th:id="'pick-' + ${song.id}"
+                               th:attr="data-id=${song.id},data-title=${song.title}"
+                               th:aria-label="'Add “' + ${song.title} + '” to the jukebox link'"/>
+                        <div class="flex-grow-1 min-w-0" style="min-width: 0;">
+                            <div class="d-flex flex-wrap align-items-baseline column-gap-2">
+                                <label class="fw-semibold mu-title" th:for="'pick-' + ${song.id}"
+                                       th:text="${song.title}">Song</label>
+                                <code class="mu-id" th:text="'#' + ${song.id}">#1</code>
+                            </div>
+                            <div class="small text-muted mb-2">
+                                <span th:text="${#temporals.format(song.songDate, 'd MMM yyyy')}">1 Dec 2026</span>
+                                · <span th:text="${song.details}">MP3 · 4 MB</span>
+                                · <span th:title="${song.lastPlayedAt != null} ? 'Last played in the jukebox on ' + ${#temporals.format(song.lastPlayedAt, 'd MMM yyyy, HH:mm')} : 'Not played in the jukebox yet'"
+                                        ><i class="bi bi-play-circle"></i>
+                                    <span th:text="${song.playCount == 1} ? 'played once' : 'played ' + ${song.playCount} + '×'">played 0×</span></span>
+                                <span th:if="${song.addedBy != null}"
+                                      th:text="'· added by ' + ${song.addedBy.name}">· added by Anna</span>
+                            </div>
+                            <audio controls preload="metadata" th:src="@{/music/{id}/audio(id=${song.id})}"></audio>
+                            <div class="d-flex flex-wrap gap-2 mt-2">
+                                <a th:href="@{/music/{id}/download(id=${song.id})}"
+                                   class="btn btn-outline-secondary btn-sm">
+                                    <i class="bi bi-download"></i> Download
+                                </a>
+                                <th:block th:if="${mine}">
+                                    <button type="button" class="btn btn-outline-secondary btn-sm"
+                                            data-bs-toggle="collapse" th:data-bs-target="'#edit-' + ${song.id}"
+                                            aria-expanded="false" th:aria-controls="'edit-' + ${song.id}">
+                                        <i class="bi bi-pencil"></i> Edit
+                                    </button>
+                                    <form th:action="@{/music/{id}/delete(id=${song.id})}" method="post"
+                                          class="d-inline"
+                                          th:attr="data-confirm='Delete “' + ${song.title} + '”? Links with this song will just skip it.'"
+                                          onsubmit="return confirm(this.dataset.confirm);">
+                                        <button type="submit" class="btn btn-outline-danger btn-sm">
+                                            <i class="bi bi-trash"></i> Delete
+                                        </button>
+                                    </form>
+                                </th:block>
+                            </div>
+                            <form th:if="${mine}" th:id="'edit-' + ${song.id}" class="collapse mt-2"
+                                  th:action="@{/music/{id}/edit(id=${song.id})}" method="post">
+                                <div class="row g-2 align-items-end">
+                                    <div class="col-12 col-sm">
+                                        <label class="form-label small text-muted mb-1"
+                                               th:for="'title-' + ${song.id}">Title</label>
+                                        <input type="text" name="title" class="form-control form-control-sm"
+                                               maxlength="200" required
+                                               th:id="'title-' + ${song.id}" th:value="${song.title}"/>
+                                    </div>
+                                    <div class="col-7 col-sm-auto">
+                                        <label class="form-label small text-muted mb-1"
+                                               th:for="'date-' + ${song.id}">Date</label>
+                                        <input type="date" name="songDate" class="form-control form-control-sm"
+                                               required th:id="'date-' + ${song.id}" th:value="${song.songDate}"/>
+                                    </div>
+                                    <div class="col-5 col-sm-auto">
+                                        <button type="submit" class="btn btn-primary btn-sm w-100">Save</button>
+                                    </div>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ── Link generator (music-links.js) ───────────────────────────────── -->
+        <div class="col-lg-5">
+            <div class="card shadow-sm mu-generator" id="mu-generator"
+                 th:attr="data-max=${maxPlaylist}">
+                <div class="card-body">
+                    <h5 class="fw-bold mb-1"><i class="bi bi-link-45deg"></i> Jukebox link</h5>
+                    <p class="small text-muted mb-3">Tick songs in the order they should play. The link opens
+                        the page with a jukebox at the bottom right; it stays while you move around in that
+                        tab, &times; closes it.</p>
+
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <span class="small fw-semibold">Playlist <span class="text-muted fw-normal" id="mu-count">(0)</span></span>
+                        <span class="d-flex gap-1">
+                            <button type="button" class="btn btn-link btn-sm p-0" id="mu-all"
+                                    th:disabled="${songs.isEmpty()}">All</button>
+                            <span class="text-muted small">·</span>
+                            <button type="button" class="btn btn-link btn-sm p-0" id="mu-none">None</button>
+                        </span>
+                    </div>
+                    <ol class="list-unstyled small mu-pick-list mb-1" id="mu-picked"></ol>
+                    <p class="small text-muted mb-3" id="mu-empty">No songs ticked yet.</p>
+                    <p class="small text-danger d-none" id="mu-too-many"
+                       th:text="'A link takes at most ' + ${maxPlaylist} + ' songs; the rest are left out.'">Too many</p>
+
+                    <label for="mu-target" class="form-label small fw-semibold mb-1">Opens on</label>
+                    <select id="mu-target" class="form-select form-select-sm mb-2">
+                        <option value="/orders/dashboard" selected>Dashboard</option>
+                        <option value="/">Welcome page</option>
+                        <option value="/orders/archive">Archive</option>
+                        <option value="/contacts">Contacts</option>
+                        <option value="/music">This page</option>
+                        <option value="">Other page …</option>
+                    </select>
+                    <div class="mb-3 d-none" id="mu-other-wrap">
+                        <input type="text" id="mu-other" class="form-control form-control-sm"
+                               placeholder="/orders/12" aria-label="Path of the page" autocomplete="off"/>
+                        <div class="invalid-feedback">A path of this app, starting with “/”, e.g. /orders/12.</div>
+                        <div class="form-text">An order, a page with filters, … — or paste a link of the app.</div>
+                    </div>
+
+                    <label for="mu-link" class="form-label small fw-semibold mb-1">Link</label>
+                    <textarea id="mu-link" class="form-control mu-link-output mb-2" rows="2" readonly
+                              placeholder="Tick at least one song"></textarea>
+                    <div class="d-flex flex-wrap gap-2">
+                        <button type="button" class="btn btn-primary btn-sm" id="mu-copy" disabled>
+                            <i class="bi bi-clipboard"></i> <span>Copy</span>
+                        </button>
+                        <a class="btn btn-outline-primary btn-sm disabled" id="mu-open" target="_blank"
+                           rel="noopener" aria-disabled="true">
+                            <i class="bi bi-box-arrow-up-right"></i> Open
+                        </a>
+                    </div>
+                    <p class="small text-muted mt-3 mb-0">Plays are counted when someone listens to a song in
+                        the jukebox for 30&nbsp;seconds (or to the end of a shorter one). Playing it on this page
+                        doesn't count. <code>?music=off</code> closes the jukebox in a tab.</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="version-footer mt-4"><a th:href="@{/version}" th:text="'v' + ${@environment.getProperty('spring.application.version')}">v?</a></div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script th:src="@{/js/music-links.js}"></script>
+</body>
+</html>
