@@ -17,6 +17,7 @@ import java.security.NoSuchAlgorithmException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.*;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -116,6 +117,27 @@ public class SongService {
         Map<Long, Song> byId = repo.findAllById(ids).stream()
                 .collect(Collectors.toMap(Song::getId, Function.identity()));
         return ids.stream().map(byId::get).filter(Objects::nonNull).collect(Collectors.toList());
+    }
+
+    /**
+     * The "jukebox" easter egg: for an empty jukebox the first song (oldest date), otherwise a
+     * random song that isn't in it yet. Empty when there is none left or the jukebox is full.
+     */
+    @Transactional(readOnly = true)
+    public Optional<Song> pick(List<Long> have) {
+        return pick(have, ThreadLocalRandom.current());
+    }
+
+    Optional<Song> pick(List<Long> have, Random random) {
+        if (have == null || have.isEmpty()) return repo.findFirstByOrderBySongDateAscIdAsc();
+        if (have.size() >= MAX_PLAYLIST) return Optional.empty();
+        Set<Long> taken = new HashSet<>(have);
+        List<Long> left = repo.findAllIds().stream()
+                .filter(id -> !taken.contains(id))
+                .sorted()
+                .collect(Collectors.toList());
+        if (left.isEmpty()) return Optional.empty();
+        return repo.findById(left.get(random.nextInt(left.size())));
     }
 
     /** The stored file, if it is still there. */

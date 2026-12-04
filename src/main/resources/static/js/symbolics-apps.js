@@ -14,7 +14,7 @@
  *   THEME [<look>|LIST]    preview a seasonal look
  *   NEOFETCH               system information, the way admins like it
  * Not listed (admins will find them): VIM (VI, NVIM, NANO, EMACS), SL, CMATRIX, REBOOT,
- * SHUTDOWN, UPTIME, PING, KILL, RM, MAKE, SSH, FORTUNE, COWSAY, LOLCAT. After ten
+ * SHUTDOWN, UPTIME, PING, KILL, RM, MAKE, SSH, FORTUNE, COWSAY, LOLCAT, JUKEBOX. After ten
  * minutes without input, the matrix comes as a screensaver (not with reduced motion).
  *
  * Styles: css/symbolics.css.
@@ -738,6 +738,32 @@
         hidden: true, synopsis: 'UPTIME', summary: 'tell how long the system has been running',
         run: function () {
             print(' ' + clock(new Date()) + ' up ' + uptime() + ',  1 user,  load average: 2 pizzas, 1 salad, 0.5 kebab', 'ok');
+        }
+    });
+
+    // JUKEBOX: the jukebox easter egg of js/jukebox.js, from the command line
+    sh.define('JUKEBOX', {
+        hidden: true, synopsis: 'JUKEBOX', summary: 'start JUKEBOX.EXE, or add a random song to it',
+        man: ['Starts JUKEBOX.EXE with the first song. Every further JUKEBOX adds a random song',
+            'that is not in it yet. Typing "jukebox" anywhere outside the line does the same.'],
+        run: function (arg, stdin, word, out) {
+            var jukebox = window.yyJukebox;
+            if (!jukebox) {
+                out.print('JUKEBOX: CANNOT EXECUTE BINARY FILE', 'err');
+                return;
+            }
+            return jukebox.wish().then(function (result) {
+                var title = result.song ? ' "' + result.song.title + '"' : '';
+                switch (result.status) {
+                    case 'opened': out.print('JUKEBOX.EXE STARTED. NOW PLAYING ' + result.code + title, 'ok'); break;
+                    case 'added': out.print('INSERTED ' + result.code + title + '. TYPE JUKEBOX FOR ANOTHER COIN.', 'ok'); break;
+                    case 'all': out.print('EVERY SONG IS IN THE JUKEBOX ALREADY.', 'warn'); break;
+                    case 'full': out.print('THE JUKEBOX IS FULL.', 'warn'); break;
+                    case 'none': out.print('JUKEBOX: NO SONGS FOUND.', 'warn'); break;
+                    case 'busy': out.print('JUKEBOX: DEVICE BUSY. TRY AGAIN.', 'warn'); break;
+                    default: out.print('JUKEBOX: NO CARRIER.', 'err');
+                }
+            });
         }
     });
 

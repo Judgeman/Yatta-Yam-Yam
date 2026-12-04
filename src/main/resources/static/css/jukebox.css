@@ -621,6 +621,31 @@ body:has(> .wrapped-hint) .yy-jukebox {
     50%      { height: 14px; }
 }
 
+/* ── The "jukebox" easter egg: a song comes in, or none is left (js/jukebox.js) ── */
+
+.yy-jukebox-track.is-added {
+    animation: yy-jukebox-added 1.8s ease-out;
+}
+
+@keyframes yy-jukebox-added {
+    0%   { opacity: 0; transform: translateX(16px); box-shadow: 0 0 0 2px var(--jb-added-glow, #ffc94a), 0 0 16px var(--jb-added-glow, #ffc94a); }
+    20%  { opacity: 1; transform: none; }
+    60%  { box-shadow: 0 0 0 2px var(--jb-added-glow, #ffc94a), 0 0 12px var(--jb-added-glow, #ffc94a); }
+    100% { box-shadow: 0 0 0 0 transparent; }
+}
+
+.yy-jukebox.is-shake .yy-jukebox-panel {
+    animation: yy-jukebox-shake 0.5s ease-in-out;
+}
+
+@keyframes yy-jukebox-shake {
+    0%, 100% { transform: none; }
+    20%      { transform: translateX(-5px) rotate(-1deg); }
+    40%      { transform: translateX(5px) rotate(1deg); }
+    60%      { transform: translateX(-3px); }
+    80%      { transform: translateX(3px); }
+}
+
 /* ── Low screens (a phone held sideways): the dome steps aside so the controls stay in view ── */
 
 @media (max-height: 540px) {
@@ -656,6 +681,15 @@ body:has(> .wrapped-hint) .yy-jukebox {
 
     .yy-jukebox.is-playing .yy-jukebox-eq i {
         height: 10px;
+    }
+
+    .yy-jukebox.is-shake .yy-jukebox-panel {
+        animation: none;
+    }
+
+    .yy-jukebox-track.is-added {
+        animation: none;
+        box-shadow: 0 0 0 2px var(--jb-added-glow, #ffc94a);
     }
 }
 

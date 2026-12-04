@@ -14,6 +14,10 @@
  *   song start; the count is shown on /music. Seeking ahead does not count as listening.
  * - Songs need the name login: before it (and on /login) the jukebox waits for the
  *   next page.
+ * - Easter egg: typing "jukebox" anywhere outside a form field opens the jukebox with the
+ *   first song (the oldest) and plays it; every further "jukebox" adds a random song that
+ *   isn't in it yet (GET /music/pick). The Symbolics command line has it as JUKEBOX,
+ *   through window.yyJukebox.wish() (js/symbolics-apps.js).
  * - Looks like a 1950s jukebox: an arch of bubble lights that run while a song plays,
  *   a record turning behind the glass, title strips with selection codes (A1, A2, …),
  *   chrome buttons, a speaker grille (css/jukebox.css). In the Symbolics mode it is the
@@ -28,6 +32,7 @@
     var COUNT_AFTER_S = 30;
     var SAVE_EVERY_MS = 2000;
     var MAX_SONGS = 50;
+    var WORD = 'jukebox';                  // the easter egg's call word
 
     if (!window.fetch || !window.JSON) return;
 
@@ -35,7 +40,9 @@
     var fromLink = false;
     var state = stateFromUrl();
     if (state === undefined) state = readState();
-    if (!state || !state.ids || !state.ids.length) return;
+    var player = null;    // the jukebox on this page, once it is built (see build)
+    var loading = false;  // the songs of a stored playlist are on their way
+    var wishing = false;  // an easter egg request is on its way
 
     // ── State ────────────────────────────────────────────────────────────────
 
@@ -117,24 +124,70 @@
 
     // ── Loading the songs ────────────────────────────────────────────────────
 
-    function load() {
-        window.fetch(base + '/music/playlist?ids=' + state.ids.join(','), {
+    function getJson(path) {
+        return window.fetch(base + path, {
             credentials: 'same-origin',
             cache: 'no-store',
             headers: { Accept: 'application/json' }
         }).then(function (response) {
+            if (response.status === 204) return null;
             var type = response.headers.get('Content-Type') || '';
-            // Not logged in yet (401, or redirected to /login): try again on the next page
-            if (!response.ok || type.indexOf('json') < 0) return null;
+            // Not logged in yet (401, or redirected to /login)
+            if (!response.ok || type.indexOf('json') < 0) throw new Error('No songs: ' + response.status);
             return response.json();
-        }).then(function (songs) {
-            if (!Array.isArray(songs)) return;
+        });
+    }
+
+    function load() {
+        loading = true;
+        getJson('/music/playlist?ids=' + state.ids.join(',')).then(function (songs) {
+            loading = false;
+            if (!Array.isArray(songs) || player) return;
             if (!songs.length) {
                 writeState(null); // all songs of the link were deleted
                 return;
             }
-            build(songs);
-        }).catch(function () { /* offline or the like: no jukebox on this page */ });
+            build(songs, fromLink ? 'link' : null);
+        }).catch(function () {
+            // Not logged in yet: try again on the next page (offline or the like: no jukebox here)
+            loading = false;
+        });
+    }
+
+    // ── The easter egg: "jukebox" ────────────────────────────────────────────
+
+    // Opens the jukebox with the first song, or adds a random song it doesn't have yet.
+    // Resolves with what happened: { status: 'opened' | 'added' | 'all' | 'full' | 'none'
+    // | 'busy' | 'failed', code, song } (for the JUKEBOX command of the Symbolics mode).
+    function wish() {
+        if (wishing || (loading && !player)) return Promise.resolve({ status: 'busy' });
+        var have = player ? player.ids() : [];
+        if (have.length >= MAX_SONGS) {
+            player.note('The jukebox is full.');
+            return Promise.resolve({ status: 'full' });
+        }
+        wishing = true;
+        return getJson('/music/pick?have=' + have.join(',')).then(function (song) {
+            wishing = false;
+            if (!song) {
+                if (!have.length) return { status: 'none' }; // no songs uploaded yet
+                if (player) player.note('Every song is in the jukebox already.');
+                return { status: 'all' };
+            }
+            if (player) {
+                if (player.ids().indexOf(song.id) >= 0) return { status: 'busy' };
+                return { status: 'added', code: player.add(song), song: song };
+            }
+            if (have.length) return { status: 'busy' }; // closed in the meantime
+            // Typing is a deliberate act (unlike opening a link): the first song plays right away
+            state = { ids: [song.id], songId: song.id, time: 0, playing: true, min: false, listened: 0, counted: false };
+            writeState(state);
+            build([song], 'egg');
+            return { status: 'opened', code: selectionCode(0), song: song };
+        }).catch(function () {
+            wishing = false;
+            return { status: 'failed' };
+        });
     }
 
     // ── The player ───────────────────────────────────────────────────────────
@@ -202,7 +255,8 @@
         }
     }
 
-    function build(songs) {
+    // how: 'link' (just opened by a ?music= link), 'egg' (by typing "jukebox"), or nothing
+    function build(songs, how) {
         var audio = new Audio();
         audio.preload = 'metadata';
         audio.volume = readVolume();
@@ -305,7 +359,9 @@
         controls.appendChild(nextButton);
 
         var list = el('ol', 'yy-jukebox-list');
-        var rows = songs.map(function (song, index) {
+        var rows = songs.map(makeRow);
+
+        function makeRow(song, index) {
             var li = el('li');
             var row = el('button', 'yy-jukebox-track');
             row.type = 'button';
@@ -322,7 +378,7 @@
             li.appendChild(row);
             list.appendChild(li);
             return row;
-        });
+        }
 
         // At the bottom: the speaker grille, with the volume on a small plate
         var grille = el('div', 'yy-jukebox-grille');
@@ -519,6 +575,43 @@
             }
             root.parentNode.removeChild(root);
             document.documentElement.style.removeProperty('--yy-jukebox-space');
+            player = null;
+        }
+
+        // ── The easter egg (see wish) ──
+
+        // One more song at the end of the list; it lights up so you see what came in
+        function addSong(song) {
+            var index = songs.length;
+            songs.push(song);
+            state.ids.push(song.id);
+            var row = makeRow(song, index);
+            rows.push(row);
+            if (!list.parentNode) panel.insertBefore(list, grille);
+            root.classList.remove('is-single');
+            renderSong();
+            setMinimised(false);
+            list.scrollTop = list.scrollHeight;
+            row.classList.add('is-added');
+            window.setTimeout(function () {
+                row.classList.remove('is-added');
+            }, 1800);
+            return selectionCode(index);
+        }
+
+        // A short message in place of "Song 2 of 5", with a little shake
+        var noteTimer = null;
+        function note(text) {
+            setMinimised(false);
+            subEl.textContent = text;
+            root.classList.remove('is-shake');
+            void root.offsetWidth; // start the shake again
+            root.classList.add('is-shake');
+            window.clearTimeout(noteTimer);
+            noteTimer = window.setTimeout(function () {
+                root.classList.remove('is-shake');
+                renderSong();
+            }, 3500);
         }
 
         // Counts a play once per song start, after 30 s of listening (90% of a shorter song)
@@ -672,12 +765,22 @@
             });
         }
 
+        player = {
+            ids: function () {
+                return songs.map(function (song) { return song.id; });
+            },
+            add: addSong,
+            note: note
+        };
+
         // ── Start ──
 
         if (state.min) root.classList.add('is-min');
-        if (fromLink) {
+        if (how === 'link') {
             root.classList.add('is-new');
             playButton.classList.add('is-nudge');
+        } else if (how === 'egg') {
+            root.classList.add('is-new');
         }
         renderVolume();
         renderPlaying();
@@ -688,9 +791,26 @@
         select(current, !!state.playing, state.time || 0);
     }
 
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', load);
-    } else {
-        load();
+    // Typing "jukebox" anywhere except in form fields (like "symbolics" in js/theme.js)
+    var typed = '';
+    document.addEventListener('keydown', function (e) {
+        if (e.ctrlKey || e.metaKey || e.altKey || !e.key || e.key.length !== 1) return;
+        var t = e.target;
+        if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+        typed = (typed + e.key.toLowerCase()).slice(-WORD.length);
+        if (typed === WORD) {
+            typed = '';
+            wish();
+        }
+    });
+
+    window.yyJukebox = { wish: wish };
+
+    if (state && state.ids && state.ids.length) {
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', load);
+        } else {
+            load();
+        }
     }
 })();

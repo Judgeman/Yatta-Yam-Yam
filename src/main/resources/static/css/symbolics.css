@@ -1032,6 +1032,11 @@ html[data-yy-theme="symbolics"] .yy-jukebox-panel::before {
     display: none;
 }
 
+/* A song the "jukebox" easter egg brings in lights up green (keyframes in css/jukebox.css) */
+html[data-yy-theme="symbolics"] .yy-jukebox {
+    --jb-added-glow: rgba(var(--neo-green-rgb), 0.85);
+}
+
 /* Title bar: the three window dots, "JUKEBOX.EXE", the two buttons on the right */
 html[data-yy-theme="symbolics"] .yy-jukebox-head {
     height: auto;

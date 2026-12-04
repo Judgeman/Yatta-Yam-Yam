@@ -178,6 +178,44 @@ class SongServiceTest {
     }
 
     @Test
+    void jukeboxEasterEggStartsWithTheFirstSong() {
+        Song first = new Song();
+        first.setId(4L);
+        when(repo.findFirstByOrderBySongDateAscIdAsc()).thenReturn(Optional.of(first));
+
+        assertEquals(Optional.of(first), service.pick(List.of()));
+        verify(repo, never()).findAllIds();
+    }
+
+    @Test
+    void jukeboxEasterEggAddsARandomSongItDoesNotHaveYet() {
+        Song two = new Song();
+        two.setId(2L);
+        Song four = new Song();
+        four.setId(4L);
+        when(repo.findAllIds()).thenReturn(List.of(4L, 1L, 3L, 2L));
+        when(repo.findById(2L)).thenReturn(Optional.of(two));
+        when(repo.findById(4L)).thenReturn(Optional.of(four));
+        java.util.Random random = mock(java.util.Random.class);
+
+        // Left are 2 and 4 (sorted); the dice decide which
+        when(random.nextInt(2)).thenReturn(0);
+        assertEquals(Optional.of(two), service.pick(List.of(1L, 3L), random));
+        when(random.nextInt(2)).thenReturn(1);
+        assertEquals(Optional.of(four), service.pick(List.of(3L, 1L), random));
+
+        // Every song is in already
+        assertEquals(Optional.empty(), service.pick(List.of(1L, 2L, 3L, 4L), random));
+    }
+
+    @Test
+    void jukeboxEasterEggStopsWhenTheJukeboxIsFull() {
+        List<Long> full = java.util.stream.LongStream.rangeClosed(1, SongService.MAX_PLAYLIST).boxed().toList();
+        assertEquals(Optional.empty(), service.pick(full));
+        verify(repo, never()).findAllIds();
+    }
+
+    @Test
     void titleFromFileName() {
         assertEquals("Broiler Blues", SongService.titleFromFileName("/x/Broiler_Blues.MP3"));
         assertEquals("Untitled song", SongService.titleFromFileName(".mp3"));

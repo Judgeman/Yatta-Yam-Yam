@@ -17,6 +17,12 @@ public interface SongRepository extends JpaRepository<Song, Long> {
 
     Optional<Song> findFirstBySha256(String sha256);
 
+    /** The first song: the oldest song date, on the same date the one added first */
+    Optional<Song> findFirstByOrderBySongDateAscIdAsc();
+
+    @Query("select s.id from Song s")
+    List<Long> findAllIds();
+
     /** One more play in the jukebox; in the database, so two listeners at once both count */
     @Modifying(clearAutomatically = true)
     @Query("update Song s set s.playCount = s.playCount + 1, s.lastPlayedAt = :now where s.id = :id")

@@ -169,14 +169,33 @@ public class MusicController {
         if (currentUser(request).isEmpty()) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         List<Map<String, Object>> songs = new ArrayList<>();
         for (Song song : songService.playlist(SongService.parseIds(ids))) {
-            Map<String, Object> entry = new LinkedHashMap<>();
-            entry.put("id", song.getId());
-            entry.put("title", song.getTitle());
-            entry.put("date", song.getSongDate() != null ? song.getSongDate().toString() : null);
-            entry.put("url", request.getContextPath() + "/music/" + song.getId() + "/audio");
-            songs.add(entry);
+            songs.add(entry(song, request));
         }
         return ResponseEntity.ok(songs);
+    }
+
+    /**
+     * The "jukebox" easter egg (typed on any page, or JUKEBOX in the Symbolics command line):
+     * the first song for an empty jukebox, otherwise a random song it doesn't have yet
+     * (have=3,7,12). 204 when there is none left.
+     */
+    @GetMapping(value = "/pick", produces = MediaType.APPLICATION_JSON_VALUE)
+    @ResponseBody
+    public ResponseEntity<Map<String, Object>> pick(@RequestParam(required = false) String have,
+                                                    HttpServletRequest request) {
+        if (currentUser(request).isEmpty()) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        return songService.pick(SongService.parseIds(have))
+                .map(song -> ResponseEntity.ok(entry(song, request)))
+                .orElseGet(() -> ResponseEntity.noContent().build());
+    }
+
+    private static Map<String, Object> entry(Song song, HttpServletRequest request) {
+        Map<String, Object> entry = new LinkedHashMap<>();
+        entry.put("id", song.getId());
+        entry.put("title", song.getTitle());
+        entry.put("date", song.getSongDate() != null ? song.getSongDate().toString() : null);
+        entry.put("url", request.getContextPath() + "/music/" + song.getId() + "/audio");
+        return entry;
     }
 
     /** The jukebox reports a play (after 30 seconds of listening, or the whole song if it is shorter). */
