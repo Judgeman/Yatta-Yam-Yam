@@ -13,10 +13,16 @@ public final class MenuSection {
     public static final String OTHER_NAME = "Other items";
 
     private final ItemCategory category;
+    private final boolean offDay;
     private final List<Item> items = new ArrayList<>();
 
     private MenuSection(ItemCategory category) {
+        this(category, false);
+    }
+
+    private MenuSection(ItemCategory category, boolean offDay) {
         this.category = category;
+        this.offDay = offDay;
     }
 
     /** Groups the items by the given categories (in their order); unknown or no category goes last. */
@@ -37,6 +43,32 @@ public final class MenuSection {
         return sections;
     }
 
+    /**
+     * The day's menu for the order page: {@link #group} of the items offered that day, and
+     * the current user's picks from another day's menu (flagged on their cards) first.
+     * With categories those get a section of their own without heading ({@link #isOffDay()});
+     * without categories everything stays in one section, as before categories existed.
+     */
+    public static List<MenuSection> dayMenu(List<ItemCategory> categories, Collection<Item> dayItems,
+                                            List<Item> offDayPicks) {
+        List<MenuSection> sections = group(categories, dayItems);
+        if (offDayPicks.isEmpty()) return sections;
+        if (!hasCategories(sections)) {
+            List<Item> all = new ArrayList<>(offDayPicks);
+            all.addAll(dayItems);
+            return group(List.of(), all);
+        }
+        MenuSection offDaySection = new MenuSection(null, true);
+        offDaySection.items.addAll(offDayPicks);
+        sections.add(0, offDaySection);
+        return sections;
+    }
+
+    /** Number of sections with a heading (all but the leading off-day picks). */
+    public static long headedCount(List<MenuSection> sections) {
+        return sections.stream().filter(section -> !section.offDay).count();
+    }
+
     /** Whether the sections need headings: only if at least one of them is a real category. */
     public static boolean hasCategories(List<MenuSection> sections) {
         return sections.stream().anyMatch(section -> section.category != null);
@@ -47,6 +79,11 @@ public final class MenuSection {
         List<Item> all = new ArrayList<>();
         sections.forEach(section -> all.addAll(section.items));
         return all;
+    }
+
+    /** Whether this is the leading section with the user's picks from another day's menu (no heading). */
+    public boolean isOffDay() {
+        return offDay;
     }
 
     public ItemCategory getCategory() {
@@ -68,6 +105,6 @@ public final class MenuSection {
 
     /** Id for the in-page link of the section ("#menu-section-12"). */
     public String getAnchor() {
-        return "menu-section-" + (category != null ? category.getId() : "other");
+        return "menu-section-" + (category != null ? category.getId() : offDay ? "offday" : "other");
     }
 }

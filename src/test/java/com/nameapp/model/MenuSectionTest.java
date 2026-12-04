@@ -66,4 +66,33 @@ class MenuSectionTest {
         assertNull(sections.get(0).getCategory());
         assertFalse(MenuSection.hasCategories(sections));
     }
+
+    @Test
+    void ownPicksFromAnotherDayComeFirstWithoutHeading() {
+        ItemCategory lunch = category(1, "Lunch menu", null);
+        ItemCategory pizza = category(2, "Pizza", null);
+        List<Item> today = List.of(item("Margherita", pizza), item("Schnitzel", lunch));
+        List<Item> picks = List.of(item("Tuesday's burger", lunch));
+
+        List<MenuSection> sections = MenuSection.dayMenu(List.of(lunch, pizza), today, picks);
+
+        assertTrue(sections.get(0).isOffDay());
+        assertEquals(List.of("Tuesday's burger"), sections.get(0).getItems().stream().map(Item::getName).toList());
+        assertEquals("menu-section-offday", sections.get(0).getAnchor());
+        assertEquals(List.of("Lunch menu", "Pizza"), sections.subList(1, 3).stream().map(MenuSection::getName).toList());
+        assertEquals(2, MenuSection.headedCount(sections));
+        assertTrue(MenuSection.hasCategories(sections));
+    }
+
+    @Test
+    void withoutCategoriesOwnPicksFromAnotherDayStayInTheOneSection() {
+        List<MenuSection> sections = MenuSection.dayMenu(List.of(),
+                List.of(item("Cola", null)), List.of(item("Tuesday's burger", null)));
+
+        assertEquals(1, sections.size());
+        assertFalse(sections.get(0).isOffDay());
+        assertFalse(MenuSection.hasCategories(sections));
+        assertEquals(List.of("Tuesday's burger", "Cola"), sections.get(0).getItems().stream().map(Item::getName).toList());
+        assertEquals(List.of(), MenuSection.dayMenu(List.of(), List.of(), List.of()));
+    }
 }

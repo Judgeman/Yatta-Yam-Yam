@@ -1,6 +1,6 @@
 # Yatta-Yam-Yam – Technische Dokumentation
 
-**Version:** 1.14.0  
+**Version:** 1.15.0  
 **Stand:** Dezember 2026
 
 ---
@@ -519,15 +519,20 @@ splitShare = splitTotal / anzahl_teilnehmer
 Eine Menüliste kann Artikel enthalten, die es nur an bestimmten Wochentagen gibt – etwa ein Mittagstisch mit Schnitzel und Burger am Montag und Pizza am Dienstag. Die Wochentage werden pro Artikel beim Hinzufügen, Bearbeiten oder Importieren über die Knöpfe Mo–So gewählt; ist keiner gewählt, gibt es den Artikel jeden Tag.
 
 - Die Bestellseite zeigt nur Artikel, die am **Wochentag des Bestelldatums** angeboten werden (`OrderController.buildOrderDetailModel` → `menuItems`), mit einem Badge „Tuesday menu“ neben der Überschrift, sobald die Liste tagesabhängige Artikel hat.
-- Wird das Datum geändert, wechselt das Angebot automatisch. Artikel, die der Nutzer schon gewählt hat, bleiben für ihn sichtbar (mit gelbem Tage-Badge), damit sie beim nächsten Speichern nicht unbemerkt verschwinden.
+- Wird das Datum geändert, wechselt das Angebot automatisch. Artikel, die der Nutzer schon gewählt hat, bleiben für ihn sichtbar, damit sie beim nächsten Speichern nicht unbemerkt verschwinden: ganz vorne, als Karte mit gelbem Rahmen, dem Hinweis „Not on Wednesday's menu“ und „Normally only offered on Tue“.
 - Der Ersteller sieht darunter aufklappbar „Not on Tuesday“ mit den übrigen Artikeln der Liste zum Bearbeiten oder Löschen.
 - Telefonbestellung, Summen und Zahlungen rechnen weiter mit allen gewählten Artikeln.
+- **Auswahl vom Menü eines anderen Tages** (gewählt, bevor sich das Datum oder die Tage des Artikels geändert haben; `offDayItemIds`, `offDayPicks`, `offDayPickers` im Model):
+  - Solange die Bestellung offen oder bestellt ist, steht über der Zusammenfassung ein gelbes Banner „Not on Wednesday's menu“ mit jeder betroffenen Auswahl (wer, wie viele, was, an welchen Tagen; die eigene zuerst). Der Ersteller bekommt den Hinweis, vor dem Anruf beim Restaurant nachzufragen.
+  - Im Telefon-Bestell-Popup erscheint dasselbe Banner; die betroffenen Zeilen sind gelb hinterlegt, mit Tag-Badge und „Picked by …“. Das Datum zeigt dort den Wochentag.
+  - In „My Summary“, „All Participants“ und „Your Order“ trägt jede solche Zeile ein gelbes Badge wie „Tue only“ (Fragment `fragments/weekdays :: offDayTag`, Darstellung `daysTag`).
+  - **Schon beim Ändern des Datums** (`order-edit.html`, offene oder bestellte Bestellung) erscheint unter dem Datumsfeld eine Warnung „Not on Thursday's menu“ mit allen Auswahlen, die es am Wochentag des gewählten Datums nicht gibt. Sie aktualisiert sich bei jeder Datumsänderung im Browser (die Auswahlen mit Tagen kommen als `dayPicks` aus `OrderController.editForm`, die Tage stehen in `data-days`); passt alles, verschwindet sie. Gespeichert wird trotzdem, die Warnung blockiert nichts.
 
 ### Kategorien
 
 Eine Menüliste lässt sich in Kategorien gliedern, etwa „Mittagsmenü“ und „Menu“ oder „Pizza“, „Pasta“, „Getränke“. Jede Kategorie kann einen Hinweis haben, der auf der Bestellung direkt unter ihrer Überschrift steht – typischerweise, wann es sie gibt („Mon–Fri 11:30–14:30 only“). Der Hinweis ist reiner Text; das Bestelldatum oder die Uhrzeit werden nicht dagegen geprüft.
 
-- **Bestellseite:** Hat die Liste Kategorien, stehen die Artikel des Tages darunter gruppiert (`MenuSection.group`): Überschrift mit Anzahl, Hinweis farbig hinterlegt, Kategorien in ihrer Reihenfolge, Artikel ohne Kategorie zuletzt unter „Other items“. Kategorien ohne Artikel an diesem Tag entfallen. Ab drei Abschnitten gibt es oben Sprunglinks. Ohne Kategorien sieht die Seite aus wie bisher.
+- **Bestellseite:** Hat die Liste Kategorien, stehen die Artikel des Tages darunter gruppiert (`MenuSection.group`): Überschrift mit Anzahl, Hinweis farbig hinterlegt, Kategorien in ihrer Reihenfolge, Artikel ohne Kategorie zuletzt unter „Other items“. Kategorien ohne Artikel an diesem Tag entfallen. Eigene Auswahlen vom Menü eines anderen Tages stehen ohne Überschrift vor der ersten Kategorie (`MenuSection.dayMenu`, Abschnitt mit `offDay`), ohne Kategorien wie bisher vorne im Raster. Ab drei Abschnitten mit Überschrift gibt es oben Sprunglinks. Ohne Kategorien sieht die Seite aus wie bisher.
 - **Verwalten** (nur der Ersteller der Liste): Knopf „Categories“ im Kopf der Liste öffnet ein Panel zum Anlegen, Umbenennen, Hinweis ändern, Verschieben (↑/↓) und Löschen. Löschen entfernt nur die Kategorie; ihre Artikel bleiben in der Liste. „Sort the items into categories“ zeigt alle Artikel der Liste (auch die anderer Wochentage) mit je einer Auswahl, um viele auf einmal einzusortieren.
 - **Artikel:** „Add Item“ und die Bearbeiten-Seite haben eine Auswahl „Category“, sobald die Liste Kategorien hat.
 - **Telefonbestellung:** Die Zeilen stehen in Kategorie-Reihenfolge, unter dem Namen steht die Kategorie (z. B. „Mittagsmenü“), damit am Telefon klar ist, von welcher Karte ein Gericht ist.
@@ -767,7 +772,7 @@ Anwendung erreichbar unter: `http://localhost:38443`
 
 ```bash
 mvn package
-java -DYATTA_YAM_YAM_PASSWORD=deinPasswort -jar target/yatta-yam-yam-1.14.0.jar
+java -DYATTA_YAM_YAM_PASSWORD=deinPasswort -jar target/yatta-yam-yam-1.15.0.jar
 ```
 
 ### Tests
@@ -934,7 +939,7 @@ Yatta-Yam-Yam/
                 ├── payment-calculator.html   # Pop-up „Payment calculator“ auf dem Dashboard
                 ├── payment-method.html       # Badge für eine Zahlungsart (PayPal, Wero, Cash)
                 ├── theme.html                # Einbindung im <head>: Theme-Skripte und -Styles, im Januar der Wrapped-Hinweis
-                └── weekdays.html             # Wochentag-Knöpfe Mo–So für Artikel
+                └── weekdays.html             # Wochentag-Knöpfe Mo–So für Artikel, Badge „Tue only“
 ```
 
 ---
