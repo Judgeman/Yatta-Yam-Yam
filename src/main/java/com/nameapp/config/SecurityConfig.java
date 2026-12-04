@@ -1,10 +1,14 @@
 package com.nameapp.config;
 
+import org.springframework.boot.autoconfigure.security.SecurityProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.MediaType;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.core.userdetails.User;
+import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.provisioning.InMemoryUserDetailsManager;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.savedrequest.HttpSessionRequestCache;
 import org.springframework.security.web.util.matcher.AndRequestMatcher;
@@ -12,10 +16,14 @@ import org.springframework.security.web.util.matcher.MediaTypeRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 
 import java.util.Set;
+import java.util.regex.Pattern;
 
 @Configuration
 @EnableWebSecurity
 public class SecurityConfig {
+
+    /** A password that already names its encoding, e.g. "{bcrypt}$2a$10$...", is stored as it is. */
+    private static final Pattern ENCODED_PASSWORD = Pattern.compile("^\\{.+}.*$");
 
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
@@ -47,6 +55,32 @@ public class SecurityConfig {
                         .tokenValiditySeconds(365 * 24 * 60 * 60) // one year
                 );
         return http.build();
+    }
+
+    /**
+     * The shared account from spring.security.user.* (name "yatta", password from
+     * YATTA_YAM_YAM_PASSWORD), stored as "{noop}password" just as Spring Boot would.
+     *
+     * A remember-me cookie is signed with username, expiry, the stored password and the key,
+     * so the stored password must be the same after a restart. Spring Boot's own user store
+     * (an InMemoryUserDetailsManager) is also a UserDetailsPasswordService, so on the first
+     * login after each start Spring Security replaced "{noop}password" with a bcrypt hash
+     * with a random salt. Every cookie was signed with that hash, and after a restart none
+     * matched any more. Publishing only loadUserByUsername as the bean leaves Spring Security
+     * no UserDetailsPasswordService, so the password is never rewritten. A new
+     * YATTA_YAM_YAM_PASSWORD still changes the stored password and ends all remember-me logins.
+     */
+    @Bean
+    public UserDetailsService userDetailsService(SecurityProperties securityProperties) {
+        SecurityProperties.User account = securityProperties.getUser();
+        String password = account.getPassword();
+        InMemoryUserDetailsManager users = new InMemoryUserDetailsManager(User.withUsername(account.getName())
+                .password(ENCODED_PASSWORD.matcher(password).matches() ? password : "{noop}" + password)
+                .roles(account.getRoles().toArray(new String[0]))
+                .build());
+        // The manager hands out a copy of the user on every call, so erasing the credentials
+        // after a login never clears the stored password.
+        return users::loadUserByUsername;
     }
 
     /**

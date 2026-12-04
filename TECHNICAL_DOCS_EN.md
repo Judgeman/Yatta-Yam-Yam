@@ -294,6 +294,8 @@ After a successful login, Spring Security redirects to the originally requested 
 
 Remember-Me is always on (hidden field `remember-me=true`) with a token validity of one year, so each browser only needs the password once a year. The UI has no logout button; "Switch Account" only clears the name cookie from step 2, not the password login.
 
+The remember-me cookie is signed with the username, its expiry, the stored password and the fixed key in `SecurityConfig`. It therefore survives restarts as long as `YATTA_YAM_YAM_PASSWORD` stays the same; a new password (or a new key) ends every remember-me login, and everyone has to enter the new password once. For this, `SecurityConfig.userDetailsService()` defines the account itself from `spring.security.user.*` and stores the password as `{noop}password`. Before, Spring Boot's user store did that, and because it can also change passwords, Spring Security replaced the password with a bcrypt hash with a random salt on the first login after each start. Cookies were signed with that hash, so after every restart all of them were invalid and everyone had to log in again (in the log: `Invalid remember-me cookie: Cookie contained signature '…' but expected '…'`). A password that already names its encoding (e.g. `{bcrypt}$2a$10$…`) is stored as it is, as Spring Boot did.
+
 CSRF protection is disabled for `POST /login` (`csrf.ignoringRequestMatchers("/login")`). The CSRF token lives in the server-side session; if that session had expired by the time the form was submitted (timeout, restart, restored tab), the login was rejected silently and the user ended up on `/login` again. With a single shared account, login CSRF gives an attacker nothing. All other forms remain CSRF-protected.
 
 ### Step 2: Name Login (Cookie)
@@ -749,6 +751,7 @@ Unit tests for weekdays, price and text recognition, the address check of the we
 Yatta-Yam-Yam/
 ├── pom.xml
 ├── src/test/java/com/nameapp/              # Unit tests (mvn test)
+│   ├── config/SecurityConfigRememberMeTest.java
 │   ├── model/WeekdaysTest.java
 │   ├── service/MenuAttachmentServiceTest.java
 │   └── service/menuimport/                 # Prices, text parser, address check, Claude request

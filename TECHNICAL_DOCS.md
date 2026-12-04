@@ -294,6 +294,8 @@ Nach erfolgreicher Eingabe leitet Spring Security auf die ursprünglich aufgeruf
 
 Remember-Me ist immer aktiv (verstecktes Feld `remember-me=true`) und hat eine Token-Gültigkeit von einem Jahr. Pro Browser muss das Passwort also nur einmal im Jahr eingegeben werden. Die Oberfläche hat keinen Logout-Button; „Switch Account" löscht nur den Namens-Cookie aus Stufe 2, nicht die Passwort-Anmeldung.
 
+Der Remember-Me-Cookie ist mit Benutzername, Ablaufzeit, gespeichertem Passwort und dem festen Schlüssel aus `SecurityConfig` signiert. Er übersteht daher Neustarts, solange `YATTA_YAM_YAM_PASSWORD` gleich bleibt; ein neues Passwort (oder ein neuer Schlüssel) beendet jede Remember-Me-Anmeldung, und alle müssen das neue Passwort einmal eingeben. Dafür legt `SecurityConfig.userDetailsService()` das Konto aus `spring.security.user.*` selbst an und speichert das Passwort als `{noop}passwort`. Vorher übernahm das der Benutzerspeicher von Spring Boot, und weil der auch Passwörter ändern kann, ersetzte Spring Security das Passwort beim ersten Login nach jedem Start durch einen bcrypt-Hash mit zufälligem Salt. Die Cookies waren mit diesem Hash signiert, also waren nach jedem Neustart alle ungültig, und alle mussten sich neu anmelden (im Log: `Invalid remember-me cookie: Cookie contained signature '…' but expected '…'`). Ein Passwort, das seine Kodierung schon nennt (z. B. `{bcrypt}$2a$10$…`), wird wie bei Spring Boot unverändert übernommen.
+
 Der CSRF-Schutz ist für `POST /login` abgeschaltet (`csrf.ignoringRequestMatchers("/login")`). Das CSRF-Token liegt in der serverseitigen Session; war diese beim Absenden abgelaufen (Timeout, Neustart, wiederhergestellter Tab), wurde der Login stillschweigend abgelehnt und der Nutzer landete erneut auf `/login`. Da es nur ein gemeinsames Konto gibt, bringt Login-CSRF einem Angreifer nichts. Alle übrigen Formulare bleiben CSRF-geschützt.
 
 ### Stufe 2: Namens-Login (Cookie)
@@ -749,6 +751,7 @@ Unit-Tests für Wochentage, Preis- und Texterkennung, die Adressprüfung des Web
 Yatta-Yam-Yam/
 ├── pom.xml
 ├── src/test/java/com/nameapp/              # Unit-Tests (mvn test)
+│   ├── config/SecurityConfigRememberMeTest.java
 │   ├── model/WeekdaysTest.java
 │   ├── service/MenuAttachmentServiceTest.java
 │   └── service/menuimport/                 # Preise, Textparser, Adressprüfung, Claude-Anfrage
