@@ -7,6 +7,8 @@ import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.autoconfigure.security.servlet.SecurityAutoConfiguration;
 import org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration;
 import org.springframework.boot.autoconfigure.web.servlet.WebMvcAutoConfiguration;
+import org.springframework.boot.test.context.assertj.AssertableWebApplicationContext;
+import org.springframework.boot.test.context.runner.ContextConsumer;
 import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
 import org.springframework.security.core.userdetails.UserDetailsPasswordService;
 import org.springframework.test.web.servlet.MockMvc;
@@ -29,6 +31,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /**
  * Remember-me cookies must survive a restart: each test starts the security setup once to log
  * in and then a second time, as after a restart, to open a page with only the cookie.
+ * A key of null leaves yatta.remember-me.key unset (YATTA_YAM_YAM_REMEMBER_ME_KEY missing).
  */
 class SecurityConfigRememberMeTest {
 
@@ -40,24 +43,44 @@ class SecurityConfigRememberMeTest {
 
     @Test
     void rememberMeCookieStillWorksAfterRestart() {
-        Cookie cookie = logInWithRememberMe("secret");
+        Cookie cookie = logInWithRememberMe("secret", null);
 
-        run("secret", mvc -> mvc.perform(get("/whoami").cookie(cookie).accept("text/html"))
-                .andExpect(status().isOk())
-                .andExpect(content().string("yatta")));
+        assertLoggedIn(cookie, "secret", null);
     }
 
     @Test
     void newPasswordEndsRememberMeLogins() {
-        Cookie cookie = logInWithRememberMe("secret");
+        Cookie cookie = logInWithRememberMe("secret", null);
 
-        run("changed", mvc -> mvc.perform(get("/whoami").cookie(cookie).accept("text/html"))
-                .andExpect(redirectedUrl("http://localhost/login")));
+        assertSentToLogin(cookie, "changed", null);
+    }
+
+    @Test
+    void configuredKeyKeepsCookiesValidAcrossRestarts() {
+        Cookie cookie = logInWithRememberMe("secret", "my-key");
+
+        assertLoggedIn(cookie, "secret", "my-key");
+    }
+
+    @Test
+    void newKeyEndsRememberMeLogins() {
+        Cookie cookie = logInWithRememberMe("secret", null);
+        Cookie cookieWithKey = logInWithRememberMe("secret", "my-key");
+
+        assertSentToLogin(cookie, "secret", "my-key");
+        assertSentToLogin(cookieWithKey, "secret", "other-key");
+    }
+
+    @Test
+    void emptyKeyFallsBackToBuiltInKey() {
+        Cookie cookie = logInWithRememberMe("secret", null);
+
+        assertLoggedIn(cookie, "secret", "");
     }
 
     @Test
     void passwordIsNeverRewrittenAfterLogin() {
-        app.withPropertyValues("spring.security.user.password=secret").run(context -> {
+        run("secret", null, context -> {
             assertTrue(context.getBeansOfType(UserDetailsPasswordService.class).isEmpty(),
                     "a UserDetailsPasswordService lets Spring Security rewrite the stored password on login");
             MockMvc mvc = mockMvc(context);
@@ -69,15 +92,27 @@ class SecurityConfigRememberMeTest {
         });
     }
 
-    private Cookie logInWithRememberMe(String password) {
+    private Cookie logInWithRememberMe(String password, String key) {
         AtomicReference<Cookie> cookie = new AtomicReference<>();
-        run(password, mvc -> {
+        run(password, key, context -> {
+            MockMvc mvc = mockMvc(context);
             cookie.set(logIn(mvc, password));
             // Sanity check: within the same run the cookie works.
             mvc.perform(get("/whoami").cookie(cookie.get()).accept("text/html"))
                     .andExpect(status().isOk());
         });
         return cookie.get();
+    }
+
+    private void assertLoggedIn(Cookie cookie, String password, String key) {
+        run(password, key, context -> mockMvc(context).perform(get("/whoami").cookie(cookie).accept("text/html"))
+                .andExpect(status().isOk())
+                .andExpect(content().string("yatta")));
+    }
+
+    private void assertSentToLogin(Cookie cookie, String password, String key) {
+        run(password, key, context -> mockMvc(context).perform(get("/whoami").cookie(cookie).accept("text/html"))
+                .andExpect(redirectedUrl("http://localhost/login")));
     }
 
     private static Cookie logIn(MockMvc mvc, String password) throws Exception {
@@ -91,19 +126,19 @@ class SecurityConfigRememberMeTest {
         return cookie;
     }
 
-    private void run(String password, MvcCheck check) {
-        app.withPropertyValues("spring.security.user.password=" + password)
-                .run(context -> check.accept(mockMvc(context)));
+    /** Starts the security setup with this password and key, as one run of the app. */
+    private void run(String password, String key, ContextConsumer<AssertableWebApplicationContext> check) {
+        WebApplicationContextRunner runner = app.withPropertyValues("spring.security.user.password=" + password);
+        if (key != null) {
+            runner = runner.withPropertyValues("yatta.remember-me.key=" + key);
+        }
+        runner.run(check);
     }
 
     private static MockMvc mockMvc(WebApplicationContext context) {
         return MockMvcBuilders.webAppContextSetup(context)
                 .addFilters(context.getBean("springSecurityFilterChain", Filter.class))
                 .build();
-    }
-
-    private interface MvcCheck {
-        void accept(MockMvc mvc) throws Exception;
     }
 
     /** A protected page that shows who is logged in. */
