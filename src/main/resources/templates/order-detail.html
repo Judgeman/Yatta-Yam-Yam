@@ -9,6 +9,8 @@
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css"/>
     <link rel="stylesheet" th:href="@{/css/style.css}"/>
     <link rel="stylesheet" th:href="@{/css/dashboard.css}"/>
+    <!-- Ka-ching! show on confirming a payment (js/kaching.js, forms marked data-yy-kaching) -->
+    <link rel="stylesheet" th:href="@{/css/kaching.css}"/>
     <th:block th:replace="~{fragments/theme :: head}"></th:block>
 </head>
 <body>
@@ -562,13 +564,17 @@
                                         style="font-size:11px">↩ Undo</button>
                             </form>
                         </div>
+                        <!-- Paying, a joke in two parts: the PayPal and Wero dialogs switch the Money look
+                             on (data-yy-preview-on-open, theme.js); confirming the payment ends it
+                             (data-yy-preview-end) after a little ka-ching show (data-yy-kaching, kaching.js;
+                             Cash gets its own: a heap of gold coins) -->
                         <div th:if="${!mySelection.paid and !mySelection.markedPaidByOwner and order.status.name() == 'CLOSED'}">
                             <p class="small text-muted mb-2">Mark as paid:</p>
                             <div class="d-flex gap-2 flex-wrap">
 
                                 <!-- CASH: direct submit -->
                                 <form th:action="@{'/orders/selection/' + ${mySelection.id} + '/pay'}"
-                                      method="post" class="mb-0">
+                                      method="post" class="mb-0" data-yy-kaching="cash" data-yy-preview-end="money">
                                     <input type="hidden" name="orderId" th:value="${order.id}"/>
                                     <input type="hidden" name="method" value="CASH"/>
                                     <button type="submit" class="btn btn-outline-success btn-sm">💵 Cash</button>
@@ -899,7 +905,7 @@
 
 <!-- PayPal Modal -->
 <div th:if="${mySelection != null and !mySelection.paid and !mySelection.markedPaidByOwner and order.paypalLink != null}"
-     class="modal fade" id="paypalModal" tabindex="-1">
+     class="modal fade" id="paypalModal" tabindex="-1" data-yy-preview-on-open="money">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content">
             <div class="modal-header">
@@ -921,7 +927,8 @@
             <div class="modal-footer">
                 <button type="button" class="btn btn-outline-secondary"
                         data-bs-dismiss="modal">Close</button>
-                <form th:action="@{'/orders/selection/' + ${mySelection.id} + '/pay'}" method="post">
+                <form th:action="@{'/orders/selection/' + ${mySelection.id} + '/pay'}" method="post"
+                      data-yy-kaching data-yy-preview-end="money">
                     <input type="hidden" name="orderId" th:value="${order.id}"/>
                     <input type="hidden" name="method" value="PAYPAL"/>
                     <button type="submit" class="btn btn-success">✓ Yes, I paid!</button>
@@ -933,7 +940,7 @@
 
 <!-- Wero Modal -->
 <div th:if="${mySelection != null and !mySelection.paid and !mySelection.markedPaidByOwner and order.weroLink != null}"
-     class="modal fade" id="weroModal" tabindex="-1">
+     class="modal fade" id="weroModal" tabindex="-1" data-yy-preview-on-open="money">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content">
             <div class="modal-header">
@@ -953,7 +960,8 @@
             <div class="modal-footer">
                 <button type="button" class="btn btn-outline-secondary"
                         data-bs-dismiss="modal">Cancel</button>
-                <form th:action="@{'/orders/selection/' + ${mySelection.id} + '/pay'}" method="post">
+                <form th:action="@{'/orders/selection/' + ${mySelection.id} + '/pay'}" method="post"
+                      data-yy-kaching data-yy-preview-end="money">
                     <input type="hidden" name="orderId" th:value="${order.id}"/>
                     <input type="hidden" name="method" value="WERO"/>
                     <button type="submit" class="btn btn-success">✓ Yes, I paid!</button>
@@ -1208,6 +1216,7 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script th:src="@{/js/kaching.js}"></script>
 <script>
     function changeQty(btn, delta) {
         const input = btn.parentElement.querySelector('.qty-input');

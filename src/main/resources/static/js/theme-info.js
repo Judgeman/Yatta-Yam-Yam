@@ -139,6 +139,21 @@
             tip: 'Our pixel chef, a grumpy broccoli and a bird with a slice of pizza drop by now and then. '
                 + 'Type \u201Cmario\u201D to call them.'
         },
+        money: {
+            emoji: '\uD83D\uDCB8',
+            title: 'Payday',
+            when: null,                 // link-only, like Triple-T: no dates, no preview note
+            previewNote: false,
+            // for the /themes page, instead of the usual "Link only" line
+            linkWhen: 'Link only \u2013 and, as a joke, it switches itself on when someone opens the PayPal or '
+                + 'Wero dialog on an order. Confirming the payment ends it.',
+            text: 'Ka-ching! Money makes the lunch go round. Whenever you open the PayPal or Wero dialog to pay '
+                + 'for an order, the app dresses up for the occasion: gold coins for avatars, banknotes in the air '
+                + 'and a vault\u2019s worth of cash along the bottom. Nothing says \u201Cplease settle up\u201D quite '
+                + 'like it. Confirm your payment and the look is gone \u2013 or close this tab.',
+            tip: 'Winged banknotes, a piggy bank, a rolling coin and an empty wallet drop by now and then. '
+                + 'Type \u201Ckaching\u201D to call them.'
+        },
         symbolics: {
             emoji: '🖥️',
             title: 'Symbolics mode',
