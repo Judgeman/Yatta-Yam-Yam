@@ -1,6 +1,6 @@
 # Yatta-Yam-Yam – Technical Documentation
 
-**Version:** 1.14.0  
+**Version:** 1.15.0  
 **Date:** December 2026
 
 ---
@@ -492,9 +492,14 @@ splitShare = splitTotal / numberOfParticipants
 A menu list can contain items that are only offered on certain weekdays – for example a lunch menu with schnitzel and burgers on Monday and pizza on Tuesday. The weekdays are chosen per item with the Mon–Sun buttons when adding, editing or importing it; with none ticked, the item is offered every day.
 
 - The order page only shows items offered on the **weekday of the order date** (`OrderController.buildOrderDetailModel` → `menuItems`), with a "Tuesday menu" badge next to the heading as soon as the list has weekday items.
-- When the date changes, the menu changes with it. Items the user already picked stay visible to them (with an amber days badge), so they don't silently disappear on the next save.
+- When the date changes, the menu changes with it. Items the user already picked stay visible to them, so they don't silently disappear on the next save: first in the grid, as a card with an amber frame, the flag "Not on Wednesday's menu" and "Normally only offered on Tue".
 - Below, the creator can expand "Not on Tuesday" with the list's other items to edit or delete them.
 - Phone order, totals and payments still count every picked item.
+- **Picks from another day's menu** (picked before the date or the item's days changed; `offDayItemIds`, `offDayPicks`, `offDayPickers` in the model):
+  - While the order is open or ordered, an amber "Not on Wednesday's menu" banner above the summary lists every such pick (who, how many, what, which days; your own first). The creator is told to check with the restaurant before calling.
+  - The phone order dialog shows the same banner; the affected rows are highlighted, with a days badge and "Picked by …". The date there includes the weekday.
+  - In "My Summary", "All Participants" and "Your Order" every such line carries an amber badge such as "Tue only" (fragment `fragments/weekdays :: offDayTag`, look `daysTag`).
+  - **Already while changing the date** (`order-edit.html`, open or ordered order) a "Not on Thursday's menu" warning below the date field lists every pick that isn't offered on the chosen date's weekday. It updates in the browser whenever the date changes (the picks with days come as `dayPicks` from `OrderController.editForm`, their days are in `data-days`) and disappears when everything fits. Saving still works; the warning doesn't block anything.
 
 ### Menu import
 
@@ -730,7 +735,7 @@ Application available at: `http://localhost:38443`
 
 ```bash
 mvn package
-java -DYATTA_YAM_YAM_PASSWORD=yourPassword -jar target/yatta-yam-yam-1.14.0.jar
+java -DYATTA_YAM_YAM_PASSWORD=yourPassword -jar target/yatta-yam-yam-1.15.0.jar
 ```
 
 ### Tests
@@ -890,7 +895,7 @@ Yatta-Yam-Yam/
                 ├── payment-calculator.html   # "Payment calculator" dialog on the dashboard
                 ├── payment-method.html       # Badge for a payment method (PayPal, Wero, Cash)
                 ├── theme.html                # <head> include: theme scripts and styles, in January the Wrapped hint
-                └── weekdays.html             # Mon–Sun weekday buttons for items
+                └── weekdays.html             # Mon–Sun weekday buttons for items, "Tue only" badge
 ```
 
 ---
