@@ -109,7 +109,8 @@ FoodOrder ──── 1:n ──► UserOrderSelection ──── 1:n ──�
   │ n:1                                               n:1 │
   ▼                                                       ▼
 ItemList ──── 1:n ──────────────────────────────────► Item
-  │
+  │                                                   │
+  ├─── 1:n ──► ItemCategory ◄─────────────────────────┘   (Kategorie, optional: „Mittagsmenü“, „Pizza“)
   └─── 1:n ──► MenuAttachment  (Speisekarte: PDF, Bild oder Link)
 
 FoodOrder ──── 1:n ──► OrderNote ◄── n:1 ──── AppUser   (höchstens eine Notiz pro Nutzer und Bestellung)
@@ -159,7 +160,20 @@ OPEN ──► ORDERED ──► CLOSED ──► ARCHIVED
 | `creator` | AppUser   | Ersteller der Liste            |
 | `visible` | boolean   | Ob die Liste beim Anlegen einer neuen Bestellung angeboten wird (Standard `true`); versehentlich erstellte Listen können über die versteckte Menülisten-Seite ausgeblendet werden |
 | `items`   | List<Item>| Enthaltene Speisepositionen    |
+| `categories` | List<ItemCategory> | Kategorien der Liste (z. B. „Mittagsmenü“, „Pizza“), sortiert nach `position` |
 | `attachments` | List<MenuAttachment> | Hinterlegte Original-Speisekarte (Dateien und Links), sortiert nach Reihenfolge des Hinzufügens |
+
+### ItemCategory
+
+Eine Kategorie (Abschnitt) einer Menüliste (Tabelle `item_category`), z. B. „Mittagsmenü“ oder „Pizza“. Die Bestellseite gruppiert die Artikel danach.
+
+| Feld       | Typ       | Beschreibung                               |
+|------------|-----------|--------------------------------------------|
+| `id`       | Long (PK) |                                            |
+| `itemList` | ItemList  | Zugehörige Menüliste                       |
+| `name`     | String    | Name, eindeutig innerhalb der Liste (ohne Groß-/Kleinschreibung), max. 100 Zeichen |
+| `note`     | String    | Optionaler Hinweis unter der Überschrift, z. B. „Mon–Fri 11:30–14:30 only“ (max. 200 Zeichen) |
+| `position` | int       | Reihenfolge auf der Bestellseite (kleinste zuerst) |
 
 ### MenuAttachment
 
@@ -189,6 +203,7 @@ Die Original-Speisekarte des Restaurants zu einer Menüliste (Tabelle `menu_atta
 | `imageUrl` | String    | Bild-URL oder Pfad zu hochgeladenem Bild   |
 | `availableDays` | String | Wochentage, an denen der Artikel angeboten wird, z. B. `MONDAY,TUESDAY`; `null` = jeden Tag (auch für alle Artikel von vor 1.14.0). Lesen/Schreiben über `getAvailableDaySet()` / `setAvailableDaySet()`, Hilfsklasse `Weekdays` |
 | `itemList` | ItemList  | Zugehörige Menüliste                       |
+| `category` | ItemCategory | Kategorie der Liste, unter der der Artikel steht; `null` = keine (auch für alle Artikel von vor der Einführung) |
 
 ### UserOrderSelection
 
@@ -370,11 +385,23 @@ Artikel hinzufügen, bearbeiten, löschen und Listen umbenennen darf nur der Ers
 |---------|---------------------------------------------------------|-------------------------------------|
 | GET     | `/orders/itemlists`                                     | Alle Menülisten auflisten + Sichtbarkeit umschalten (versteckte Seite, nirgends verlinkt) |
 | POST    | `/orders/itemlists/{listId}/visibility`                 | Menüliste ein-/ausblenden           |
-| POST    | `/orders/itemlist/{listId}/items/add`                   | Artikel hinzufügen (`name`, `price`, optional `description`, `days` = Wochentage, Bild) |
+| POST    | `/orders/itemlist/{listId}/items/add`                   | Artikel hinzufügen (`name`, `price`, optional `description`, `days` = Wochentage, `categoryId`, Bild) |
 | GET     | `/orders/itemlist/{listId}/items/{itemId}/edit`         | Artikel bearbeiten (Formular)       |
 | POST    | `/orders/itemlist/{listId}/items/{itemId}/edit`         | Artikel aktualisieren (Felder wie beim Hinzufügen) |
 | POST    | `/orders/itemlist/{listId}/items/{itemId}/delete`       | Artikel löschen (nur wenn unbestellt)|
 | POST    | `/orders/itemlist/{listId}/rename`                      | Menüliste umbenennen                |
+
+### Kategorien (`ItemCategoryController`, nur für den Ersteller der Liste)
+
+Nach jeder Aktion öffnet die Bestellseite das Kategorien-Panel wieder (Flash-Attribut `openCategories`, Sprung zu `#categories`); Fehler wie ein doppelter Name kommen als `categoryError`.
+
+| Methode | Pfad                                                       | Beschreibung                        |
+|---------|------------------------------------------------------------|-------------------------------------|
+| POST    | `/orders/itemlist/{listId}/categories/add`                 | Kategorie am Ende anlegen (`name`, optional `note`; `orderId`) |
+| POST    | `/orders/itemlist/{listId}/categories/{categoryId}/edit`   | Umbenennen, Hinweis ändern (`name`, `note`) |
+| POST    | `/orders/itemlist/{listId}/categories/{categoryId}/move`   | Eine Stelle nach oben/unten (`direction=up|down`) |
+| POST    | `/orders/itemlist/{listId}/categories/{categoryId}/delete` | Kategorie löschen; ihre Artikel bleiben, ohne Kategorie |
+| POST    | `/orders/itemlist/{listId}/categories/assign`              | Viele Artikel auf einmal einsortieren (`cat_{itemId}` = Kategorie-ID oder leer) |
 
 ### Menü-Import (`MenuImportController`, nur für den Ersteller der Liste)
 
@@ -382,7 +409,7 @@ Artikel hinzufügen, bearbeiten, löschen und Listen umbenennen darf nur der Ers
 |---------|----------------------------------------------|-------------------------------------|
 | GET     | `/orders/itemlist/{listId}/import`           | Import-Seite: PDF/Foto hochladen oder Webadresse eingeben (`orderId` für den Rückweg) |
 | POST    | `/orders/itemlist/{listId}/import/scan`      | Speisekarte lesen (`file` oder `url`) und Ergebnis zur Prüfung anzeigen – speichert noch nichts |
-| POST    | `/orders/itemlist/{listId}/import/save`      | Angehakte Zeilen (`rows[i].include/name/price/description/days`) als Artikel anlegen, zurück zur Bestellung |
+| POST    | `/orders/itemlist/{listId}/import/save`      | Angehakte Zeilen (`rows[i].include/name/price/description/days/category`) als Artikel anlegen, fehlende Kategorien mit Hinweis aus `sections[i].name/note` anlegen, zurück zur Bestellung |
 
 `/import/scan` nimmt außerdem `keep=true` an („Datei bzw. Adresse auch als Speisekarte behalten“, standardmäßig angehakt): Die Datei oder der Link wird dann vor dem Lesen als `MenuAttachment` hinterlegt, also auch dann, wenn die Erkennung scheitert (z. B. ein Foto ohne API-Key).
 
@@ -501,16 +528,26 @@ Eine Menüliste kann Artikel enthalten, die es nur an bestimmten Wochentagen gib
   - In „My Summary“, „All Participants“ und „Your Order“ trägt jede solche Zeile ein gelbes Badge wie „Tue only“ (Fragment `fragments/weekdays :: offDayTag`, Darstellung `daysTag`).
   - **Schon beim Ändern des Datums** (`order-edit.html`, offene oder bestellte Bestellung) erscheint unter dem Datumsfeld eine Warnung „Not on Thursday's menu“ mit allen Auswahlen, die es am Wochentag des gewählten Datums nicht gibt. Sie aktualisiert sich bei jeder Datumsänderung im Browser (die Auswahlen mit Tagen kommen als `dayPicks` aus `OrderController.editForm`, die Tage stehen in `data-days`); passt alles, verschwindet sie. Gespeichert wird trotzdem, die Warnung blockiert nichts.
 
+### Kategorien
+
+Eine Menüliste lässt sich in Kategorien gliedern, etwa „Mittagsmenü“ und „Menu“ oder „Pizza“, „Pasta“, „Getränke“. Jede Kategorie kann einen Hinweis haben, der auf der Bestellung direkt unter ihrer Überschrift steht – typischerweise, wann es sie gibt („Mon–Fri 11:30–14:30 only“). Der Hinweis ist reiner Text; das Bestelldatum oder die Uhrzeit werden nicht dagegen geprüft.
+
+- **Bestellseite:** Hat die Liste Kategorien, stehen die Artikel des Tages darunter gruppiert (`MenuSection.group`): Überschrift mit Anzahl, Hinweis farbig hinterlegt, Kategorien in ihrer Reihenfolge, Artikel ohne Kategorie zuletzt unter „Other items“. Kategorien ohne Artikel an diesem Tag entfallen. Eigene Auswahlen vom Menü eines anderen Tages stehen ohne Überschrift vor der ersten Kategorie (`MenuSection.dayMenu`, Abschnitt mit `offDay`), ohne Kategorien wie bisher vorne im Raster. Ab drei Abschnitten mit Überschrift gibt es oben Sprunglinks. Ohne Kategorien sieht die Seite aus wie bisher.
+- **Verwalten** (nur der Ersteller der Liste): Knopf „Categories“ im Kopf der Liste öffnet ein Panel zum Anlegen, Umbenennen, Hinweis ändern, Verschieben (↑/↓) und Löschen. Löschen entfernt nur die Kategorie; ihre Artikel bleiben in der Liste. „Sort the items into categories“ zeigt alle Artikel der Liste (auch die anderer Wochentage) mit je einer Auswahl, um viele auf einmal einzusortieren.
+- **Artikel:** „Add Item“ und die Bearbeiten-Seite haben eine Auswahl „Category“, sobald die Liste Kategorien hat.
+- **Telefonbestellung:** Die Zeilen stehen in Kategorie-Reihenfolge, unter dem Namen steht die Kategorie (z. B. „Mittagsmenü“), damit am Telefon klar ist, von welcher Karte ein Gericht ist.
+- Kategorien gehören zur Liste: Wer die Liste eines anderen für seine Bestellung nutzt, sieht die Gruppierung, kann sie aber nicht ändern. Höchstens 50 Kategorien pro Liste.
+
 ### Menü-Import
 
 Über „Import Menu“ in der Bestellung (oder die Checkbox beim Anlegen einer neuen Liste) liest der Ersteller eine Speisekarte ein:
 
 1. **Quelle wählen** — PDF oder Foto hochladen (auf dem Handy direkt mit der Kamera) oder eine Webadresse angeben. Webseiten lädt `WebPageFetcher` serverseitig; nur öffentliche http(s)-Adressen, auch nach Weiterleitungen (localhost, private und link-lokale Netze werden abgelehnt), höchstens 20 MB. Verweist die Adresse auf ein PDF oder Bild, wird dieses gelesen; PDF-Links auf der Seite werden zum direkten Einlesen angeboten.
 2. **Erkennen** (`MenuImportService`):
-   - **Mit API-Key (`ANTHROPIC_API_KEY`)** liest `ClaudeMenuReader` die Karte mit Claude (Standardmodell `claude-opus-5-5`, Effort `medium`): PDFs werden als Dokument geschickt (auch gescannte), Fotos verkleinert als JPEG, Webseiten als Text. Die Antwort ist per Structured Output an das Schema `ScannedMenu` gebunden (Name mit Menünummer, Beschreibung, Preis, Wochentage; Größen als eigene Einträge). Die Anfrage wird gestreamt, damit lange Karten nicht in ein Timeout laufen. Lehnt ein Sicherheitsfilter die Anfrage ab, wiederholt die API sie dank `fallbacks: "default"` (Beta `server-side-fallback-2026-07-01`) auf dem empfohlenen Ausweichmodell; abschaltbar mit `yatta.menu-import.fallbacks=false`.
-   - **Ohne API-Key** (oder wenn Claude nicht erreichbar ist) arbeitet `MenuTextParser`: Zeilen mit Preis am Ende („Pizza ...... 8,50 €“), Name und Preis in getrennten Zeilen, Beschreibungszeilen und Wochentags-Überschriften („Montag, 30.11.“, „Mo - Fr:“). Öffnungszeiten zählen nicht als Überschrift, eine einzelne Tagesüberschrift gilt nicht als Wochenkarte. Gescannte PDFs und Fotos brauchen den API-Key.
-3. **Prüfen** — Alle Treffer erscheinen als editierbare Zeilen (Häkchen, Name, Preis, Beschreibung, Wochentage). Zeilen ohne Preis und Artikel, die schon in der Liste stehen, sind nicht angehakt; eigene Zeilen lassen sich ergänzen.
-4. **Übernehmen** — Nur angehakte Zeilen mit Name und gültigem Preis werden über `OrderService.addItems` angelegt; die Bestellung zeigt danach, wie viele Artikel hinzugekommen sind.
+   - **Mit API-Key (`ANTHROPIC_API_KEY`)** liest `ClaudeMenuReader` die Karte mit Claude (Standardmodell `claude-opus-5-5`, Effort `medium`): PDFs werden als Dokument geschickt (auch gescannte), Fotos verkleinert als JPEG, Webseiten als Text. Die Antwort ist per Structured Output an das Schema `ScannedMenu` gebunden (Name mit Menünummer, Beschreibung, Preis, Wochentage, Abschnitt der Karte als Kategorie; Größen als eigene Einträge). Abschnitte kommen mit kurzem Namen ohne Datum („Mittagskarte KW 49“ → „Mittagskarte“), damit die Karte der nächsten Woche in derselben Kategorie landet, und mit dem Hinweis, der auf der Karte steht („Mo–Fr 11:30–14:30“). Die Anfrage wird gestreamt, damit lange Karten nicht in ein Timeout laufen. Lehnt ein Sicherheitsfilter die Anfrage ab, wiederholt die API sie dank `fallbacks: "default"` (Beta `server-side-fallback-2026-07-01`) auf dem empfohlenen Ausweichmodell; abschaltbar mit `yatta.menu-import.fallbacks=false`.
+   - **Ohne API-Key** (oder wenn Claude nicht erreichbar ist) arbeitet `MenuTextParser`: Zeilen mit Preis am Ende („Pizza ...... 8,50 €“), Name und Preis in getrennten Zeilen, Beschreibungszeilen und Wochentags-Überschriften („Montag, 30.11.“, „Mo - Fr:“). Öffnungszeiten zählen nicht als Überschrift, eine einzelne Tagesüberschrift gilt nicht als Wochenkarte. Gescannte PDFs und Fotos brauchen den API-Key. Kategorien erkennt nur Claude.
+3. **Prüfen** — Alle Treffer erscheinen als editierbare Zeilen (Häkchen, Name, Preis, Beschreibung, Kategorie, Wochentage). Zeilen ohne Preis und Artikel, die schon in der Liste stehen, sind nicht angehakt; eigene Zeilen lassen sich ergänzen. Das Kategoriefeld schlägt die Kategorien der Liste und die erkannten Abschnitte vor; „Category for all ticked“ + „Set“ setzt eine Kategorie für alle angehakten Zeilen (leer = keine), z. B. „Mittagsmenü“ für die neue Wochenkarte. Erkannte Abschnitte stehen oben mit ihrem Hinweis, der sich dort noch ändern lässt.
+4. **Übernehmen** — Nur angehakte Zeilen mit Name und gültigem Preis werden über `OrderService.addItems` angelegt; die Bestellung zeigt danach, wie viele Artikel hinzugekommen sind. Die Kategorie einer Zeile ist die gleichnamige der Liste (ohne Groß-/Kleinschreibung) oder wird mit dem Hinweis des Abschnitts neu angelegt (`ItemCategoryService.findOrCreate`); eine vorhandene Kategorie ohne Hinweis bekommt ihn, ein vorhandener Hinweis bleibt.
 
 ### Speisekarte (Buch-Symbol)
 
@@ -744,7 +781,7 @@ java -DYATTA_YAM_YAM_PASSWORD=deinPasswort -jar target/yatta-yam-yam-1.15.0.jar
 mvn test
 ```
 
-Unit-Tests für Wochentage, Preis- und Texterkennung, die Adressprüfung des Web-Imports sowie `ClaudeMenuReader` gegen einen lokalen Ersatz-Server (ohne Netz und ohne API-Key).
+Unit-Tests für Wochentage, Kategorien (Gruppierung, Anlegen, Verschieben, Löschen, Einsortieren, Import), Preis- und Texterkennung, die Adressprüfung des Web-Imports sowie `ClaudeMenuReader` gegen einen lokalen Ersatz-Server (ohne Netz und ohne API-Key).
 
 ---
 
@@ -755,8 +792,10 @@ Yatta-Yam-Yam/
 ├── pom.xml
 ├── src/test/java/com/nameapp/              # Unit-Tests (mvn test)
 │   ├── model/WeekdaysTest.java
+│   ├── model/MenuSectionTest.java
+│   ├── service/ItemCategoryServiceTest.java
 │   ├── service/MenuAttachmentServiceTest.java
-│   └── service/menuimport/                 # Preise, Textparser, Adressprüfung, Claude-Anfrage
+│   └── service/menuimport/                 # Preise, Textparser, Adressprüfung, Claude-Anfrage, Kategorien im Import
 └── src/main/
     ├── java/com/nameapp/
     │   ├── YattaYamYamApplication.java       # Spring Boot Entry Point
@@ -770,6 +809,7 @@ Yatta-Yam-Yam/
     │   ├── controller/
     │   │   ├── ChatController.java           # Chat der Symbolics-Kommandozeile (JSON)
     │   │   ├── ContactController.java        # Kontaktbuch: Liste, Anlegen, Bearbeiten, Löschen
+    │   │   ├── ItemCategoryController.java   # Kategorien einer Liste: anlegen, ändern, verschieben, löschen, einsortieren
     │   │   ├── LoginController.java          # Cookie-Login, Nutzer-Flow, /users, /version, /themes, /links
     │   │   ├── MenuAttachmentController.java # Speisekarte hinterlegen: Dateien hochladen, Links, entfernen
     │   │   ├── MenuImportController.java     # Menü-Import: hochladen/URL, prüfen, übernehmen
@@ -781,8 +821,10 @@ Yatta-Yam-Yam/
     │   │   ├── Contact.java                  # Kontakt (Name, Standort, Adresse, Telefonnummern, Bild)
     │   │   ├── FoodOrder.java                # Bestellungs-Entität (inkl. Status- und Standort-Enum)
     │   │   ├── Item.java                     # Einzelner Menüartikel
+    │   │   ├── ItemCategory.java             # Kategorie einer Liste („Mittagsmenü“) mit Hinweis und Reihenfolge
     │   │   ├── ItemList.java                 # Menüliste (Sammlung von Items)
     │   │   ├── MenuAttachment.java           # Hinterlegte Speisekarte: PDF, Bild oder Link
+    │   │   ├── MenuSection.java              # Artikel nach Kategorie gruppiert (Anzeige, keine Entität)
     │   │   ├── OrderNote.java                # Notiz eines Nutzers zu einer Bestellung (privat oder öffentlich)
     │   │   ├── PaymentEvent.java             # Änderung des Zahlungsstatus (für „Last transactions“)
     │   │   ├── SelectionItem.java            # Verbindet UserOrderSelection mit Item + Menge
@@ -793,6 +835,7 @@ Yatta-Yam-Yam/
     │   │   ├── ChatMessageRepository.java
     │   │   ├── ContactRepository.java
     │   │   ├── FoodOrderRepository.java
+    │   │   ├── ItemCategoryRepository.java
     │   │   ├── ItemListRepository.java
     │   │   ├── ItemRepository.java
     │   │   ├── MenuAttachmentRepository.java
@@ -804,6 +847,7 @@ Yatta-Yam-Yam/
     │       ├── AppUserService.java           # Nutzer anlegen, umbenennen, Statistiken
     │       ├── ChatService.java              # Chat: Nachrichten, Limits, Aufräumen, wer online ist
     │       ├── ContactService.java           # Kontakte speichern (inkl. Bild-Upload), löschen
+    │       ├── ItemCategoryService.java      # Kategorien: anlegen, umbenennen, Reihenfolge, löschen, einsortieren
     │       ├── MenuAttachmentService.java    # Speisekarten-Dateien prüfen und speichern, Links, Duplikate
     │       ├── OrderNoteService.java         # Notizen: speichern, löschen, Sichtbarkeit
     │       ├── OrderService.java             # Bestelllogik, Kostenberechnung, Zahlungen

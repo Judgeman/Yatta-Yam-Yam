@@ -74,8 +74,11 @@ class ClaudeMenuReaderTest {
     @Test
     void sendsPdfWithSchemaAndReadsStructuredAnswer() throws Exception {
         answerJson = "{\"restaurantName\":\"Kantine\",\"items\":["
-                + "{\"name\":\"Schnitzel\",\"description\":\"mit Pommes\",\"price\":\"8.90\",\"days\":[\"MONDAY\"]},"
-                + "{\"name\":\"Cola\",\"description\":\"\",\"price\":\"2.50\",\"days\":[]}]}";
+                + "{\"name\":\"Schnitzel\",\"description\":\"mit Pommes\",\"price\":\"8.90\",\"days\":[\"MONDAY\"],"
+                + "\"category\":\"Mittagstisch\"},"
+                + "{\"name\":\"Cola\",\"description\":\"\",\"price\":\"2.50\",\"days\":[],\"category\":\"Getränke\"}],"
+                + "\"categories\":[{\"name\":\"Mittagstisch\",\"note\":\"Mo–Fr 11:30–14:30\"},"
+                + "{\"name\":\"Getränke\",\"note\":\"\"}]}";
 
         ScannedMenu menu = reader().read(MenuSource.pdf("%PDF-1.4 test".getBytes(StandardCharsets.US_ASCII), "menu.pdf"));
 
@@ -84,6 +87,9 @@ class ClaudeMenuReaderTest {
         assertEquals("Schnitzel", menu.items.get(0).name);
         assertEquals(List.of(DayOfWeek.MONDAY), menu.items.get(0).days);
         assertTrue(menu.items.get(1).days.isEmpty());
+        assertEquals("Mittagstisch", menu.items.get(0).category);
+        assertEquals(2, menu.categories.size());
+        assertEquals("Mo–Fr 11:30–14:30", menu.categories.get(0).note);
 
         JsonNode body = requestBody.get();
         assertEquals("claude-opus-5-5", body.path("model").asText());
@@ -93,6 +99,8 @@ class ClaudeMenuReaderTest {
         assertEquals("json_schema", body.path("output_config").path("format").path("type").asText());
         JsonNode schema = body.path("output_config").path("format").path("schema");
         assertTrue(schema.path("properties").has("items"), schema.toString());
+        assertTrue(schema.path("properties").has("categories"), schema.toString());
+        assertTrue(schema.toString().contains("\"category\""), schema.toString());
         JsonNode document = body.path("messages").get(0).path("content").get(0);
         assertEquals("document", document.path("type").asText());
         assertEquals("application/pdf", document.path("source").path("media_type").asText());
