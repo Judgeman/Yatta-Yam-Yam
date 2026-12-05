@@ -19,6 +19,7 @@
 10. [Local Setup](#10-local-setup)
 11. [Project Structure](#11-project-structure)
 12. [Colour Scheme (Dark Mode)](#12-colour-scheme-dark-mode)
+13. [Jukebox](#13-jukebox)
 
 ---
 
@@ -45,6 +46,7 @@ Yatta-Yam-Yam is an internal web application for collective food ordering. Users
 - Dark mode that follows the operating system setting
 - Seasonal looks with occasional visitors: Pizza (6–12 February), Easter (two weeks before Easter until Easter Monday), Garlic (19 April and 6 October), Halloween (18–31 October), Día de los Muertos (1–7 November), Christmas (Monday after Totensonntag until 26 December)
 - Year-end review "Wrapped" with statistics per location and per person (`/wrapped`)
+- Jukebox: songs uploaded on a hidden page play in a small player at the bottom right that a link (`?music=1,2,3`) opens on any page; counts how often each song was played
 
 ---
 
@@ -116,6 +118,8 @@ ItemList ──── 1:n ──────────────────
 SelectionItem ──── n:m ──► ItemOption   (chosen option or extras)
 
 FoodOrder ──── 1:n ──► OrderNote ◄── n:1 ──── AppUser   (at most one note per user and order)
+
+Song ──── n:1 ──► AppUser   (addedBy: who uploaded it; songs for the jukebox)
 ```
 
 ### AppUser
@@ -305,6 +309,24 @@ One change of a participation's payment status, for the hidden page [Last transa
 | `method`      | PaymentMethod  | Payment method; on a take-back, the one taken back              |
 | `action`      | Action         | `PAID` (marked by the participant), `PAID_BY_OWNER` (marked by the creator), `UNDONE` (taken back by the participant), `UNDONE_BY_OWNER` (taken back by the creator) |
 
+### Song
+
+A song for the [jukebox](#13-jukebox) (table `song`), uploaded on the hidden page `/music`.
+
+| Field          | Type          | Description                                                     |
+|----------------|---------------|-----------------------------------------------------------------|
+| `id`           | Long (PK)     | Also the song's number in jukebox links (`?music=3,7,12`)        |
+| `title`        | String        | Shown in the list and the jukebox (at most 200 characters); at first the file name without its extension, `_` as a space |
+| `songDate`     | LocalDate     | The song's own date (made, released, …); chosen on upload, default the upload day, can be changed |
+| `fileName`     | String        | `<uuid>.<ext>` under `music/`; the extension matches the detected content |
+| `contentType`  | String        | `audio/mpeg`, `audio/mp4`, `audio/aac`, `audio/ogg`, `audio/wav`, `audio/flac` or `audio/webm` |
+| `fileSize`     | long          | Size in bytes                                                    |
+| `sha256`       | String        | Checksum, so the same file is kept only once; also the ETag of the file |
+| `playCount`    | int           | How often the song was played in the jukebox (see [Play count](#play-count)) |
+| `lastPlayedAt` | LocalDateTime | When a play was last counted                                     |
+| `addedAt`      | LocalDateTime | Upload time                                                      |
+| `addedBy`      | AppUser       | Who uploaded it; only they may edit or delete it                 |
+
 ---
 
 ## 5. Authentication & Session
@@ -347,7 +369,7 @@ After the password, each user identifies themselves by name. The identity is sto
 
 The cookie has an expiry of `Integer.MAX_VALUE` seconds (~68 years), is `HttpOnly`, and applies to path `/`.
 
-**Redirect preservation:** When someone without a name cookie opens an order or contact page (`/orders/**`, `/contacts/**`) or the year-end review (`/wrapped`), the URL is stored in the session under `redirectAfterLogin` and restored after name entry. Together with the redirect from step 1, a shared link ends up on the right page after the password and name entry.
+**Redirect preservation:** When someone without a name cookie opens an order or contact page (`/orders/**`, `/contacts/**`), the year-end review (`/wrapped`) or the music page (`/music`), the URL is stored in the session under `redirectAfterLogin` and restored after name entry. Together with the redirect from step 1, a shared link ends up on the right page after the password and name entry.
 
 ---
 
@@ -481,6 +503,22 @@ The contact book is reachable via the "Contacts" button on the dashboard. In the
 | POST   | `/chat/messages` | JSON `{ text }` → the saved message. Needs the CSRF token in a header (the theme fragment puts it into every page as `<meta name="yy-csrf">`). More than 5 messages in 5 seconds: 429 with `retryAfter` (ms). |
 
 Both need the name cookie (otherwise 401). Who is online is kept in memory by `ChatService` (empty after a restart).
+
+### Jukebox (`MusicController`, prefix `/music`)
+
+Everything needs the name cookie: the page sends visitors without it to the name entry and back again, the other routes answer 401. See [Jukebox](#13-jukebox).
+
+| Method | Path                         | Description                                                      |
+|--------|------------------------------|------------------------------------------------------------------|
+| GET    | `/music`                     | Hidden page (not linked anywhere): upload, play, download and edit songs, build jukebox links |
+| POST   | `/music/upload`              | Upload songs (`files`, several at once; `songDate` = `yyyy-MM-dd` for all of them, default today) |
+| POST   | `/music/{id}/edit`           | Change title and date (`title`, `songDate`); uploader only       |
+| POST   | `/music/{id}/delete`         | Delete the song and its file; uploader only                      |
+| GET    | `/music/{id}/audio`          | The song file to play; range requests (seeking) are answered with 206 |
+| GET    | `/music/{id}/download`       | The song file as a download, named after its title               |
+| GET    | `/music/playlist?ids=3,7,12` | JSON for the jukebox: `[{ id, title, date, url }]` in the link's order; unknown ids are left out |
+| GET    | `/music/pick?have=3,1`       | The "jukebox" easter egg: JSON of one song – the first one without `have`, otherwise a random one not in `have`; 204 when none is left |
+| POST   | `/music/{id}/played`         | Counts one play (from the jukebox, after 30 s of listening). Needs the CSRF token in a header; 204, or 404 for an unknown song |
 
 ---
 
@@ -802,6 +840,8 @@ All settings are in `src/main/resources/application.properties`.
 
 Uploaded item and contact images are stored under `uploads/` in the working directory and served via `/uploads/{filename}`. Kept menus (PDFs, pictures) are stored under `uploads/menus/` and served via `/uploads/menus/{uuid}.{ext}`.
 
+Songs for the jukebox are stored under `music/` in the working directory – not under `uploads/`, which is reachable without the password – and only served via `/music/{id}/audio` after both login steps (see [Jukebox](#13-jukebox)). The folder is in `.gitignore`.
+
 ### H2 Console
 
 The H2 web console is switched off (`spring.h2.console.enabled=false`); after the password, `/h2-console` shows the 404 page. It was not usable when switched on either: Spring Security rejected submitting its login form ("Connect", `POST /h2-console/login.do`) with 403 for lack of a CSRF token, and its frames would then have failed on `X-Frame-Options: DENY`. Making it work would have given everyone with the shared password full SQL access to the production database – and, through H2 features like `CREATE ALIAS`, the ability to run code on the server.
@@ -871,6 +911,7 @@ Yatta-Yam-Yam/
 │   ├── service/ItemCategoryServiceTest.java
 │   ├── service/MenuAttachmentServiceTest.java
 │   ├── service/OrderServiceOptionsTest.java # Saving selections and comments, phone order, item and price checks
+│   ├── service/SongServiceTest.java
 │   ├── service/WrappedVariantTest.java     # Wrapped: top dishes with the variant picked most
 │   └── service/menuimport/                 # Prices, text parser, address check, Claude request, categories in the import
 └── src/main/
@@ -890,6 +931,7 @@ Yatta-Yam-Yam/
     │   │   ├── LoginController.java          # Cookie login, user flow, /users, /version, /themes, /links
     │   │   ├── MenuAttachmentController.java # Restaurant menu: upload files, links, remove
     │   │   ├── MenuImportController.java     # Menu import: upload/URL, review, add
+    │   │   ├── MusicController.java          # Jukebox: hidden page /music, song files, playlist, play count
     │   │   ├── OrderController.java          # Orders, selections, payments, item management
     │   │   └── WrappedController.java        # Year-end review /wrapped
     │   ├── model/
@@ -906,6 +948,7 @@ Yatta-Yam-Yam/
     │   │   ├── OrderNote.java                # A user's note on an order (private or public)
     │   │   ├── PaymentEvent.java             # Change of a payment status (for "Last transactions")
     │   │   ├── SelectionItem.java            # Links UserOrderSelection to Item + picked options + comment + quantity
+    │   │   ├── Song.java                     # Song for the jukebox (title, date, play count)
     │   │   ├── UserOrderSelection.java       # User's selection for an order
     │   │   └── Weekdays.java                 # An item's weekdays: store, read, "Mon–Fri"
     │   ├── repository/
@@ -920,6 +963,7 @@ Yatta-Yam-Yam/
     │   │   ├── OrderNoteRepository.java
     │   │   ├── PaymentEventRepository.java
     │   │   ├── SelectionItemRepository.java
+    │   │   ├── SongRepository.java
     │   │   └── UserOrderSelectionRepository.java
     │   └── service/
     │       ├── AppUserService.java           # Create/rename users, statistics
@@ -930,6 +974,7 @@ Yatta-Yam-Yam/
     │       ├── OrderNoteService.java         # Notes: save, delete, visibility
     │       ├── OrderService.java             # Order logic, cost calculation, payments
     │       ├── PaymentCalculatorService.java # Data for the payment calculator (read-only)
+    │       ├── SongService.java              # Songs: check and store files, playlist of a link, play count
     │       ├── TransactionService.java       # Data for "Last transactions" (read-only)
     │       ├── WrappedService.java           # Figures for the year-end review
     │       └── menuimport/                   # Menu import
@@ -953,6 +998,7 @@ Yatta-Yam-Yam/
         │   │   ├── garlic.css                # Garlic look (inert outside its two days)
         │   │   ├── gta.css                   # GTA VI homage (link-only, no season)
         │   │   ├── halloween.css             # Halloween look (inert outside the season)
+        │   │   ├── jukebox.css               # Jukebox at the bottom right (?music=…)
         │   │   ├── kaching.css               # Ka-ching! show on confirming a payment (order page only)
         │   │   ├── mario.css                 # Super Mario homage (MAR10 Day, 10 March)
         │   │   ├── money.css                 # Money look (link-only; also switched on by the pay dialogs)
@@ -976,10 +1022,12 @@ Yatta-Yam-Yam/
         │       ├── gta.js                    # GTA visitors: car chase, helicopter, speedboat, flamingo, bag of cash
         │       ├── halloween.js              # Halloween visitors: witch, skeleton, ghost, spider, cat
         │       ├── item-options.js           # Options in the item form: add/remove rows, hints, checks
+        │       ├── jukebox.js                # Jukebox: playlist from ?music=…, kept for the tab, play count
         │       ├── kaching.js                # Ka-ching! on confirming a payment: coin burst, coin heap for cash, PAID stamp
         │       ├── mario.js                  # Mario visitors: pixel chef, broccoli, bird with pizza, brick block
         │       ├── money.js                  # Money visitors: winged banknotes, piggy bank, rolling coin, coin on a line, empty wallet
         │       ├── muertos.js                # Día de los Muertos visitors: monarchs, Catrina, guitar skeleton
+        │       ├── music-links.js            # /music: link generator, one song at a time
         │       ├── pasta.js                  # Pasta visitors: farfalle, meatball, pasta parade
         │       ├── payment-calculator.js     # Payment calculator on the dashboard: filters, unticking, totals, sharing
         │       ├── pelmeni.js                # Pelmeni visitors: spoon surfer, dumpling parade, fork
@@ -1012,6 +1060,7 @@ Yatta-Yam-Yam/
             ├── contact-edit.html             # Create / edit contact
             ├── itemlists.html                # Hidden page: all menu lists + visibility toggle
             ├── links.html                    # Hidden page: overview of all hidden pages and features
+            ├── music.html                    # Hidden page: songs for the jukebox and the link generator
             ├── last-transactions.html        # Hidden page: latest markings as paid and take-backs
             ├── themes.html                   # Hidden page: all looks with preview links
             ├── users.html                    # User statistics
@@ -1023,7 +1072,7 @@ Yatta-Yam-Yam/
                 ├── open-debt-badge.html      # Red badge with the open amount next to the name
                 ├── payment-calculator.html   # "Payment calculator" dialog on the dashboard
                 ├── payment-method.html       # Badge for a payment method (PayPal, Wero, Cash)
-                ├── theme.html                # <head> include: theme scripts and styles, in January the Wrapped hint
+                ├── theme.html                # <head> include: theme scripts and styles, the jukebox, in January the Wrapped hint
                 └── weekdays.html             # Mon–Sun weekday buttons for items, "Tue only" badge
 ```
 
@@ -1120,7 +1169,7 @@ A hidden third look styled after symbolics.com, the first .com domain ever regis
   - **Shell comforts:** `|` sends one command's output to the next (`HISTORY | GREP OPEN`, `LS -LA | GREP LRWX`, `FORTUNE | COWSAY | LOLCAT`; commands that load data first are waited for). `HISTORY` (`-C` clears), `!!`, `!N`, `!-N`, `!text`; Ctrl+R searches the history backwards (`(REVERSE-I-SEARCH)`), Ctrl+L clears, Ctrl+C cancels the input or a running program (without selected text; with a selection it copies as usual). `ALIAS LL='LS -LA'`, `ALIAS`, `UNALIAS <name>`/`-A`; aliases stay in the browser (`localStorage`, `yy-terminal-aliases`).
   - **Programs** (`static/js/symbolics-apps.js`, through `window.yySymbolics.define()`; nothing new is needed from the server – what they show comes from the page or from pages of the app fetched in the background):
     - Listed in `HELP`: `GREP <text>` (alias `FIND`; highlights every match with the CSS Custom Highlight API without touching the DOM, Enter on an empty line jumps on, `GREP` alone clears; after `|` it filters lines), `ORDER <place>` (opens "New Order" with the place filled in), `PS` and `TOP`/`HTOP` (the dashboard's orders as processes: PID = order number, %CPU = participants; `TOP` full screen, refreshed every 5 s, Up/Down select, Enter opens, K "kills", Q quits), `OWE` (what you still have to pay, from the list on the start page), `CALC <sum>` (alias `BC`; + - * / % ^ and brackets without `eval`, comma as decimal point; alone it opens the payment calculator), `THEME [LIST|<look>]` (previews a look via `?theme=`), `NEOFETCH` (system information with an ASCII logo).
-    - Hidden, for admins: `VIM`/`VI` (a full-screen editor with normal, insert and command mode; the only ways out are `:q!`, `:wq`, `ZZ`, `ZQ` – or a button on phones; wanderers get hints up to the Stack Overflow quote; `NANO`/`EMACS` open Vim too, with a jab), `SL` (a steam train crosses the screen, Ctrl+C has no effect), `CMATRIX` (matrix rain with "WAKE UP, …"), `REBOOT` (a BIOS boot screen, then the page reloads), `SHUTDOWN` (shuts down to "It's now safe to turn off your computer."), `UPTIME`, `PING <host>` (round trips in minutes, Ctrl+C stops), `KILL`, `RM`, `MAKE` (`make love` → "NOT WAR?", `make coffee` → 418), `SSH`, `FORTUNE`, `COWSAY`, `LOLCAT`, plus `XYZZY` and `HELLO`.
+    - Hidden, for admins: `VIM`/`VI` (a full-screen editor with normal, insert and command mode; the only ways out are `:q!`, `:wq`, `ZZ`, `ZQ` – or a button on phones; wanderers get hints up to the Stack Overflow quote; `NANO`/`EMACS` open Vim too, with a jab), `SL` (a steam train crosses the screen, Ctrl+C has no effect), `CMATRIX` (matrix rain with "WAKE UP, …"), `REBOOT` (a BIOS boot screen, then the page reloads), `SHUTDOWN` (shuts down to "It's now safe to turn off your computer."), `UPTIME`, `PING <host>` (round trips in minutes, Ctrl+C stops), `KILL`, `RM`, `MAKE` (`make love` → "NOT WAR?", `make coffee` → 418), `SSH`, `FORTUNE`, `COWSAY`, `LOLCAT`, `JUKEBOX` (see [Jukebox](#easter-egg-type-jukebox)), plus `XYZZY` and `HELLO`.
     - Screensaver: after 10 minutes without input (tab visible, no dialog open, not with `prefers-reduced-motion`) the matrix rain comes; any key, mouse or touch movement ends it.
     - Full-screen programs are a layer above everything inside the command line, get the keys (the page and the `symbolics` call word don't) and hand the focus back to the line when they close.
   - **Chat** (`static/js/symbolics-chat.js`, server: `ChatController`/`ChatService`, see the routes): `CHAT` opens the `#lunch` channel for everyone who is logged in, full screen in IRC style – timestamps, coloured nicknames (every name its own colour), `/me <action>`, `/who`, `/clear`, `/join #kitchen`, `/help`, `/quit` or Esc; Tab completes names, Up/Down recall your own lines; who comes and goes shows as a `-!-` line, so does a change of date. Mentions of your name are highlighted in yellow. `WALL <text>` writes to `#lunch` without opening the chat (also `FORTUNE | WALL`), `WHO` lists who has the command line open right now.
@@ -1135,4 +1184,52 @@ A hidden third look styled after symbolics.com, the first .com domain ever regis
 - **Via link:** append `?theme=symbolics` to any page URL (e.g. `/orders/12?theme=symbolics`, or `&theme=symbolics` if the URL already has parameters); `?theme=default` switches back (and also ends a seasonal preview). The parameter survives both login steps. Once the choice is stored, `theme.js` removes the parameter from the address bar, so reloading or copying the URL does not switch it again.
 - The choice is stored per browser in `localStorage` (`yy-theme` = `symbolics`); other open tabs follow. If storage is blocked, the mode lasts for the current page only.
 - Styles: `static/css/symbolics.css`. Every rule is scoped to `html[data-yy-theme="symbolics"]`, so the file has no effect otherwise. In this mode `data-bs-theme` is always `dark`, regardless of the OS setting.
+- The [jukebox](#13-jukebox) appears as the terminal program `JUKEBOX.EXE`.
 - Only hinted at in the release notes (from 1.13.0), without giving away how to switch it on.
+
+---
+
+## 13. Jukebox
+
+A hidden music corner: songs are uploaded on the hidden page `/music`, and a link with `?music=3,7,12` pops up a small jukebox at the bottom right of any page of the app that plays exactly those songs. Like all hidden features it is only listed on `/links`, not in the release notes.
+
+### The hidden page `/music`
+
+`music.html`, `MusicController`, `SongService`. Not linked anywhere; without the name cookie it sends visitors to the name entry and back again.
+
+- **Upload:** one or more files at once, with one date for all of them (default today). MP3, M4A/AAC, OGG/Opus, WAV, FLAC and WebM are allowed, up to 50 MB per file. The type is recognised from the file's first bytes, not from its name or what the browser says; anything else is refused with a message. The title comes from the file name (without extension, `_` → space). The same file twice (same SHA-256) is kept once – the page says it was already there.
+- **List:** all songs, newest date first, each with title, date, format and size, how often it was played in the jukebox (tooltip: when last), who added it, a player and a **Download** button (the file is named after the title; characters file systems dislike are replaced). Playing a song on the page pauses the others and the jukebox.
+- **Edit / delete:** only the person who uploaded a song can change its title and date or delete it (together with its file).
+- **Link generator:** tick songs in the list; they appear on the right in the order ticked, where ↑/↓ change the order and × removes one ("All"/"None" for everything). Choose the page the link opens on: dashboard, welcome page, archive, contacts, this page, or another page of the app (a pasted link keeps its own parameters and `#anchor`; links to other sites are refused). The link (e.g. `…/orders/dashboard?music=3,1,2`) can be copied or opened in a new tab. At most 50 songs per link.
+
+### The jukebox (`?music=…`)
+
+`static/js/jukebox.js` and `static/css/jukebox.css`, included on every page through `fragments/theme.html`.
+
+- `?music=3,7,12` on any page URL (`&music=…` if it already has parameters) opens the jukebox with these songs in this order. It loads the titles from `GET /music/playlist`; unknown ids are left out, and without any known song nothing opens.
+- **Nothing plays by itself** when a link is opened – in an office a song should only start after a click. The play button pulses until then.
+- Playlist, current song, position and whether it was playing or minimised stay for the rest of the tab (`sessionStorage`, `yy-jukebox`): on the next page the jukebox is there again and a playing song goes on where it was (if the browser allows sound without a click there; otherwise the play button pulses). Once stored, the parameter is removed from the address bar, so a reload or a copied URL does not open it again.
+- **×** or `?music=off` closes it for the tab, **−** shrinks it to a pill with a small record and the title (a click opens it again).
+- Controls: play/pause, previous (back to the start of the song unless it has just begun), next, seek bar, the song list, mute and volume. The volume is kept per browser (`localStorage`, `yy-jukebox-volume`); on touch screens there is only mute, the device's buttons do the rest. After the last song it goes back to the first and stops; a song that can't be played is skipped while playing. Media keys and the lock screen work through the Media Session API.
+- Songs need both login steps: before that (and on `/login`) the jukebox waits for the next page.
+- Position: fixed at the bottom right, below dialogs (`z-index` 1035). In January it sits above the Wrapped hint; in Symbolics mode above the command line, and it pushes the season hint up (`--yy-jukebox-space`, set from its height via `ResizeObserver`). Not printed.
+
+### The look
+
+- **Standard (light, dark, seasonal looks):** a 1950s jukebox – an arched wooden cabinet with a rim of bubble lights that run through the colours while a song plays, a glass dome with a record that turns and a tonearm that swings onto it, a cream title strip with the selection code (A1…A9, B1…, like the buttons of a real jukebox), chrome buttons with a red play button, title strips for the song list, and a speaker grille holding mute and volume. The record label takes the look's accent colour (`--yy-accent`, e.g. red at Christmas, orange at Halloween). On low screens (a phone held sideways) the dome is left out. With `prefers-reduced-motion` lights, record and tonearm hold still.
+- **Symbolics mode:** the terminal program `JUKEBOX.EXE` – a window with the three dots in its title bar, a spectrum analyzer with 16 bars (green → cyan → magenta) instead of the record, the song list as a DOS listing (`▶` before the current song), neon square buttons and sliders; the pill shows a small equaliser. All rules are in `static/css/symbolics.css`.
+
+### Easter egg: type `jukebox`
+
+Typing `jukebox` anywhere outside a form field (like `symbolics`) opens the jukebox with the **first song** – the one with the oldest date, on the same date the one added first – and plays it right away (typing is a deliberate act, unlike opening a link; if the browser still refuses, the play button pulses). Every further `jukebox` adds a **random song that isn't in it yet** at the end of the list; it lights up, and a minimised jukebox opens. When every song is in (or 50 songs), the jukebox shakes briefly and says so in place of "Song 2 of 5". Songs added this way stay for the tab like a link's playlist, and they count like any other play.
+
+- Server: `GET /music/pick?have=3,1` (`SongService.pick`): without `have` the first song, otherwise a random one of the rest; 204 when none is left.
+- Browser: `jukebox.js` listens for the word and exposes `window.yyJukebox.wish()`, which the hidden Symbolics command `JUKEBOX` uses (`symbolics-apps.js`; it answers `JUKEBOX.EXE STARTED. NOW PLAYING A1 "…"`, `INSERTED A2 "…"` or `EVERY SONG IS IN THE JUKEBOX ALREADY.`).
+
+### Play count
+
+A play counts once per song start after 30 seconds of listening, or after 90% of a shorter song. Only time actually listened counts – time is added up from the player's progress in small steps, so seeking ahead does not count. Then the jukebox sends `POST /music/{id}/played` (with the CSRF token in a header, `keepalive`), and the server raises `playCount` by one in a single update and sets `lastPlayedAt` (`SongRepository.countPlay`). Plays on the hidden page itself do not count. A song that goes on after a page change keeps its listened time, so it is not counted twice.
+
+### Files
+
+Songs are stored as `<uuid>.<ext>` under `music/` in the working directory (see [File Uploads](#file-uploads)), the original name only lives on as the title. `/music/{id}/audio` and `/music/{id}/download` deliver them with the type found at upload, range requests (206) for seeking, an ETag (SHA-256) and `Cache-Control: private, max-age=30 days`; a file name pointing outside the folder is never served.
