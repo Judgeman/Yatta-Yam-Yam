@@ -920,6 +920,30 @@ public class OrderService {
         return itemListRepo.findAllByOrderByIdDesc();
     }
 
+    /** How often a list was used for an order, and when last (hidden list pages). */
+    public record ItemListUsage(long orders, LocalDate lastOrderDate) {
+        public static final ItemListUsage NONE = new ItemListUsage(0, null);
+    }
+
+    /** Usage per list id; lists never used for an order are missing (use {@link ItemListUsage#NONE}). */
+    public Map<Long, ItemListUsage> getItemListUsage() {
+        Map<Long, ItemListUsage> usage = new HashMap<>();
+        for (Object[] row : orderRepo.countOrdersPerItemList()) {
+            usage.put((Long) row[0], new ItemListUsage(((Number) row[1]).longValue(), (LocalDate) row[2]));
+        }
+        return usage;
+    }
+
+    /** The orders that use the list, newest first. */
+    public List<FoodOrder> getOrdersForItemList(ItemList list) {
+        return orderRepo.findByItemListOrderByOrderDateDescIdDesc(list);
+    }
+
+    /** Ids of the list's items that someone has ordered; those can't be deleted. */
+    public Set<Long> getOrderedItemIds(ItemList list) {
+        return selectionItemRepo.findOrderedItemIds(list);
+    }
+
     /**
      * Saves the item form. Once the item is ordered, new prices for it (or for options
      * someone ordered) need priceChangeConfirmed: the user signed off that the totals and

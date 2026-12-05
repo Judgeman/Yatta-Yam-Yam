@@ -20,7 +20,7 @@
 </nav>
 
 <div class="container py-4" style="max-width: 780px;">
-    <a th:href="${orderId != null} ? @{'/orders/' + ${orderId}} : @{/orders/dashboard}"
+    <a th:href="${orderId != null} ? @{'/orders/' + ${orderId}} : @{'/orders/itemlists/' + ${itemList.id}}"
        class="btn btn-outline-secondary btn-sm mb-4">
         <i class="bi bi-arrow-left"></i> Back
     </a>

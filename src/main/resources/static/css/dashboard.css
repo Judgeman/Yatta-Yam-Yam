@@ -439,6 +439,16 @@
     scroll-margin-top: 72px;
 }
 
+/* ── Hidden list page (itemlist-edit.html): one row per item, grouped by category ── */
+.list-section-header {
+    background: var(--yy-surface-muted);
+}
+
+#items,
+#menu {
+    scroll-margin-top: 72px;
+}
+
 .category-assign-select {
     width: auto;
     max-width: 45%;

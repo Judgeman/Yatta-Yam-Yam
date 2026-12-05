@@ -20,7 +20,7 @@
 </nav>
 
 <div class="container py-4" style="max-width: 560px;">
-    <a th:href="${orderId != null} ? @{'/orders/' + ${orderId}} : @{/orders/dashboard}"
+    <a th:href="${orderId != null} ? @{'/orders/' + ${orderId}} : @{'/orders/itemlists/' + ${itemList.id}}"
        class="btn btn-outline-secondary btn-sm mb-4">
         <i class="bi bi-arrow-left"></i> Back
     </a>
@@ -33,7 +33,7 @@
             <i class="bi bi-lightbulb"></i>
             Suggested by <strong th:text="${item.suggestedBy.name}">Anna</strong> while ordering.
             Check the name and price. To keep it on the list for good, use the
-            <i class="bi bi-check2-circle" aria-label="keep"></i> button next to it on the order.
+            <i class="bi bi-check2-circle" aria-label="keep"></i> button next to it on the order or on the list's page.
         </div>
 
         <div th:if="${itemError != null}" class="alert alert-danger py-2 small">
@@ -149,7 +149,7 @@
 
             <div class="d-grid gap-2">
                 <button type="submit" class="btn btn-primary btn-lg">Save Changes</button>
-                <a th:href="${orderId != null} ? @{'/orders/' + ${orderId}} : @{/orders/dashboard}"
+                <a th:href="${orderId != null} ? @{'/orders/' + ${orderId}} : @{'/orders/itemlists/' + ${itemList.id}}"
                    class="btn btn-outline-secondary">Cancel</a>
             </div>
         </form>

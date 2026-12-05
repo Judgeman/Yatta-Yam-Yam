@@ -65,7 +65,7 @@
             </span>
 
             <!-- The restaurant's own menu (files and links of the item list) -->
-            <button th:if="${!order.splitOrder and order.itemList != null and (isListOwner or !order.itemList.attachments.empty)}"
+            <button th:if="${!order.splitOrder and order.itemList != null and (canEditList or !order.itemList.attachments.empty)}"
                     type="button" class="btn btn-outline-secondary btn-sm align-self-center menu-book-btn"
                     data-bs-toggle="modal" data-bs-target="#menuModal"
                     th:title="${order.itemList.attachments.empty} ? 'Add the restaurant menu' : 'Restaurant menu'"
@@ -261,8 +261,9 @@
             </div>
 
             <div th:if="${!order.splitOrder and order.itemList != null}">
-                <!-- List creator: add items -->
-                <div th:if="${isListOwner}" class="card shadow-sm mb-3">
+                <!-- List creator, while the order is OPEN or ORDERED: rename, categories, import, add items.
+                     A closed order no longer shows the list's items, so it doesn't offer to change it either. -->
+                <div th:if="${canEditList}" class="card shadow-sm mb-3">
                     <div class="card-header">
                         <div class="d-flex justify-content-between align-items-center">
                             <span class="fw-semibold">
@@ -305,187 +306,13 @@
                     </div>
                     <div class="collapse" id="addItemForm">
                         <div class="card-body border-top">
-                            <form th:action="@{'/orders/itemlist/' + ${order.itemList.id} + '/items/add'}"
-                                  method="post" enctype="multipart/form-data">
-                                <input type="hidden" name="orderId" th:value="${order.id}"/>
-                                <div class="row g-2">
-                                    <div class="col-md-5">
-                                        <input type="text" name="name" class="form-control"
-                                               placeholder="Item name" required/>
-                                    </div>
-                                    <div class="col-md-3">
-                                        <div class="input-group">
-                                            <span class="input-group-text">€</span>
-                                            <input type="number" name="price" class="form-control"
-                                                   placeholder="0.00" step="0.01" min="0" aria-label="Price"/>
-                                        </div>
-                                    </div>
-                                    <div class="col-md-4">
-                                        <input type="text" name="imageUrl" class="form-control"
-                                               placeholder="Image URL (optional)"/>
-                                    </div>
-                                    <div class="col-12">
-                                        <input type="text" name="description" class="form-control form-control-sm"
-                                               placeholder="Description, e.g. ingredients (optional)" maxlength="500"/>
-                                    </div>
-                                    <div class="col-12">
-                                        <label class="form-label small text-muted mb-1">
-                                            Options <span class="fw-normal">(extras or choices)</span>
-                                        </label>
-                                        <div th:replace="~{fragments/item-options :: editor(null, null)}"></div>
-                                    </div>
-                                    <div class="col-12" th:unless="${categories.empty}">
-                                        <label class="form-label small text-muted mb-1" for="addCategory">Category</label>
-                                        <select name="categoryId" id="addCategory" class="form-select form-select-sm">
-                                            <option value="">No category</option>
-                                            <option th:each="cat : ${categories}" th:value="${cat.id}"
-                                                    th:text="${cat.name}">Lunch menu</option>
-                                        </select>
-                                    </div>
-                                    <div class="col-12">
-                                        <label class="form-label small text-muted mb-1">
-                                            Only on certain days? <span class="fw-normal">(none ticked = every day)</span>
-                                        </label>
-                                        <div th:replace="~{fragments/weekdays :: toggles('days', 'addDays', null)}"></div>
-                                    </div>
-                                    <div class="col-12">
-                                        <label class="form-label small text-muted">Or upload image:</label>
-                                        <input type="file" name="imageFile" class="form-control form-control-sm"
-                                               accept="image/*" onchange="checkFileSize(this, 100)"/>
-                                        <small class="text-muted">Max file size: 100 MB</small>
-                                        <div class="text-danger small mt-1" id="fileSizeError" style="display:none">
-                                            <i class="bi bi-exclamation-triangle"></i>
-                                            File is too large. Maximum allowed size is 100 MB.
-                                        </div>
-                                    </div>
-                                    <div class="col-12">
-                                        <button type="submit" class="btn btn-primary btn-sm">Add Item</button>
-                                    </div>
-                                </div>
-                            </form>
+                            <th:block th:replace="~{fragments/list-editor :: addItemForm(${order.itemList.id}, ${order.id})}"></th:block>
                         </div>
                     </div>
                     <!-- Categories: sections of the menu, e.g. lunch menu and regular menu -->
                     <div class="collapse" id="categories" th:classappend="${openCategories == true} ? 'show'">
                         <div class="card-body border-top">
-                            <p class="text-muted small mb-2">
-                                Group the items, e.g. "Lunch menu" and "Menu". The note is shown under the
-                                heading on the order, e.g. "Mon–Fri 11:30–14:30 only". Items without a
-                                category come last.
-                            </p>
-                            <div th:if="${categoryError != null}" class="alert alert-danger small py-2 mb-2" role="alert">
-                                <i class="bi bi-exclamation-triangle"></i> <span th:text="${categoryError}">Error</span>
-                            </div>
-                            <div th:if="${categoryNotice != null}" class="alert alert-success small py-2 mb-2" role="status">
-                                <i class="bi bi-check-circle"></i> <span th:text="${categoryNotice}">Saved</span>
-                            </div>
-
-                            <!-- Existing categories: one form each; move and delete post it elsewhere -->
-                            <form th:each="cat, st : ${categories}" class="category-row category-box"
-                                  th:action="@{'/orders/itemlist/' + ${order.itemList.id} + '/categories/' + ${cat.id} + '/edit'}"
-                                  method="post">
-                                <input type="hidden" name="orderId" th:value="${order.id}"/>
-                                <div class="row g-2 align-items-center">
-                                    <div class="col-sm-5 col-md-4">
-                                        <input type="text" name="name" class="form-control form-control-sm fw-semibold"
-                                               th:value="${cat.name}" required th:maxlength="${categoryMaxName}"
-                                               aria-label="Name of the category"/>
-                                    </div>
-                                    <div class="col-sm-7 col-md">
-                                        <input type="text" name="note" class="form-control form-control-sm"
-                                               th:value="${cat.note}" th:maxlength="${categoryMaxNote}"
-                                               placeholder="Note, e.g. Mon–Fri 11:30–14:30 only"
-                                               aria-label="Note shown under the heading (optional)"/>
-                                    </div>
-                                    <div class="col-12 col-md-auto d-flex align-items-center gap-1">
-                                        <span class="text-muted small text-nowrap me-auto me-md-1"
-                                              th:with="n=${categoryItemCounts[cat.id] != null ? categoryItemCounts[cat.id] : 0}"
-                                              th:text="${n == 1} ? '1 item' : ${n} + ' items'">0 items</span>
-                                        <button type="submit" class="btn btn-primary btn-sm" title="Save" aria-label="Save">
-                                            <i class="bi bi-check-lg"></i>
-                                        </button>
-                                        <button type="submit" class="btn btn-outline-secondary btn-sm" formnovalidate
-                                                th:formaction="@{'/orders/itemlist/' + ${order.itemList.id} + '/categories/' + ${cat.id} + '/move'(direction='up')}"
-                                                th:disabled="${st.first}" title="Move up" aria-label="Move up">
-                                            <i class="bi bi-arrow-up"></i>
-                                        </button>
-                                        <button type="submit" class="btn btn-outline-secondary btn-sm" formnovalidate
-                                                th:formaction="@{'/orders/itemlist/' + ${order.itemList.id} + '/categories/' + ${cat.id} + '/move'(direction='down')}"
-                                                th:disabled="${st.last}" title="Move down" aria-label="Move down">
-                                            <i class="bi bi-arrow-down"></i>
-                                        </button>
-                                        <button type="submit" class="btn btn-outline-danger btn-sm" formnovalidate
-                                                th:formaction="@{'/orders/itemlist/' + ${order.itemList.id} + '/categories/' + ${cat.id} + '/delete'}"
-                                                th:attr="data-category-name=${cat.name}"
-                                                onclick="return confirm('Delete the category &quot;' + this.dataset.categoryName + '&quot;? Its items stay in the list, without a category.')"
-                                                title="Delete" aria-label="Delete">
-                                            <i class="bi bi-trash"></i>
-                                        </button>
-                                    </div>
-                                </div>
-                            </form>
-
-                            <form th:action="@{'/orders/itemlist/' + ${order.itemList.id} + '/categories/add'}" method="post"
-                                  class="category-row category-add">
-                                <input type="hidden" name="orderId" th:value="${order.id}"/>
-                                <div class="row g-2 align-items-center">
-                                    <div class="col-sm-5 col-md-4">
-                                        <input type="text" name="name" class="form-control form-control-sm" required
-                                               th:maxlength="${categoryMaxName}" placeholder="New category, e.g. Lunch menu"
-                                               aria-label="Name of the new category"/>
-                                    </div>
-                                    <div class="col-sm-7 col-md">
-                                        <input type="text" name="note" class="form-control form-control-sm"
-                                               th:maxlength="${categoryMaxNote}"
-                                               placeholder="Note, e.g. Mon–Fri 11:30–14:30 only"
-                                               aria-label="Note shown under the heading (optional)"/>
-                                    </div>
-                                    <div class="col-12 col-md-auto">
-                                        <button type="submit" class="btn btn-outline-primary btn-sm">
-                                            <i class="bi bi-plus"></i> Add Category
-                                        </button>
-                                    </div>
-                                </div>
-                            </form>
-
-                            <!-- Put many items into categories at once -->
-                            <div th:if="${!categories.empty and !listItems.empty}" class="mt-3">
-                                <button class="btn btn-link btn-sm px-0 text-decoration-none" type="button"
-                                        data-bs-toggle="collapse" data-bs-target="#categoryAssign"
-                                        aria-expanded="false" aria-controls="categoryAssign">
-                                    <i class="bi bi-arrow-left-right"></i> Sort the items into categories
-                                    <span class="text-muted" th:text="'(' + ${listItems.size()} + ')'">(12)</span>
-                                </button>
-                                <div class="collapse" id="categoryAssign">
-                                    <form th:action="@{'/orders/itemlist/' + ${order.itemList.id} + '/categories/assign'}"
-                                          method="post">
-                                        <input type="hidden" name="orderId" th:value="${order.id}"/>
-                                        <ul class="list-group list-group-flush mb-2">
-                                            <li th:each="item : ${listItems}"
-                                                class="list-group-item d-flex align-items-center gap-2 px-0">
-                                                <div class="flex-grow-1" style="min-width: 0">
-                                                    <span class="fw-semibold small" th:text="${item.name}">Item</span>
-                                                    <span class="text-muted small ms-1"
-                                                          th:text="${item.startingPriceOnly ? 'from €' : '€'} + ${#numbers.formatDecimal(item.startingPrice,1,2)}">€0.00</span>
-                                                    <span th:if="${!item.everyDay}" class="badge item-days-badge ms-1">
-                                                        <i class="bi bi-calendar-week"></i>
-                                                        <span th:text="${item.availableDaysLabel}">Mon</span>
-                                                    </span>
-                                                </div>
-                                                <select class="form-select form-select-sm category-assign-select"
-                                                        th:name="'cat_' + ${item.id}"
-                                                        th:attr="aria-label=${'Category of ' + item.name}">
-                                                    <option value="">No category</option>
-                                                    <option th:each="cat : ${categories}" th:value="${cat.id}"
-                                                            th:text="${cat.name}"
-                                                            th:selected="${item.category != null and item.category.id == cat.id}">Lunch menu</option>
-                                                </select>
-                                            </li>
-                                        </ul>
-                                        <button type="submit" class="btn btn-primary btn-sm">Save Categories</button>
-                                    </form>
-                                </div>
-                            </div>
+                            <th:block th:replace="~{fragments/list-editor :: categoryPanel(${order.itemList.id}, ${order.id})}"></th:block>
                         </div>
                     </div>
                 </div>
@@ -603,13 +430,13 @@
                                                        th:value="${itemQuantities[item.id] != null} ? ${itemQuantities[item.id]} : 0" />
                                                 <button type="button" class="qty-btn" onclick="changeQty(this, 1)">+</button>
                                             </div>
-                                            <a th:if="${isListOwner}"
+                                            <a th:if="${canEditList}"
                                                th:href="@{'/orders/itemlist/' + ${order.itemList.id} + '/items/' + ${item.id} + '/edit?orderId=' + ${order.id}}"
                                                class="btn btn-outline-secondary btn-sm py-0 ms-2">
                                                 <i class="bi bi-pencil"></i>
                                             </a>
                                             <!-- List creator: delete item -->
-                                            <button th:if="${isListOwner}"
+                                            <button th:if="${canEditList}"
                                                     type="button"
                                                     class="btn btn-outline-danger btn-sm py-0 ms-2"
                                                     th:attr="data-list-id=${order.itemList.id}, data-item-id=${item.id}, data-order-id=${order.id}, data-item-name=${item.name}"
@@ -619,7 +446,7 @@
                                             <!-- Suggested dishes: the list's creator keeps them; the order's creator
                                                  and whoever suggested one can take it off again. The buttons send
                                                  #itemActionForm, as forms can't be nested in the selection form. -->
-                                            <button th:if="${isListOwner and item.suggested}"
+                                            <button th:if="${canEditList and item.suggested}"
                                                     type="submit" form="itemActionForm"
                                                     th:formaction="@{'/orders/itemlist/' + ${order.itemList.id} + '/items/' + ${item.id} + '/accept'}"
                                                     class="btn btn-outline-success btn-sm py-0 ms-2"
@@ -627,7 +454,7 @@
                                                     th:attr="aria-label=${'Keep ' + item.name + ' on the list'}">
                                                 <i class="bi bi-check2-circle"></i>
                                             </button>
-                                            <button th:if="${!isListOwner and removableSuggestionIds.contains(item.id)}"
+                                            <button th:if="${!canEditList and removableSuggestionIds.contains(item.id)}"
                                                     type="submit" form="itemActionForm"
                                                     th:formaction="@{'/orders/' + ${order.id} + '/suggestions/' + ${item.id} + '/delete'}"
                                                     class="btn btn-outline-danger btn-sm py-0 ms-2"
@@ -684,13 +511,13 @@
 
                         <div th:if="${order.itemList.items.empty}" class="text-muted text-center py-3">
                             <i class="bi bi-basket2"></i> No items yet.
-                            <span th:if="${isListOwner}"> Use "Add Item" or "Import Menu" above to get started.</span>
+                            <span th:if="${canEditList}"> Use "Add Item" or "Import Menu" above to get started.</span>
                             <span th:if="${canSuggest}"> Know what the restaurant has? Put it on the menu with "Suggest a dish".</span>
                         </div>
                         <div th:if="${menuItems.empty and !order.itemList.items.empty}" class="text-muted text-center py-3">
                             <i class="bi bi-calendar-x"></i>
                             Nothing on the menu for <span th:text="${orderDayName}">Monday</span>.
-                            <span th:if="${isListOwner}"> Add items for this day or change the order date.</span>
+                            <span th:if="${canEditList}"> Add items for this day or change the order date.</span>
                             <span th:if="${canSuggest}"> The restaurant has something after all? Use "Suggest a dish".</span>
                         </div>
 
@@ -707,7 +534,7 @@
                 </div>
 
                 <!-- List creator: items of the list that are not offered on the order's weekday -->
-                <div th:if="${isListOwner and !otherDayItems.empty}" class="card shadow-sm mt-3 mb-3">
+                <div th:if="${canEditList and !otherDayItems.empty}" class="card shadow-sm mt-3 mb-3">
                     <button class="card-header d-flex justify-content-between align-items-center border-0 w-100 text-start bg-transparent"
                             type="button" data-bs-toggle="collapse" data-bs-target="#otherDayItems"
                             aria-expanded="false" aria-controls="otherDayItems">
@@ -1174,73 +1001,7 @@
                     to look things up and check that our items and prices match.
                 </p>
 
-                <div th:if="${menuNotice != null and !menuNotice.isEmpty()}"
-                     class="alert alert-success py-2 small" th:text="${menuNotice}">Added.</div>
-                <div th:if="${menuErrors != null and !menuErrors.empty}" class="alert alert-danger py-2 small">
-                    <div th:each="error : ${menuErrors}" th:text="${error}">Error</div>
-                </div>
-
-                <div th:if="${order.itemList.attachments.empty}" class="text-muted text-center py-3">
-                    <i class="bi bi-book"></i> No menu kept yet.
-                    <span th:if="${isListOwner}">Add a PDF, a photo or a link below.</span>
-                </div>
-
-                <ul class="list-unstyled mb-0">
-                    <li th:each="a : ${order.itemList.attachments}" class="menu-attachment">
-                        <a th:href="${a.url}" target="_blank" rel="noopener noreferrer"
-                           class="menu-attachment-thumb" th:aria-label="'Open ' + ${a.title}">
-                            <img th:if="${a.image}" th:src="${a.url}" alt="" loading="lazy"/>
-                            <i th:if="${a.pdf}" class="bi bi-file-earmark-pdf"></i>
-                            <i th:if="${a.link}" class="bi bi-globe2"></i>
-                        </a>
-                        <div class="flex-grow-1" style="min-width: 0">
-                            <a th:href="${a.url}" target="_blank" rel="noopener noreferrer"
-                               class="fw-semibold text-break" th:text="${a.title}">speisekarte.pdf</a>
-                            <i th:if="${a.link}" class="bi bi-box-arrow-up-right small text-muted"></i>
-                            <div class="small text-muted text-break">
-                                <span th:text="${a.details}">PDF · 1.2 MB</span>
-                                · <span th:text="${#temporals.format(a.addedAt, 'dd MMM yyyy')}">01 Dec 2026</span>
-                                <span th:if="${a.addedBy != null}" th:text="'· ' + ${a.addedBy.name}">· Name</span>
-                            </div>
-                        </div>
-                        <form th:if="${isListOwner}" method="post" class="mb-0"
-                              th:action="@{'/orders/itemlist/' + ${order.itemList.id} + '/menu/' + ${a.id} + '/delete'}"
-                              th:attr="data-title=${a.title}"
-                              onsubmit="return confirm('Remove &quot;' + this.dataset.title + '&quot; from the menu?')">
-                            <input type="hidden" name="orderId" th:value="${order.id}"/>
-                            <button type="submit" class="btn btn-outline-danger btn-sm py-0" title="Remove">
-                                <i class="bi bi-trash"></i>
-                            </button>
-                        </form>
-                    </li>
-                </ul>
-
-                <!-- List creator: add files and links -->
-                <div th:if="${isListOwner}" class="border-top mt-3 pt-3">
-                    <form th:action="@{'/orders/itemlist/' + ${order.itemList.id} + '/menu/files'}" method="post"
-                          enctype="multipart/form-data" class="menu-add-form">
-                        <input type="hidden" name="orderId" th:value="${order.id}"/>
-                        <label class="form-label small fw-semibold mb-1" for="menuFiles">Add PDFs or photos</label>
-                        <div class="input-group input-group-sm">
-                            <input type="file" name="files" id="menuFiles" class="form-control" multiple required
-                                   accept=".pdf,application/pdf,image/jpeg,image/png,image/gif,image/webp"/>
-                            <button type="submit" class="btn btn-primary">Upload</button>
-                        </div>
-                        <small class="text-muted">Up to 20 MB per file.</small>
-                    </form>
-                    <form th:action="@{'/orders/itemlist/' + ${order.itemList.id} + '/menu/link'}" method="post"
-                          class="menu-add-form mt-3">
-                        <input type="hidden" name="orderId" th:value="${order.id}"/>
-                        <label class="form-label small fw-semibold mb-1" for="menuLinkUrl">Or a link to the menu online</label>
-                        <input type="text" name="url" id="menuLinkUrl" class="form-control form-control-sm mb-2"
-                               required inputmode="url" placeholder="https://restaurant.example/speisekarte"/>
-                        <div class="input-group input-group-sm">
-                            <input type="text" name="title" class="form-control" maxlength="200"
-                                   placeholder="Title (optional), e.g. Lunch menu"/>
-                            <button type="submit" class="btn btn-primary">Add Link</button>
-                        </div>
-                    </form>
-                </div>
+                <th:block th:replace="~{fragments/list-editor :: menuFiles(${order.itemList}, ${order.id}, ${canEditList})}"></th:block>
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Close</button>
