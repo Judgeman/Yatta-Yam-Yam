@@ -40,6 +40,7 @@ Yatta-Yam-Yam ist eine interne Web-App zur kollektiven Essensbestellung. Nutzer 
 - Bestellart „Cost split": eine Person kauft alles ein, der Gesamtbetrag wird gleichmäßig auf alle Angemeldeten verteilt
 - Erfassung, wer das Geld ausgelegt hat (mit Schnellauswahl per Knopf)
 - Zahlungsverfolgung (Bar, PayPal, Wero)
+- Restaurants zur Auswahl statt eines eingetippten Orts, direkt im Bestellformular anlegbar, optional mit Adresse und Telefonnummern aus dem Kontaktbuch; eine Bestellung kann zusätzlich einen Namen bekommen („Weihnachtsbestellung“)
 - Kontaktbuch (Name, Standort, Adresse, Telefonnummern, Bild) mit Schnellnachschlagen im Telefonbestell-Dialog
 - Benutzerstatistiken (Gesamtausgaben, offene Beträge)
 - Rotes Badge mit dem offenen Betrag neben dem eigenen Namen in der Menüleiste
@@ -121,6 +122,8 @@ Item ──── n:1 ──► AppUser   (suggestedBy: wer das Gericht beim Bes
 
 FoodOrder ──── 1:n ──► OrderNote ◄── n:1 ──── AppUser   (höchstens eine Notiz pro Nutzer und Bestellung)
 
+FoodOrder ──── n:1 ──► Restaurant ──── n:1 ──► Contact   (beides optional: ältere Bestellungen haben keins; Adresse und Telefonnummern stehen im Kontakt)
+
 Song ──── n:1 ──► AppUser   (addedBy: wer ihn hochgeladen hat; Songs für die Jukebox)
 ```
 
@@ -137,7 +140,8 @@ Song ──── n:1 ──► AppUser   (addedBy: wer ihn hochgeladen hat; Son
 | Feld               | Typ              | Beschreibung                                         |
 |--------------------|------------------|------------------------------------------------------|
 | `id`               | Long (PK)        |                                                      |
-| `placeName`        | String           | Name des Restaurants                                 |
+| `restaurant`       | Restaurant (FK)  | Wo bestellt wird. Pflicht für neue Bestellungen; `null` bei Bestellungen aus der Zeit vor den Restaurants |
+| `placeName`        | String           | Mit Restaurant: optionaler Name der Bestellung („Weihnachtsbestellung“), angezeigt neben dem Restaurant. Ohne: der damals eingetippte Ort, bleibt erhalten, bis die Bestellung ihr Restaurant bekommt |
 | `orderDate`        | LocalDate        |                                                      |
 | `creator`          | AppUser (FK)     | Ersteller / Verantwortlicher                         |
 | `itemList`         | ItemList (FK)    | Verknüpfte Menüliste (optional)                      |
@@ -247,7 +251,7 @@ Verknüpft einen Nutzer mit einer Bestellung und enthält seine Artikelauswahl s
 
 ### Contact
 
-Eintrag im Kontaktbuch (z. B. Restaurant oder Lieferdienst). Unabhängig von den übrigen Entitäten.
+Eintrag im Kontaktbuch (z. B. Restaurant oder Lieferdienst). Ein `Restaurant` kann auf ihn verweisen; Adresse und Telefonnummern des Restaurants sind dann die dieses Eintrags. Wird der Eintrag gelöscht, verliert das Restaurant nur die Verknüpfung.
 
 | Feld           | Typ           | Beschreibung                                        |
 |----------------|---------------|-----------------------------------------------------|
@@ -257,6 +261,19 @@ Eintrag im Kontaktbuch (z. B. Restaurant oder Lieferdienst). Unabhängig von den
 | `address`      | String        | Adresse (optional)                                  |
 | `phoneNumbers` | List<String>  | Beliebig viele Telefonnummern, Reihenfolge bleibt erhalten (Tabelle `contact_phone_number`) |
 | `imageUrl`     | String        | Bild-URL oder Pfad zu hochgeladenem Bild (optional) |
+
+### Restaurant
+
+Ein Ort, bei dem bestellt wird (Tabelle `restaurant`). Wird im Bestellformular ausgewählt statt eingetippt, damit dasselbe Restaurant immer denselben Namen hat (z. B. für „Wrapped“).
+
+| Feld       | Typ           | Beschreibung                                        |
+|------------|---------------|-----------------------------------------------------|
+| `id`       | Long (PK)     |                                                     |
+| `name`     | String        | Name (Pflicht, höchstens 100 Zeichen); je Standort eindeutig, ohne Beachtung von Groß-/Kleinschreibung und überzähligen Leerzeichen |
+| `location` | Location      | KASSEL oder FRANKFURT (Pflicht bei neuen)            |
+| `contact`  | Contact (FK)  | Kontaktbuch-Eintrag mit Adresse und Telefonnummern (optional) |
+
+`getAddress()` kommt aus dem Kontakt. Namen werden über `Restaurant.normalize` verglichen (getrimmt, einfache Leerzeichen, klein geschrieben).
 
 ### SelectionItem
 
@@ -429,6 +446,8 @@ Wer eine neue versteckte Seite oder Funktion einbaut, trägt sie auch in `links.
 | POST    | `/orders/{id}/note`                         | Eigene Notiz speichern (`text`, Checkbox `publicNote`); leerer Text löscht sie |
 | POST    | `/orders/{id}/note/delete`                  | Eigene Notiz löschen                      |
 
+Anlegen und Bearbeiten nehmen das Restaurant als `restaurantId` (ID eines Restaurants oder `new` zusammen mit `newRestaurantName`: ein vorhandenes Restaurant mit diesem Namen am Standort der Bestellung wird wiederverwendet, sonst angelegt) und den optionalen `orderName`. Ein Name, der dem Restaurantnamen gleicht, wird nicht gespeichert. Ohne Restaurant kommt das Formular mit `restaurantError` zurück. Beim Bearbeiten einer Bestellung aus der Zeit vor den Restaurants schlägt das Formular ein passendes Restaurant vor oder füllt „New restaurant…“ mit dem alten Ort.
+
 ### Artikel & Menülisten
 
 Listen werden an zwei Stellen bearbeitet (`ItemListAccess`): auf der Bestellseite (die Formulare schicken `orderId` mit) nur vom Ersteller der Liste, auf der versteckten Seite `/orders/itemlists/{listId}` (ohne `orderId`) von allen. Das gilt für alle Aktionen dieses und der drei folgenden Abschnitte; der Artikel muss außerdem zur Liste in der URL gehören. Zurück geht es zur Bestellung bzw. ohne `orderId` zur Seite der Liste (`ItemListAccess.back`). Wer die Liste nicht angelegt hat, kann auf der Bestellseite außerdem ein Gericht vorschlagen (siehe *Vorgeschlagene Gerichte* und die Routen unter *Bestellungen*).
@@ -489,6 +508,23 @@ Ansehen dürfen alle; nach jeder Aktion öffnet die Bestellseite den Speisekarte
 
 Jede der vier POST-Aktionen speichert ein `PaymentEvent`, wenn sich der Status dadurch ändert.
 
+### Restaurants (`RestaurantController`, Präfix `/restaurants`)
+
+| Methode | Pfad                        | Beschreibung                                            |
+|---------|-----------------------------|---------------------------------------------------------|
+| GET     | `/restaurants`              | Liste mit Anzahl Bestellungen, Adresse und Telefonnummern, optional gefiltert (`?location=KASSEL`) |
+| GET     | `/restaurants/new`          | Formular: Neues Restaurant (`returnTo`, optional `location`) |
+| POST    | `/restaurants/new`          | Restaurant anlegen                                      |
+| GET     | `/restaurants/{id}/edit`    | Formular: Restaurant bearbeiten                         |
+| POST    | `/restaurants/{id}/edit`    | Restaurant aktualisieren                                |
+| POST    | `/restaurants/{id}/delete`  | Restaurant löschen (nur ohne Bestellungen; der Kontakt bleibt) |
+| GET     | `/restaurants/assign`       | Älteren Bestellungen ihr Restaurant geben (versteckte Seite, nirgends verlinkt; nur für eingeloggte Nutzer) |
+| POST    | `/restaurants/assign`       | Die angehakten Bestellungen (`orderIds`) einem Restaurant zuordnen (`restaurantId` oder `new` mit `newRestaurantName` und `newRestaurantLocation`); `keepOldText` behält den alten Ort als Namen der Bestellung |
+
+Die Liste ist über den Knopf „Restaurants“ im Dashboard erreichbar. Anlegen und Bearbeiten nehmen `name`, `location`, `contactChoice` (`new`, die ID eines Kontakts oder `none` zum Lösen), `detailsFor`, `address`, `phoneNumbers` und `returnTo`. Adresse und Telefonnummern werden im Kontakt gespeichert: im gewählten (sie ändern sich dort also mit) oder in einem neuen, der nur angelegt wird, wenn eine Adresse oder Nummer eingetragen ist. `detailsFor` nennt den Eintrag, dessen Angaben das Formular gezeigt hat, damit sie nie versehentlich in einen anderen geschrieben werden. Ein zweites Restaurant mit gleichem Namen am gleichen Standort wird abgelehnt.
+
+**Versteckte Seite `/restaurants/assign`:** listet alle Bestellungen ohne Restaurant, gruppiert nach dem eingetippten Ort. Schreibweisen, die sich nur in Groß-/Kleinschreibung, Leerzeichen, Satzzeichen oder Umlauten unterscheiden („Döner Bude“, „Doener-Bude“), landen in einer Gruppe (`RestaurantService.groupKey`). Jede Gruppe schlägt ein passendes Restaurant vor, sonst „New restaurant…“ mit der häufigsten Schreibweise und dem häufigsten Standort. Alle Bestellungen einer Gruppe sind angehakt; einzelne lassen sich abwählen. Mit „Keep the old text as the order's name“ bleibt der eingetippte Ort als Name erhalten, außer er gleicht dem Restaurantnamen. Darunter listet „By restaurant“ die Bestellungen jedes Restaurants, um falsch zugeordnete umzuhängen; Restaurants ohne Bestellungen lassen sich dort löschen.
+
 ### Kontakte (`ContactController`, Präfix `/contacts`)
 
 | Methode | Pfad                     | Beschreibung                                               |
@@ -500,7 +536,7 @@ Jede der vier POST-Aktionen speichert ein `PaymentEvent`, wenn sich der Status d
 | POST    | `/contacts/{id}/edit`    | Kontakt aktualisieren                                      |
 | POST    | `/contacts/{id}/delete`  | Kontakt löschen                                            |
 
-Das Kontaktbuch ist über den Knopf „Contacts“ im Dashboard erreichbar. Im Telefonbestell-Dialog der Bestelldetailseite öffnet das Kontaktbuch-Symbol ein reines Nachschlage-Pop-up (ohne Bearbeiten) mit allen Kontakten und ihren Nummern; Kontakte am Standort der Bestellung stehen oben.
+Das Kontaktbuch ist über den Knopf „Contacts“ im Dashboard erreichbar. Im Telefonbestell-Dialog der Bestelldetailseite öffnet das Kontaktbuch-Symbol ein reines Nachschlage-Pop-up (ohne Bearbeiten) mit allen Kontakten und ihren Nummern; der Kontakt des Restaurants der Bestellung steht ganz oben, danach Kontakte am Standort der Bestellung. Hat das Restaurant einen Kontakt, zeigt der Dialog dessen Nummern (als `tel:`-Links) und Adresse auch direkt an. Die Liste markiert Kontakte, die Restaurants nutzen, mit einem Badge; das Bearbeitungsformular nennt diese Restaurants, und Löschen eines solchen Kontakts löst nur die Verknüpfung.
 
 ### Chat (`ChatController`, Präfix `/chat`)
 
@@ -548,7 +584,9 @@ ARCHIVED
 
 ### Detaillierter Ablauf
 
-1. **Bestellung erstellen** — Ersteller wählt Restaurant, Datum, Menüliste und optional Standort.
+1. **Bestellung erstellen** — Ersteller wählt Standort, Restaurant, Datum und Menüliste.
+   - Das Restaurant wird aus einer Liste gewählt (Restaurants des Standorts zuerst). „New restaurant…“ legt eins mit dem eingetippten Namen an; gibt es den Namen am Standort schon, bietet ein Hinweis an, stattdessen das vorhandene zu wählen.
+   - Optional bekommt die Bestellung einen Namen („Weihnachtsbestellung“), der auf der Kachel neben dem Restaurant steht.
    - Optional können bereits hier „Paid By" sowie PayPal- und Wero-Link angegeben werden, falls schon bekannt.
    - PayPal- und Wero-Link sind mit den Links aus der letzten Bestellung des Erstellers vorbelegt und können angepasst oder geleert werden.
    - Zur Auswahl werden nur **sichtbare** Menülisten angeboten.
@@ -633,7 +671,7 @@ Ein Artikel kann Optionen haben (`ItemOption`, im Artikelformular unter „Optio
 - **Formularfelder:** `qty_<item>` = Anzahl Gerichte, `opt_<item>_<n>` = gewählte Option(en) für Gericht `n` (ab 0), `comment_<item>_<n>` = Kommentar zu Gericht `n`. Der Server (`OrderService.saveSelection` → `linesFor`) prüft, dass Artikel ohne Grundpreis pro Gericht genau eine eigene Option haben (sonst `InvalidSelectionException`, Hinweis auf der Seite, nichts gespeichert), ignoriert Optionen anderer Artikel und fasst gleiche Gerichte zu einer Zeile mit Menge zusammen. Was gewählt war, steht beim Neuladen als JSON in `data-initial` (Model `itemUnits`).
 - **Telefonbestellung:** `OrderService.getOrderLines` zählt gleiche Gerichte über alle Teilnehmer zusammen („2× Rot-Curry mit Reis (Hähnchen)“), in der Reihenfolge der Kategorien (siehe oben); jede Variante steht in einer eigenen Zeile mit Kategorie und ggf. „Picked by …“.
 - **Bearbeiten:** Ohne Preis und ohne Optionen lässt sich ein Artikel nicht speichern (`OrderService.checkItem`). Wurde der Artikel schon bestellt, kann er nicht mehr zwischen „mit Grundpreis“ und „ohne“ wechseln, weil sich sonst die Preise bestehender Bestellungen ändern würden (Feld gesperrt; der Server lehnt es mit `InvalidItemException` ab). Bestellte Optionen lassen sich umbenennen und neu bepreisen, aber nicht entfernen (Schloss statt ×). Wie beim Grundpreis gelten Preisänderungen auch für bestehende Bestellungen und müssen deshalb bestätigt werden (siehe *Neue Preise für bestellte Artikel*).
-- **Datenbank:** Die Tabellen `item_option` und `selection_item_option` legt Hibernate an; `DatabaseMigration` erlaubt `NULL` in `item.price`.
+- **Datenbank:** Die Tabellen `item_option` und `selection_item_option` legt Hibernate an; `DatabaseMigration` erlaubt `NULL` in `item.price` (und in `food_order.place_name`, da Bestellungen mit Restaurant keinen Namen haben müssen).
 - Der Menü-Import erkennt keine Optionen; sie werden nach dem Import im Artikelformular ergänzt.
 
 ### Kommentare pro Gericht
@@ -804,7 +842,7 @@ Ein Jahresrückblick im Story-Format (wie Spotify Wrapped): Folien zum Durchtipp
 | Ø Trinkgeld pro Bestellung | Trinkgeld gesamt ÷ Anzahl Artikelbestellungen (auch die ohne Trinkgeld), dazu der Anteil am Artikelwert in Prozent |
 | Personen | Anzahl verschiedener Teilnehmer |
 | Beliebteste Gerichte | Top 3 nach Menge. Artikel mit gleichem Namen (ohne Beachtung der Groß-/Kleinschreibung) werden über Menülisten hinweg zusammengezählt, ebenso alle Varianten eines Artikels (Optionen, Kommentare). Zum ersten Platz das Restaurant, aus dem das Gericht am häufigsten kam, und bei Artikeln mit Optionen die häufigste Variante („usually with Kalbfleisch“, bei Extras z. B. „Chicken and Salmon“); wurde das Gericht meist ohne Extras bestellt, entfällt sie |
-| Lieblingsrestaurant, stärkster Wochentag | nach Anzahl Bestellungen (`placeName` bzw. `orderDate`) |
+| Lieblingsrestaurant, stärkster Wochentag | nach Anzahl Bestellungen (Restaurant bzw. `orderDate`; Bestellungen ohne Restaurant zählen nach dem eingetippten Ort) |
 | Größte Runde | Bestellung mit den meisten Teilnehmern |
 
 Haben mindestens zwei Standorte Bestellungen, vergleicht eine Folie sie direkt (Bestellungen, Gerichte, insgesamt gezahlt, Ø Trinkgeld, Personen); der höchste Wert bekommt eine Krone.
@@ -967,6 +1005,7 @@ Yatta-Yam-Yam/
     │   │   ├── MenuImportController.java     # Menü-Import: hochladen/URL, prüfen, übernehmen
     │   │   ├── MusicController.java          # Jukebox: versteckte Seite /music, Song-Dateien, Playlist, Zähler
     │   │   ├── OrderController.java          # Bestellungen, Auswahl, Zahlungen, Artikelverwaltung
+    │   │   ├── RestaurantController.java     # Restaurants: Liste, Anlegen, Bearbeiten, Löschen; versteckte Seite /restaurants/assign
     │   │   └── WrappedController.java        # Jahresrückblick /wrapped
     │   ├── model/
     │   │   ├── AppUser.java                  # Nutzer-Entität
@@ -981,6 +1020,7 @@ Yatta-Yam-Yam/
     │   │   ├── MenuSection.java              # Artikel nach Kategorie gruppiert (Anzeige, keine Entität)
     │   │   ├── OrderNote.java                # Notiz eines Nutzers zu einer Bestellung (privat oder öffentlich)
     │   │   ├── PaymentEvent.java             # Änderung des Zahlungsstatus (für „Last transactions“)
+    │   │   ├── Restaurant.java               # Restaurant (Name, Standort, Kontaktbuch-Eintrag)
     │   │   ├── SelectionItem.java            # Verbindet UserOrderSelection mit Item + gewählten Optionen + Kommentar + Menge
     │   │   ├── Song.java                     # Song für die Jukebox (Titel, Datum, Zähler)
     │   │   ├── UserOrderSelection.java       # Nutzerauswahl für eine Bestellung
@@ -996,6 +1036,7 @@ Yatta-Yam-Yam/
     │   │   ├── MenuAttachmentRepository.java
     │   │   ├── OrderNoteRepository.java
     │   │   ├── PaymentEventRepository.java
+    │   │   ├── RestaurantRepository.java
     │   │   ├── SelectionItemRepository.java
     │   │   ├── SongRepository.java
     │   │   └── UserOrderSelectionRepository.java
@@ -1008,6 +1049,7 @@ Yatta-Yam-Yam/
     │       ├── OrderNoteService.java         # Notizen: speichern, löschen, Sichtbarkeit
     │       ├── OrderService.java             # Bestelllogik, Kostenberechnung, Zahlungen
     │       ├── PaymentCalculatorService.java # Daten für den Zahlungsrechner (nur lesend)
+    │       ├── RestaurantService.java        # Restaurants: speichern mit Kontakt, Duplikate, ältere Bestellungen zuordnen
     │       ├── SongService.java              # Songs: Dateien prüfen und speichern, Playlist eines Links, Zähler
     │       ├── TransactionService.java       # Daten für „Last transactions“ (nur lesend)
     │       ├── WrappedService.java           # Zahlen für den Jahresrückblick
@@ -1067,6 +1109,7 @@ Yatta-Yam-Yam/
         │       ├── pelmeni.js                # Pelmeni-Besucher: Löffel-Surfer, Teigtaschen-Parade, Gabel
         │       ├── pokemon.js                # Pokémon-Besucher: erfundene Pixel-Essensmonster, Grillhähnchen, Spielmodul
         │       ├── pizza.js                  # Pizza-Besucher: fliegende Pizza, Pizzastück, Pizzabäcker
+        │       ├── restaurant-select.js      # Restaurantauswahl im Bestellformular: „New restaurant…“, Duplikat-Hinweis, Standort zuerst
         │       ├── symbolics.js              # Symbolics-Modus: bedienbare Kommandozeile mit Tab-Vervollständigung
         │       ├── symbolics-apps.js         # Programme der Kommandozeile: GREP, TOP, PS, NEOFETCH, VIM, SL, ...
         │       ├── symbolics-chat.js         # Chat #lunch (CHAT, WALL, WHO) und der Küchen-Bot (TALK)
@@ -1092,6 +1135,9 @@ Yatta-Yam-Yam/
             ├── menu-import.html              # Menü-Import: Quelle wählen, Ergebnis prüfen
             ├── contacts.html                 # Kontaktbuch (Liste mit Standortfilter)
             ├── contact-edit.html             # Kontakt anlegen / bearbeiten
+            ├── restaurants.html              # Restaurants (Liste mit Standortfilter)
+            ├── restaurant-edit.html          # Restaurant anlegen / bearbeiten (mit Kontaktbuch-Eintrag)
+            ├── restaurant-assign.html        # Versteckte Seite: älteren Bestellungen ihr Restaurant geben
             ├── itemlists.html                # Versteckte Seite: alle Menülisten mit Nutzung + Sichtbarkeitsschalter
             ├── itemlist-edit.html            # Versteckte Seite: eine Menüliste ohne Bestellung bearbeiten
             ├── links.html                    # Versteckte Seite: Übersicht aller versteckten Seiten und Funktionen
@@ -1108,6 +1154,7 @@ Yatta-Yam-Yam/
                 ├── open-debt-badge.html      # Rotes Badge mit offenem Betrag neben dem Namen
                 ├── payment-calculator.html   # Pop-up „Payment calculator“ auf dem Dashboard
                 ├── payment-method.html       # Badge für eine Zahlungsart (PayPal, Wero, Cash)
+                ├── restaurant-select.html    # Restaurantauswahl (nach Standort gruppiert, „New restaurant…“)
                 ├── theme.html                # Einbindung im <head>: Theme-Skripte und -Styles, die Jukebox, im Januar der Wrapped-Hinweis
                 └── weekdays.html             # Wochentag-Knöpfe Mo–So für Artikel, Badge „Tue only“
 ```
@@ -1204,7 +1251,7 @@ Ein versteckter dritter Look im Stil von symbolics.com, der ersten jemals regist
   - **Hilfe:** `HELP`, `--help`, `-h` und `/?` listen die Befehle; `<Befehl> --help` zeigt die Kurzhilfe (Aufruf, Zweck, andere Namen), `MAN <Befehl>` die Manpage im klassischen Layout – auch für Befehle, die `HELP` nicht listet. Die Befehle stehen in einem Register (`define()` mit Aufruf, Zweck, Manpage-Text, Zeile für `HELP`, Vervollständigung der Argumente, `hidden` für die Überraschungen); Tab vervollständigt alle nicht versteckten Befehle, eigene Aliase und bei `MAN`, `THEME` und `DIR` auch das Argument.
   - **Shell-Komfort:** `|` leitet die Ausgabe eines Befehls an den nächsten (`HISTORY | GREP OPEN`, `LS -LA | GREP LRWX`, `FORTUNE | COWSAY | LOLCAT`; Befehle, die erst Daten laden, werden abgewartet). `HISTORY` (`-C` leert), `!!`, `!N`, `!-N`, `!Text`; Strg+R sucht rückwärts im Verlauf (`(REVERSE-I-SEARCH)`), Strg+L leert, Strg+C bricht die Eingabe oder ein laufendes Programm ab (ohne markierten Text; mit Markierung kopiert es wie gewohnt). `ALIAS LL='LS -LA'`, `ALIAS`, `UNALIAS <Name>`/`-A`; Aliase bleiben pro Browser (`localStorage`, `yy-terminal-aliases`).
   - **Programme** (`static/js/symbolics-apps.js`, über `window.yySymbolics.define()`; brauchen nichts Neues vom Server – was sie zeigen, kommt von der Seite oder aus Seiten der App, die im Hintergrund abgerufen werden):
-    - In `HELP`: `GREP <Text>` (alias `FIND`; markiert alle Fundstellen über die CSS Custom Highlight API, ohne das DOM zu ändern, Enter auf leerer Zeile springt weiter, `GREP` allein hebt auf; nach `|` filtert es Zeilen), `ORDER <Ort>` (öffnet „New Order“ mit vorausgefülltem Ort), `PS` und `TOP`/`HTOP` (die Bestellungen des Dashboards als Prozesse: PID = Bestellnummer, %CPU = Teilnehmer; `TOP` als Vollbild, alle 5 s neu, ↑/↓ wählen, Enter öffnet, K „tötet“, Q beendet), `OWE` (was man noch zahlen muss, aus der Liste der Startseite), `CALC <Rechnung>` (alias `BC`; + - * / % ^ und Klammern ohne `eval`, Komma als Dezimalzeichen; allein öffnet es den Zahlungsrechner), `THEME [LIST|<Look>]` (Vorschau eines Looks per `?theme=`), `NEOFETCH` (Systeminfos mit ASCII-Logo).
+    - In `HELP`: `GREP <Text>` (alias `FIND`; markiert alle Fundstellen über die CSS Custom Highlight API, ohne das DOM zu ändern, Enter auf leerer Zeile springt weiter, `GREP` allein hebt auf; nach `|` filtert es Zeilen), `ORDER <Ort>` (öffnet „New Order“ mit diesem Restaurant ausgewählt, sonst „New restaurant…“ mit vorausgefülltem Namen), `PS` und `TOP`/`HTOP` (die Bestellungen des Dashboards als Prozesse: PID = Bestellnummer, %CPU = Teilnehmer; `TOP` als Vollbild, alle 5 s neu, ↑/↓ wählen, Enter öffnet, K „tötet“, Q beendet), `OWE` (was man noch zahlen muss, aus der Liste der Startseite), `CALC <Rechnung>` (alias `BC`; + - * / % ^ und Klammern ohne `eval`, Komma als Dezimalzeichen; allein öffnet es den Zahlungsrechner), `THEME [LIST|<Look>]` (Vorschau eines Looks per `?theme=`), `NEOFETCH` (Systeminfos mit ASCII-Logo).
     - Versteckt, für Admins: `VIM`/`VI` (Vollbild-Editor mit Normal-, Einfüge- und Befehlsmodus; raus nur mit `:q!`, `:wq`, `ZZ`, `ZQ` – oder auf dem Handy per Knopf; wer herumirrt, bekommt Hinweise bis zum Stack-Overflow-Zitat; `NANO`/`EMACS` öffnen mit einem Seitenhieb ebenfalls Vim), `SL` (eine Dampflok fährt über den Bildschirm, Strg+C wirkt nicht), `CMATRIX` (Matrix-Regen mit „WAKE UP, …“), `REBOOT` (BIOS-Startbildschirm, danach lädt die Seite neu), `SHUTDOWN` (Herunterfahren bis „It's now safe to turn off your computer.“), `UPTIME`, `PING <Host>` (Antwortzeiten in Minuten, Strg+C stoppt), `KILL`, `RM`, `MAKE` (`make love` → „NOT WAR?“, `make coffee` → 418), `SSH`, `FORTUNE`, `COWSAY`, `LOLCAT`, `JUKEBOX` (siehe [Jukebox](#easter-egg-jukebox-tippen)), dazu `XYZZY` und `HELLO`.
     - Bildschirmschoner: Nach 10 Minuten ohne Eingabe (sichtbarer Tab, kein offener Dialog, nicht bei `prefers-reduced-motion`) kommt der Matrix-Regen; jede Taste, Maus- oder Touch-Bewegung beendet ihn.
     - Vollbild-Programme liegen als Ebene über allem in der Kommandozeile, bekommen die Tasten (die Seite und das Rufwort `symbolics` nicht) und geben den Fokus beim Schließen an die Zeile zurück.

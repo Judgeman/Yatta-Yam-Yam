@@ -98,7 +98,7 @@
             <a th:each="debt : ${openDebts}" th:href="@{'/orders/' + ${debt.order.id}}"
                class="list-group-item list-group-item-action d-flex justify-content-between align-items-center gap-2">
                 <div>
-                    <div class="fw-semibold" th:text="${debt.order.placeName}">Place</div>
+                    <div class="fw-semibold" th:text="${debt.order.title}">Place</div>
                     <small class="text-muted"
                            th:text="${#temporals.format(debt.order.orderDate,'dd MMM yyyy')} + ' · to ' + ${debt.payee}">01 Jan 2026 · to Name</small>
                 </div>

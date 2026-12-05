@@ -69,11 +69,13 @@ public class OrderService {
         return orderRepo.findTopByCreatorOrderByOrderDateDesc(creator);
     }
 
-    public FoodOrder createOrder(String placeName, LocalDate date, AppUser creator, Long itemListId,
+    /** name: optional name of the order ("Christmas order"), shown next to the restaurant. */
+    public FoodOrder createOrder(Restaurant restaurant, String name, LocalDate date, AppUser creator, Long itemListId,
                                  FoodOrder.Location location, String paypalLink, String weroLink,
                                  String paidByName, FoodOrder.OrderType orderType, BigDecimal splitTotal) {
         FoodOrder order = new FoodOrder();
-        order.setPlaceName(placeName);
+        order.setRestaurant(restaurant);
+        order.setPlaceName(FoodOrder.cleanOrderName(name, restaurant));
         order.setOrderDate(date);
         order.setCreator(creator);
         order.setStatus(FoodOrder.OrderStatus.OPEN);
@@ -92,11 +94,18 @@ public class OrderService {
         return orderRepo.save(order);
     }
 
-    public void updateOrder(Long orderId, String placeName, LocalDate date, BigDecimal tip,
+    /**
+     * restaurant and name: see createOrder. Without a restaurant both stay as they are,
+     * so closing an order from before restaurants existed keeps its place.
+     */
+    public void updateOrder(Long orderId, Restaurant restaurant, String name, LocalDate date, BigDecimal tip,
                             String paypalLink, String weroLink, FoodOrder.Location location,
                             String paidByName, BigDecimal splitTotal) {
         orderRepo.findById(orderId).ifPresent(order -> {
-            order.setPlaceName(placeName);
+            if (restaurant != null) {
+                order.setRestaurant(restaurant);
+                order.setPlaceName(FoodOrder.cleanOrderName(name, restaurant));
+            }
             order.setOrderDate(date);
             if (order.isSplitOrder()) {
                 // No tip on split orders: everything is part of the total amount

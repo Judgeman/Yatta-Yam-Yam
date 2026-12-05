@@ -40,6 +40,7 @@ Yatta-Yam-Yam is an internal web application for collective food ordering. Users
 - "Cost split" order type: one person buys everything and the total is split equally among everyone who joins
 - Tracking of who advanced/fronted the money (with a quick self-fill button)
 - Payment tracking (Cash, PayPal, Wero)
+- Restaurants to pick from instead of a typed-in place, created right in the order form, optionally with address and phone numbers from the contact book; an order can get an extra name ("Christmas order")
 - Contact book (name, location, address, phone numbers, image) with a quick lookup in the phone-order dialog
 - User statistics (total spend, open amounts)
 - Red badge with the open amount next to your own name in the navbar
@@ -121,6 +122,8 @@ Item ──── n:1 ──► AppUser   (suggestedBy: who suggested the dish w
 
 FoodOrder ──── 1:n ──► OrderNote ◄── n:1 ──── AppUser   (at most one note per user and order)
 
+FoodOrder ──── n:1 ──► Restaurant ──── n:1 ──► Contact   (both optional: older orders have none; address and phone numbers live in the contact)
+
 Song ──── n:1 ──► AppUser   (addedBy: who uploaded it; songs for the jukebox)
 ```
 
@@ -137,7 +140,8 @@ Song ──── n:1 ──► AppUser   (addedBy: who uploaded it; songs for t
 | Field              | Type             | Description                                          |
 |--------------------|------------------|------------------------------------------------------|
 | `id`               | Long (PK)        |                                                      |
-| `placeName`        | String           | Name of the restaurant                               |
+| `restaurant`       | Restaurant (FK)  | Where the order is from. Required for new orders; `null` on orders from before restaurants existed |
+| `placeName`        | String           | With a restaurant: optional name of the order ("Christmas order"), shown next to the restaurant. Without one: the place as it was typed in back then, kept until the order gets its restaurant |
 | `orderDate`        | LocalDate        |                                                      |
 | `creator`          | AppUser (FK)     | Creator / responsible person                         |
 | `itemList`         | ItemList (FK)    | Linked menu list (optional)                          |
@@ -247,7 +251,7 @@ Links a user to an order and holds their item choices as well as payment status.
 
 ### Contact
 
-Contact book entry (e.g. a restaurant or delivery service). Independent of the other entities.
+Contact book entry (e.g. a restaurant or delivery service). A `Restaurant` can point to one; its address and phone numbers are then those of this entry. Deleting the entry only unlinks the restaurant.
 
 | Field          | Type          | Description                                         |
 |----------------|---------------|-----------------------------------------------------|
@@ -257,6 +261,19 @@ Contact book entry (e.g. a restaurant or delivery service). Independent of the o
 | `address`      | String        | Address (optional)                                  |
 | `phoneNumbers` | List<String>  | Any number of phone numbers, order is preserved (table `contact_phone_number`) |
 | `imageUrl`     | String        | Image URL or path to an uploaded image (optional)   |
+
+### Restaurant
+
+A place to order from (table `restaurant`). Picked in the order form instead of typing the place in, so the same restaurant always has the same name (e.g. for "Wrapped").
+
+| Field      | Type          | Description                                         |
+|------------|---------------|-----------------------------------------------------|
+| `id`       | Long (PK)     |                                                     |
+| `name`     | String        | Name (required, at most 100 characters); unique per location, ignoring case and extra spaces |
+| `location` | Location      | KASSEL or FRANKFURT (required for new ones)          |
+| `contact`  | Contact (FK)  | Contact book entry with address and phone numbers (optional) |
+
+`getAddress()` comes from the contact. `Restaurant.normalize` (trimmed, single spaces, lower case) is used to compare names.
 
 ### SelectionItem
 
@@ -429,6 +446,8 @@ Whoever adds a new hidden page or feature lists it in `links.html` too, so the o
 | POST   | `/orders/{id}/note`          | Save own note (`text`, checkbox `publicNote`); an empty text deletes it |
 | POST   | `/orders/{id}/note/delete`   | Delete own note                                  |
 
+Creating and editing take the restaurant as `restaurantId` (id of a restaurant, or `new` together with `newRestaurantName`: an existing restaurant with that name at the order's location is reused, otherwise it is created) and the optional `orderName`. A name that is the same as the restaurant's is not stored. Without a restaurant the form comes back with `restaurantError`. On editing an order from before restaurants existed, the form suggests a matching restaurant, or fills in "New restaurant…" with the old place.
+
 ### Items & Menu Lists
 
 Lists are edited in two places (`ItemListAccess`): on the order page (the forms send the `orderId`) only by the list's creator, on the hidden page `/orders/itemlists/{listId}` (no `orderId`) by everyone. This applies to all actions of this and the next three sections; the item must also belong to the list in the URL. They go back to the order, or without an `orderId` to the list's page (`ItemListAccess.back`). On the order page, everyone who didn't make the list can also suggest a dish (see *Suggested dishes* and the routes under *Orders*).
@@ -489,6 +508,23 @@ Everyone can look; after each action the order page opens the menu dialog again 
 
 Each of the four POST actions stores a `PaymentEvent` when it changes the status.
 
+### Restaurants (`RestaurantController`, prefix `/restaurants`)
+
+| Method | Path                        | Description                                             |
+|--------|-----------------------------|---------------------------------------------------------|
+| GET    | `/restaurants`              | List with order count, address and phone numbers, optionally filtered (`?location=KASSEL`) |
+| GET    | `/restaurants/new`          | Form: new restaurant (`returnTo`, optional `location`)   |
+| POST   | `/restaurants/new`          | Create restaurant                                        |
+| GET    | `/restaurants/{id}/edit`    | Form: edit restaurant                                    |
+| POST   | `/restaurants/{id}/edit`    | Update restaurant                                        |
+| POST   | `/restaurants/{id}/delete`  | Delete restaurant (only if no order uses it; its contact stays) |
+| GET    | `/restaurants/assign`       | Give older orders their restaurant (hidden page, not linked anywhere; logged-in users only) |
+| POST   | `/restaurants/assign`       | Assign the ticked orders (`orderIds`) to a restaurant (`restaurantId` or `new` with `newRestaurantName` and `newRestaurantLocation`); `keepOldText` keeps the old place as the order's name |
+
+The list is reachable via the "Restaurants" button on the dashboard. Create and edit take `name`, `location`, `contactChoice` (`new`, the id of a contact, or `none` to unlink), `detailsFor`, `address`, `phoneNumbers` and `returnTo`. Address and phone numbers are stored in the contact: in the one picked (changing it there as well), or in a new one, which is only created when an address or a number was entered. `detailsFor` names the entry whose details the form showed, so details are never written to another entry by mistake. A second restaurant with the same name at the same location is refused.
+
+**Hidden page `/restaurants/assign`:** lists all orders without a restaurant, grouped by the place typed in. Spellings that only differ in case, spaces, punctuation or umlauts ("Döner Bude", "Doener-Bude") land in one group (`RestaurantService.groupKey`). Each group suggests a matching restaurant, otherwise "New restaurant…" with the most common spelling and location. All orders of a group are ticked; single ones can be unticked. With "Keep the old text as the order's name" the typed-in place stays as the name, unless it is the same as the restaurant's. Below, "By restaurant" lists every restaurant's orders, to move wrongly assigned ones; restaurants without orders can be deleted there.
+
 ### Contacts (`ContactController`, prefix `/contacts`)
 
 | Method | Path                     | Description                                                |
@@ -500,7 +536,7 @@ Each of the four POST actions stores a `PaymentEvent` when it changes the status
 | POST   | `/contacts/{id}/edit`    | Update contact                                             |
 | POST   | `/contacts/{id}/delete`  | Delete contact                                             |
 
-The contact book is reachable via the "Contacts" button on the dashboard. In the phone-order dialog on the order detail page, the contact-book icon opens a read-only lookup pop-up (no edit) listing all contacts and their numbers; contacts at the order's location are listed first.
+The contact book is reachable via the "Contacts" button on the dashboard. In the phone-order dialog on the order detail page, the contact-book icon opens a read-only lookup pop-up (no edit) listing all contacts and their numbers; the order's restaurant's contact comes first, then contacts at the order's location. If the restaurant has a contact, the dialog also shows its numbers (as `tel:` links) and address right away. The list marks contacts used by restaurants with a badge; the edit form names those restaurants, and deleting such a contact only unlinks them.
 
 ### Chat (`ChatController`, prefix `/chat`)
 
@@ -548,7 +584,9 @@ ARCHIVED
 
 ### Detailed Flow
 
-1. **Create order** — Creator chooses restaurant, date, menu list, and optionally a location.
+1. **Create order** — Creator chooses a location, the restaurant, date and menu list.
+   - The restaurant is picked from a list (the location's restaurants first). "New restaurant…" creates one from the name typed in; if that name already exists at the location, a hint offers to pick it instead.
+   - Optionally the order gets a name ("Christmas order"), shown on the tile next to the restaurant.
    - "Paid By" as well as the PayPal and Wero links can optionally be entered right away if already known.
    - The PayPal and Wero links are pre-filled from the creator's most recent order and can be changed or cleared.
    - Only **visible** menu lists are offered for selection.
@@ -633,7 +671,7 @@ An item can have options (`ItemOption`, entered under "Options" in the item form
 - **Form fields:** `qty_<item>` = number of dishes, `opt_<item>_<n>` = option(s) picked for dish `n` (from 0), `comment_<item>_<n>` = comment on dish `n`. The server (`OrderService.saveSelection` → `linesFor`) checks that items without a base price have exactly one of their own options per dish (otherwise `InvalidSelectionException`, a message on the page, nothing saved), ignores options of other items and merges identical dishes into one line with a quantity. What was picked is put back on reload as JSON in `data-initial` (model `itemUnits`).
 - **Phone order:** `OrderService.getOrderLines` adds up identical dishes across all participants ("2× Red curry with rice (Chicken)"), in the order of the categories (see above); every variant has a line of its own with the category and, if needed, "Picked by …".
 - **Editing:** An item without a price and without options can't be saved (`OrderService.checkItem`). Once ordered, an item can't switch between "with base price" and "without", since the prices of existing orders would change (field locked; the server refuses it with `InvalidItemException`). Ordered options can be renamed and repriced but not removed (lock instead of ×). As with the base price, price changes also apply to existing orders and therefore have to be confirmed (see *New prices for ordered items*).
-- **Database:** Hibernate creates the tables `item_option` and `selection_item_option`; `DatabaseMigration` allows `NULL` in `item.price`.
+- **Database:** Hibernate creates the tables `item_option` and `selection_item_option`; `DatabaseMigration` allows `NULL` in `item.price` (and in `food_order.place_name`, since orders with a restaurant may have no name).
 - The menu import doesn't recognise options; add them in the item form after importing.
 
 ### Comments per dish
@@ -804,7 +842,7 @@ A year-end review in story format (like Spotify Wrapped): slides to tap through 
 | Ø tip per order | tip in total ÷ number of item orders (including those without a tip), plus its share of the item value in percent |
 | People | number of distinct participants |
 | Most popular dishes | top 3 by quantity. Items with the same name (ignoring case) are added up across menu lists, and so are all variants of an item (options, comments). The first place comes with the restaurant the dish came from most often and, for items with options, the variant picked most ("usually with Kalbfleisch", for extras e.g. "Chicken and Salmon"); if the dish was mostly ordered without extras, there is none |
-| Favourite place, busiest weekday | by number of orders (`placeName` or `orderDate`) |
+| Favourite place, busiest weekday | by number of orders (restaurant or `orderDate`; orders without a restaurant count by the place typed in) |
 | Biggest feast | the order with the most participants |
 
 If at least two locations have orders, one slide compares them directly (orders, dishes, paid in total, Ø tip, people); the highest value gets a crown.
@@ -967,6 +1005,7 @@ Yatta-Yam-Yam/
     │   │   ├── MenuImportController.java     # Menu import: upload/URL, review, add
     │   │   ├── MusicController.java          # Jukebox: hidden page /music, song files, playlist, play count
     │   │   ├── OrderController.java          # Orders, selections, payments, item management
+    │   │   ├── RestaurantController.java     # Restaurants: list, create, edit, delete; hidden page /restaurants/assign
     │   │   └── WrappedController.java        # Year-end review /wrapped
     │   ├── model/
     │   │   ├── AppUser.java                  # User entity
@@ -981,6 +1020,7 @@ Yatta-Yam-Yam/
     │   │   ├── MenuSection.java              # Items grouped by category (display, not an entity)
     │   │   ├── OrderNote.java                # A user's note on an order (private or public)
     │   │   ├── PaymentEvent.java             # Change of a payment status (for "Last transactions")
+    │   │   ├── Restaurant.java               # Restaurant (name, location, contact book entry)
     │   │   ├── SelectionItem.java            # Links UserOrderSelection to Item + picked options + comment + quantity
     │   │   ├── Song.java                     # Song for the jukebox (title, date, play count)
     │   │   ├── UserOrderSelection.java       # User's selection for an order
@@ -996,6 +1036,7 @@ Yatta-Yam-Yam/
     │   │   ├── MenuAttachmentRepository.java
     │   │   ├── OrderNoteRepository.java
     │   │   ├── PaymentEventRepository.java
+    │   │   ├── RestaurantRepository.java
     │   │   ├── SelectionItemRepository.java
     │   │   ├── SongRepository.java
     │   │   └── UserOrderSelectionRepository.java
@@ -1008,6 +1049,7 @@ Yatta-Yam-Yam/
     │       ├── OrderNoteService.java         # Notes: save, delete, visibility
     │       ├── OrderService.java             # Order logic, cost calculation, payments
     │       ├── PaymentCalculatorService.java # Data for the payment calculator (read-only)
+    │       ├── RestaurantService.java        # Restaurants: save with contact, duplicates, assign older orders
     │       ├── SongService.java              # Songs: check and store files, playlist of a link, play count
     │       ├── TransactionService.java       # Data for "Last transactions" (read-only)
     │       ├── WrappedService.java           # Figures for the year-end review
@@ -1067,6 +1109,7 @@ Yatta-Yam-Yam/
         │       ├── pelmeni.js                # Pelmeni visitors: spoon surfer, dumpling parade, fork
         │       ├── pokemon.js                # Pokémon visitors: made-up pixel lunch monsters, roast chicken, cartridge
         │       ├── pizza.js                  # Pizza visitors: flying pizza, pizza slice, pizzaiolo
+        │       ├── restaurant-select.js      # Restaurant choice in the order form: "New restaurant…", duplicate hint, location first
         │       ├── symbolics.js              # Symbolics mode: a working command line with Tab completion
         │       ├── symbolics-apps.js         # Programs of the command line: GREP, TOP, PS, NEOFETCH, VIM, SL, ...
         │       ├── symbolics-chat.js         # The #lunch chat (CHAT, WALL, WHO) and the kitchen bot (TALK)
@@ -1092,6 +1135,9 @@ Yatta-Yam-Yam/
             ├── menu-import.html              # Menu import: choose source, review result
             ├── contacts.html                 # Contact book (list with location filter)
             ├── contact-edit.html             # Create / edit contact
+            ├── restaurants.html              # Restaurants (list with location filter)
+            ├── restaurant-edit.html          # Create / edit restaurant (with contact book entry)
+            ├── restaurant-assign.html        # Hidden page: give older orders their restaurant
             ├── itemlists.html                # Hidden page: all menu lists with their use + visibility toggle
             ├── itemlist-edit.html            # Hidden page: edit one menu list without an order
             ├── links.html                    # Hidden page: overview of all hidden pages and features
@@ -1108,6 +1154,7 @@ Yatta-Yam-Yam/
                 ├── open-debt-badge.html      # Red badge with the open amount next to the name
                 ├── payment-calculator.html   # "Payment calculator" dialog on the dashboard
                 ├── payment-method.html       # Badge for a payment method (PayPal, Wero, Cash)
+                ├── restaurant-select.html    # Restaurant choice (grouped by location, "New restaurant…")
                 ├── theme.html                # <head> include: theme scripts and styles, the jukebox, in January the Wrapped hint
                 └── weekdays.html             # Mon–Sun weekday buttons for items, "Tue only" badge
 ```
@@ -1204,7 +1251,7 @@ A hidden third look styled after symbolics.com, the first .com domain ever regis
   - **Help:** `HELP`, `--help`, `-h` and `/?` list the commands; `<command> --help` shows the short help (usage, purpose, other names), `MAN <command>` the manual page in the classic layout – also for commands `HELP` doesn't list. The commands live in a registry (`define()` with usage, purpose, manual text, a row for `HELP`, argument completion, `hidden` for the surprises); Tab completes every command that isn't hidden, your aliases and, for `MAN`, `THEME` and `DIR`, the argument as well.
   - **Shell comforts:** `|` sends one command's output to the next (`HISTORY | GREP OPEN`, `LS -LA | GREP LRWX`, `FORTUNE | COWSAY | LOLCAT`; commands that load data first are waited for). `HISTORY` (`-C` clears), `!!`, `!N`, `!-N`, `!text`; Ctrl+R searches the history backwards (`(REVERSE-I-SEARCH)`), Ctrl+L clears, Ctrl+C cancels the input or a running program (without selected text; with a selection it copies as usual). `ALIAS LL='LS -LA'`, `ALIAS`, `UNALIAS <name>`/`-A`; aliases stay in the browser (`localStorage`, `yy-terminal-aliases`).
   - **Programs** (`static/js/symbolics-apps.js`, through `window.yySymbolics.define()`; nothing new is needed from the server – what they show comes from the page or from pages of the app fetched in the background):
-    - Listed in `HELP`: `GREP <text>` (alias `FIND`; highlights every match with the CSS Custom Highlight API without touching the DOM, Enter on an empty line jumps on, `GREP` alone clears; after `|` it filters lines), `ORDER <place>` (opens "New Order" with the place filled in), `PS` and `TOP`/`HTOP` (the dashboard's orders as processes: PID = order number, %CPU = participants; `TOP` full screen, refreshed every 5 s, Up/Down select, Enter opens, K "kills", Q quits), `OWE` (what you still have to pay, from the list on the start page), `CALC <sum>` (alias `BC`; + - * / % ^ and brackets without `eval`, comma as decimal point; alone it opens the payment calculator), `THEME [LIST|<look>]` (previews a look via `?theme=`), `NEOFETCH` (system information with an ASCII logo).
+    - Listed in `HELP`: `GREP <text>` (alias `FIND`; highlights every match with the CSS Custom Highlight API without touching the DOM, Enter on an empty line jumps on, `GREP` alone clears; after `|` it filters lines), `ORDER <place>` (opens "New Order" with that restaurant picked, or "New restaurant…" with the name filled in), `PS` and `TOP`/`HTOP` (the dashboard's orders as processes: PID = order number, %CPU = participants; `TOP` full screen, refreshed every 5 s, Up/Down select, Enter opens, K "kills", Q quits), `OWE` (what you still have to pay, from the list on the start page), `CALC <sum>` (alias `BC`; + - * / % ^ and brackets without `eval`, comma as decimal point; alone it opens the payment calculator), `THEME [LIST|<look>]` (previews a look via `?theme=`), `NEOFETCH` (system information with an ASCII logo).
     - Hidden, for admins: `VIM`/`VI` (a full-screen editor with normal, insert and command mode; the only ways out are `:q!`, `:wq`, `ZZ`, `ZQ` – or a button on phones; wanderers get hints up to the Stack Overflow quote; `NANO`/`EMACS` open Vim too, with a jab), `SL` (a steam train crosses the screen, Ctrl+C has no effect), `CMATRIX` (matrix rain with "WAKE UP, …"), `REBOOT` (a BIOS boot screen, then the page reloads), `SHUTDOWN` (shuts down to "It's now safe to turn off your computer."), `UPTIME`, `PING <host>` (round trips in minutes, Ctrl+C stops), `KILL`, `RM`, `MAKE` (`make love` → "NOT WAR?", `make coffee` → 418), `SSH`, `FORTUNE`, `COWSAY`, `LOLCAT`, `JUKEBOX` (see [Jukebox](#easter-egg-type-jukebox)), plus `XYZZY` and `HELLO`.
     - Screensaver: after 10 minutes without input (tab visible, no dialog open, not with `prefers-reduced-motion`) the matrix rain comes; any key, mouse or touch movement ends it.
     - Full-screen programs are a layer above everything inside the command line, get the keys (the page and the `symbolics` call word don't) and hand the focus back to the line when they close.

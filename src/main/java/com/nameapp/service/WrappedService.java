@@ -23,6 +23,10 @@ import java.util.stream.Collectors;
  * Only orders dated in that year that are CLOSED or ARCHIVED count (their amounts
  * are final), and only if somebody took part: on item orders everyone with at least
  * one item, on cost splits everyone who joined (see OrderService.isParticipant).
+ *
+ * Places are counted by restaurant, not by the name an order was given. Orders from
+ * before restaurants existed count by the place typed in until they get a restaurant
+ * on the hidden page /restaurants/assign.
  */
 @Service
 @Transactional(readOnly = true)
@@ -154,7 +158,7 @@ public class WrappedService {
                 itemOrders++;
                 itemOrderFood = itemOrderFood.add(f.food);
             }
-            places.add(f.order.getPlaceName(), 1, null);
+            places.add(f.order.getRestaurantName(), 1, null);
             weekdays.add(weekdayName(f.order.getOrderDate()), 1, null);
             months.add(monthName(f.order.getOrderDate()), 1, null);
 
@@ -162,7 +166,7 @@ public class WrappedService {
                 people.add(sel.getUser().getId());
                 for (SelectionItem si : sel.getItems()) {
                     stats.dishCount += si.getQuantity();
-                    products.add(si.getItem().getName(), si.getQuantity(), f.order.getPlaceName(), variantOf(si));
+                    products.add(si.getItem().getName(), si.getQuantity(), f.order.getRestaurantName(), variantOf(si));
                 }
             }
             if (stats.biggestOrder == null || f.participants.size() > stats.biggestOrderPeople) {
@@ -233,12 +237,12 @@ public class WrappedService {
             if (order.getLocation() != null) {
                 locationCounts.merge(order.getLocation(), 1, Integer::sum);
             }
-            places.add(order.getPlaceName(), 1, null);
+            places.add(order.getRestaurantName(), 1, null);
             weekdays.add(weekdayName(order.getOrderDate()), 1, null);
             months.add(monthName(order.getOrderDate()), 1, null);
             for (SelectionItem si : mine.getItems()) {
                 me.dishCount += si.getQuantity();
-                items.add(si.getItem().getName(), si.getQuantity(), order.getPlaceName(), variantOf(si));
+                items.add(si.getItem().getName(), si.getQuantity(), order.getRestaurantName(), variantOf(si));
             }
         }
 

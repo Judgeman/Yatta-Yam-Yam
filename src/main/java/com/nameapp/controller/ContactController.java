@@ -5,6 +5,7 @@ import com.nameapp.model.Contact;
 import com.nameapp.model.FoodOrder;
 import com.nameapp.service.AppUserService;
 import com.nameapp.service.ContactService;
+import com.nameapp.service.RestaurantService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -18,10 +19,13 @@ import java.util.*;
 public class ContactController {
 
     private final ContactService contactService;
+    private final RestaurantService restaurantService;
     private final AppUserService userService;
 
-    public ContactController(ContactService contactService, AppUserService userService) {
+    public ContactController(ContactService contactService, RestaurantService restaurantService,
+                             AppUserService userService) {
         this.contactService = contactService;
+        this.restaurantService = restaurantService;
         this.userService = userService;
     }
 
@@ -73,6 +77,8 @@ public class ContactController {
 
         model.addAttribute("user", user.get());
         model.addAttribute("contacts", contacts);
+        // Restaurants whose address and numbers are kept in an entry
+        model.addAttribute("restaurantsByContact", restaurantService.getByContact());
         model.addAttribute("locations", FoodOrder.Location.values());
         model.addAttribute("selectedLocation", locationFilter != null ? locationFilter.name() : null);
         // Lets the edit form bring the user back to the same filtered list
@@ -90,6 +96,7 @@ public class ContactController {
 
         model.addAttribute("user", user.get());
         model.addAttribute("contact", new Contact());
+        model.addAttribute("restaurants", List.of());
         model.addAttribute("locations", FoodOrder.Location.values());
         model.addAttribute("returnTo", safeReturnTo(returnTo));
         return "contact-edit";
@@ -128,6 +135,7 @@ public class ContactController {
 
         model.addAttribute("user", user.get());
         model.addAttribute("contact", contact.get());
+        model.addAttribute("restaurants", restaurantService.getByContact().getOrDefault(id, List.of()));
         model.addAttribute("locations", FoodOrder.Location.values());
         model.addAttribute("returnTo", safeReturnTo(returnTo));
         return "contact-edit";

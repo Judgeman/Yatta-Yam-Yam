@@ -85,6 +85,13 @@
                             <i class="bi bi-geo-alt"></i>
                             <span th:text="${#strings.capitalize(#strings.toLowerCase(contact.location.name()))}">Location</span>
                         </span>
+                        <!-- Restaurants whose address and numbers are kept here -->
+                        <a th:each="r : ${restaurantsByContact[contact.id]} ?: ${ {} }"
+                           th:href="@{'/restaurants/' + ${r.id} + '/edit'(returnTo=${returnTo})}"
+                           class="badge bg-primary-subtle text-primary-emphasis border text-decoration-none"
+                           th:title="'Restaurant ' + ${r.name}">
+                            <i class="bi bi-shop"></i> <span th:text="${r.name}">Restaurant</span>
+                        </a>
                     </div>
                     <div th:if="${contact.address != null}" class="text-muted small mt-1">
                         <i class="bi bi-house"></i>

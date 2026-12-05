@@ -18,6 +18,9 @@
         <a class="navbar-brand fw-bold" th:href="@{/orders/dashboard}">Yatta-Yam-Yam</a>
         <!-- flex-wrap: on narrow phones the buttons move to a second line instead of overflowing -->
         <div class="d-flex align-items-center justify-content-end flex-wrap row-gap-2 gap-3">
+            <a th:href="@{/restaurants}" class="btn btn-outline-light btn-sm" title="Restaurants">
+                <i class="bi bi-shop"></i> Restaurants
+            </a>
             <a th:href="@{/contacts}" class="btn btn-outline-light btn-sm" title="Contacts">
                 <i class="bi bi-person-rolodex"></i> Contacts
             </a>
@@ -92,7 +95,10 @@
                         <span class="text-muted small"
                               th:text="${#temporals.format(order.orderDate,'dd MMM yyyy')}">Date</span>
                     </div>
-                    <h5 class="fw-bold mb-1" th:text="${order.placeName}">Place</h5>
+                    <h5 class="fw-bold mb-1" th:text="${order.restaurantName}">Restaurant</h5>
+                    <div th:if="${order.orderName != null}" class="text-primary fw-semibold small mb-1">
+                        <i class="bi bi-bookmark-star"></i> <span th:text="${order.orderName}">Christmas order</span>
+                    </div>
                     <div th:if="${order.splitOrder}" class="mb-1">
                         <span class="badge bg-body-tertiary text-body-emphasis border"><i class="bi bi-people"></i> Cost split</span>
                     </div>

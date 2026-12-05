@@ -1,0 +1,349 @@
+package com.nameapp.service;
+
+import com.nameapp.model.Contact;
+import com.nameapp.model.FoodOrder;
+import com.nameapp.model.Restaurant;
+import com.nameapp.repository.ContactRepository;
+import com.nameapp.repository.FoodOrderRepository;
+import com.nameapp.repository.RestaurantRepository;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.text.Normalizer;
+import java.util.*;
+import java.util.stream.Collectors;
+
+/**
+ * Restaurants: where orders are placed. One restaurant per name and location, so
+ * "Pizza Palace" and "pizza  palace" can't become two. Address and phone numbers
+ * live in the linked phone book entry (Contact).
+ *
+ * Orders from before restaurants existed have none and keep the place typed in by
+ * hand until someone assigns a restaurant on the hidden page /restaurants/assign.
+ */
+@Service
+@Transactional
+public class RestaurantService {
+
+    /** Form value of the phone book choice: create an entry from the details entered. */
+    public static final String NEW_CONTACT = "new";
+    /** Form value of the phone book choice: no entry (an existing one stays in the phone book). */
+    public static final String NO_CONTACT = "none";
+
+    private final RestaurantRepository restaurantRepo;
+    private final FoodOrderRepository orderRepo;
+    private final ContactRepository contactRepo;
+
+    public RestaurantService(RestaurantRepository restaurantRepo, FoodOrderRepository orderRepo,
+                             ContactRepository contactRepo) {
+        this.restaurantRepo = restaurantRepo;
+        this.orderRepo = orderRepo;
+        this.contactRepo = contactRepo;
+    }
+
+    /** A restaurant that can't be saved like this; the message is shown to the user. */
+    public static class RestaurantException extends RuntimeException {
+        public RestaurantException(String message) {
+            super(message);
+        }
+    }
+
+    // ── Reading ───────────────────────────────────────────────────────────────
+
+    /** All restaurants by name (case ignored). */
+    public List<Restaurant> getAll() {
+        List<Restaurant> all = new ArrayList<>(restaurantRepo.findAll());
+        all.sort(BY_NAME);
+        return all;
+    }
+
+    static final Comparator<Restaurant> BY_NAME = Comparator
+            .comparing((Restaurant r) -> Restaurant.normalize(r.getName()))
+            .thenComparing(r -> r.getLocation() != null ? r.getLocation().ordinal() : Integer.MAX_VALUE);
+
+    /** All restaurants by location (Kassel, Frankfurt, then those without one), each by name. */
+    public Map<String, List<Restaurant>> getAllByLocation() {
+        Map<String, List<Restaurant>> groups = new LinkedHashMap<>();
+        for (FoodOrder.Location location : FoodOrder.Location.values()) {
+            groups.put(Restaurant.locationName(location), new ArrayList<>());
+        }
+        for (Restaurant r : getAll()) {
+            groups.computeIfAbsent(r.getLocationName() != null ? r.getLocationName() : "Other", k -> new ArrayList<>())
+                    .add(r);
+        }
+        groups.values().removeIf(List::isEmpty);
+        return groups;
+    }
+
+    public Optional<Restaurant> find(Long id) {
+        return id == null ? Optional.empty() : restaurantRepo.findById(id);
+    }
+
+    /** The restaurant with this name at this location, case and spaces ignored. */
+    public Optional<Restaurant> findByName(String name, FoodOrder.Location location) {
+        String key = Restaurant.normalize(name);
+        return restaurantRepo.findAll().stream()
+                .filter(r -> r.getLocation() == location && Restaurant.normalize(r.getName()).equals(key))
+                .findFirst();
+    }
+
+    /**
+     * For an order without restaurant: the restaurant its place text stands for, if one
+     * is called (nearly) the same, preferably at the order's location.
+     */
+    public Optional<Restaurant> suggestFor(FoodOrder order) {
+        if (order.getPlaceName() == null || order.getPlaceName().isBlank()) return Optional.empty();
+        String key = groupKey(order.getPlaceName().trim());
+        List<Restaurant> matches = getAll().stream()
+                .filter(r -> groupKey(r.getName()).equals(key))
+                .collect(Collectors.toList());
+        return matches.stream().filter(r -> r.getLocation() == order.getLocation()).findFirst()
+                .or(() -> matches.stream().findFirst());
+    }
+
+    /** Number of orders per restaurant id; restaurants without orders are missing. */
+    public Map<Long, Long> getOrderCounts() {
+        Map<Long, Long> counts = new HashMap<>();
+        for (Object[] row : orderRepo.countOrdersPerRestaurant()) {
+            counts.put((Long) row[0], (Long) row[1]);
+        }
+        return counts;
+    }
+
+    /** Restaurants per phone book entry id, for the badges in the phone book. */
+    public Map<Long, List<Restaurant>> getByContact() {
+        return getAll().stream()
+                .filter(r -> r.getContact() != null)
+                .collect(Collectors.groupingBy(r -> r.getContact().getId(), LinkedHashMap::new, Collectors.toList()));
+    }
+
+    // ── Creating and changing ─────────────────────────────────────────────────
+
+    /**
+     * The restaurant with this name at this location, created if there is none yet.
+     * Used where a restaurant is named on the fly: the order form and the hidden page.
+     */
+    public Restaurant findOrCreate(String name, FoodOrder.Location location) {
+        String clean = Restaurant.clean(name);
+        if (clean.isEmpty()) throw new RestaurantException("Enter the restaurant's name.");
+        return findByName(clean, location)
+                .orElseGet(() -> restaurantRepo.save(new Restaurant(clean, location)));
+    }
+
+    /**
+     * Saves the restaurant form. contactChoice says where address and phone numbers go:
+     * NEW_CONTACT creates a phone book entry from them (only if something was entered),
+     * NO_CONTACT unlinks the entry (it stays in the phone book), and the id of an entry
+     * links that one. detailsFor is the choice the address and phone fields were filled
+     * for (the form's script sets it): only then are they written to the entry, so
+     * picking another entry can't overwrite it with the details of the previous one.
+     */
+    public Restaurant save(Restaurant restaurant, String name, FoodOrder.Location location,
+                           String contactChoice, String detailsFor, String address, List<String> phoneNumbers) {
+        String clean = Restaurant.clean(name);
+        if (clean.isEmpty()) throw new RestaurantException("Enter the restaurant's name.");
+        if (location == null) throw new RestaurantException("Choose the restaurant's location.");
+        findByName(clean, location)
+                .filter(other -> !other.getId().equals(restaurant.getId()))
+                .ifPresent(other -> {
+                    throw new RestaurantException("There already is a restaurant called \"" + other.getName()
+                            + "\" in " + other.getLocationName() + ".");
+                });
+
+        restaurant.setName(clean);
+        restaurant.setLocation(location);
+
+        String choice = contactChoice == null || contactChoice.isBlank() ? NEW_CONTACT : contactChoice.trim();
+        String cleanAddress = address != null && !address.isBlank() ? address.trim() : null;
+        List<String> numbers = phoneNumbers == null ? List.of() : phoneNumbers.stream()
+                .filter(p -> p != null && !p.isBlank())
+                .map(String::trim)
+                .collect(Collectors.toList());
+        boolean detailsMatch = choice.equals(detailsFor);
+
+        if (choice.equals(NO_CONTACT)) {
+            restaurant.setContact(null);
+        } else if (choice.equals(NEW_CONTACT)) {
+            if (detailsMatch && (cleanAddress != null || !numbers.isEmpty())) {
+                Contact contact = new Contact();
+                contact.setName(clean);
+                contact.setLocation(location);
+                contact.setAddress(cleanAddress);
+                contact.getPhoneNumbers().addAll(numbers);
+                restaurant.setContact(contactRepo.save(contact));
+            } else {
+                restaurant.setContact(null);
+            }
+        } else {
+            Contact contact = parseId(choice).flatMap(contactRepo::findById)
+                    .orElseThrow(() -> new RestaurantException("That phone book entry doesn't exist any more."));
+            if (detailsMatch) {
+                contact.setAddress(cleanAddress);
+                contact.getPhoneNumbers().clear();
+                contact.getPhoneNumbers().addAll(numbers);
+                contactRepo.save(contact);
+            }
+            restaurant.setContact(contact);
+        }
+        return restaurantRepo.save(restaurant);
+    }
+
+    private static Optional<Long> parseId(String value) {
+        try {
+            return Optional.of(Long.parseLong(value));
+        } catch (NumberFormatException e) {
+            return Optional.empty();
+        }
+    }
+
+    public boolean hasOrders(Restaurant restaurant) {
+        return orderRepo.existsByRestaurant(restaurant);
+    }
+
+    /** Deletes a restaurant without orders; its phone book entry stays. */
+    public void delete(Restaurant restaurant) {
+        if (hasOrders(restaurant)) {
+            throw new RestaurantException("\"" + restaurant.getName()
+                    + "\" still has orders. Move them to another restaurant first.");
+        }
+        restaurantRepo.delete(restaurant);
+    }
+
+    /** Called before a phone book entry is deleted: its restaurants keep going without it. */
+    public void unlinkContact(Long contactId) {
+        for (Restaurant r : restaurantRepo.findByContact_Id(contactId)) {
+            r.setContact(null);
+            restaurantRepo.save(r);
+        }
+    }
+
+    // ── Assigning restaurants to orders (hidden page) ─────────────────────────
+
+    /**
+     * Gives these orders the restaurant. Orders without one so far lose the place typed
+     * in by hand, unless keepOldText: then it becomes the order's name (if it says more
+     * than the restaurant's name). Orders that already had a restaurant keep their name.
+     * Returns how many orders changed.
+     */
+    public int assign(Collection<Long> orderIds, Restaurant restaurant, boolean keepOldText) {
+        int changed = 0;
+        for (FoodOrder order : orderRepo.findAllById(orderIds)) {
+            if (order.getRestaurant() == null) {
+                order.setPlaceName(keepOldText ? FoodOrder.cleanOrderName(order.getPlaceName(), restaurant) : null);
+            } else if (order.getRestaurant().getId().equals(restaurant.getId())) {
+                continue;
+            }
+            order.setRestaurant(restaurant);
+            orderRepo.save(order);
+            changed++;
+        }
+        return changed;
+    }
+
+    public List<FoodOrder> getOrders(Restaurant restaurant) {
+        return orderRepo.findByRestaurantOrderByOrderDateDescIdDesc(restaurant);
+    }
+
+    /**
+     * Orders without restaurant, grouped by what was typed in: "Pizza Palace",
+     * "pizza palace" and "PizzaPalace" form one group. Biggest groups first.
+     */
+    public List<PlaceGroup> getOrdersWithoutRestaurant() {
+        List<Restaurant> restaurants = getAll();
+        Map<String, PlaceGroup> groups = new LinkedHashMap<>();
+        for (FoodOrder order : orderRepo.findByRestaurantIsNullOrderByOrderDateDescIdDesc()) {
+            String text = order.getPlaceName() != null ? order.getPlaceName().trim() : "";
+            groups.computeIfAbsent(groupKey(text), k -> new PlaceGroup()).add(order, text);
+        }
+        List<PlaceGroup> result = new ArrayList<>(groups.values());
+        for (PlaceGroup group : result) {
+            group.finish(restaurants);
+        }
+        result.sort(Comparator.comparingInt((PlaceGroup g) -> -g.getOrders().size())
+                .thenComparing(g -> Restaurant.normalize(g.getLabel())));
+        return result;
+    }
+
+    /**
+     * The key that puts different spellings together: lower case, umlauts written out
+     * ("Döner" = "Doener"), accents dropped, only letters and digits.
+     */
+    static String groupKey(String text) {
+        String t = text.toLowerCase(Locale.ROOT)
+                .replace("ä", "ae").replace("ö", "oe").replace("ü", "ue").replace("ß", "ss");
+        t = Normalizer.normalize(t, Normalizer.Form.NFD).replaceAll("\\p{M}", "");
+        String compact = t.replaceAll("[^\\p{L}\\p{N}]", "");
+        return compact.isEmpty() ? Restaurant.normalize(text) : compact;
+    }
+
+    /** Orders without restaurant that were typed in (nearly) the same way. */
+    public static class PlaceGroup {
+        private final List<FoodOrder> orders = new ArrayList<>();
+        private final Map<String, Integer> spellings = new LinkedHashMap<>();
+        private final Map<FoodOrder.Location, Integer> locations = new EnumMap<>(FoodOrder.Location.class);
+        private List<String> spellingsByCount = List.of();
+        private FoodOrder.Location location;
+        private Restaurant suggestion;
+
+        void add(FoodOrder order, String text) {
+            orders.add(order);
+            spellings.merge(text, 1, Integer::sum);
+            if (order.getLocation() != null) locations.merge(order.getLocation(), 1, Integer::sum);
+        }
+
+        // Most common spelling and location first; a restaurant that matches the text
+        // (at the group's location if there is one there) is suggested
+        void finish(List<Restaurant> restaurants) {
+            spellingsByCount = spellings.entrySet().stream()
+                    .sorted(Map.Entry.<String, Integer>comparingByValue().reversed())
+                    .map(Map.Entry::getKey)
+                    .collect(Collectors.toList());
+            location = locations.entrySet().stream()
+                    .max(Map.Entry.comparingByValue())
+                    .map(Map.Entry::getKey)
+                    .orElse(null);
+            String key = groupKey(getLabel());
+            List<Restaurant> matches = restaurants.stream()
+                    .filter(r -> groupKey(r.getName()).equals(key))
+                    .collect(Collectors.toList());
+            suggestion = matches.stream().filter(r -> r.getLocation() == location).findFirst()
+                    .orElse(matches.isEmpty() ? null : matches.get(0));
+        }
+
+        public List<FoodOrder> getOrders() { return orders; }
+        /** The spelling used most, e.g. "Pizza Palace". */
+        public String getLabel() { return spellingsByCount.isEmpty() ? "" : spellingsByCount.get(0); }
+        /** Every spelling, most used first. */
+        public List<String> getSpellings() { return spellingsByCount; }
+        public int getSpellingCount(String spelling) { return spellings.getOrDefault(spelling, 0); }
+        /** The location most of the orders were at; null if none had one. */
+        public FoodOrder.Location getLocation() { return location; }
+        /** A restaurant whose name matches the text, or null. */
+        public Restaurant getSuggestion() { return suggestion; }
+        public List<Long> getOrderIds() { return orders.stream().map(FoodOrder::getId).collect(Collectors.toList()); }
+    }
+
+    /** Restaurants with their orders (newest first), for moving orders on the hidden page. */
+    public List<RestaurantOrders> getOrdersByRestaurant() {
+        Map<Long, List<FoodOrder>> byRestaurant = orderRepo.findAll().stream()
+                .filter(o -> o.getRestaurant() != null)
+                .sorted(Comparator.comparing(FoodOrder::getOrderDate).thenComparing(FoodOrder::getId).reversed())
+                .collect(Collectors.groupingBy(o -> o.getRestaurant().getId(), LinkedHashMap::new, Collectors.toList()));
+        return getAll().stream()
+                .map(r -> new RestaurantOrders(r, byRestaurant.getOrDefault(r.getId(), List.of())))
+                .collect(Collectors.toList());
+    }
+
+    public static class RestaurantOrders {
+        private final Restaurant restaurant;
+        private final List<FoodOrder> orders;
+
+        RestaurantOrders(Restaurant restaurant, List<FoodOrder> orders) {
+            this.restaurant = restaurant;
+            this.orders = orders;
+        }
+
+        public Restaurant getRestaurant() { return restaurant; }
+        public List<FoodOrder> getOrders() { return orders; }
+    }
+}

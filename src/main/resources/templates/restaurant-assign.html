@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8"/>
+    <link rel="icon" type="image/svg+xml" href="/images/favicon.svg"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1"/>
+    <title>Assign Restaurants – Yatta-Yam-Yam</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"/>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css"/>
+    <link rel="stylesheet" th:href="@{/css/style.css}"/>
+    <link rel="stylesheet" th:href="@{/css/dashboard.css}"/>
+    <th:block th:replace="~{fragments/theme :: head}"></th:block>
+    <style>
+        .assign-orders { max-height: 22rem; overflow-y: auto; }
+        .assign-orders td, .assign-orders th { white-space: nowrap; }
+        .assign-orders td.assign-text { white-space: normal; }
+        details.assign-restaurant > summary { cursor: pointer; list-style: none; }
+        details.assign-restaurant > summary::-webkit-details-marker { display: none; }
+        details.assign-restaurant[open] > summary .bi-chevron-right { transform: rotate(90deg); }
+        details.assign-restaurant > summary .bi-chevron-right { transition: transform .15s; display: inline-block; }
+    </style>
+</head>
+<body>
+
+<nav class="navbar navbar-expand-lg navbar-dark sticky-top">
+    <div class="container">
+        <a class="navbar-brand fw-bold" th:href="@{/orders/dashboard}">Yatta-Yam-Yam</a>
+    </div>
+</nav>
+
+<!-- Hidden page (not linked anywhere, listed on /links): give the orders from before
+     restaurants existed their restaurant, and move orders between restaurants. -->
+<div class="container py-4" style="max-width: 960px;">
+    <div class="d-flex justify-content-between align-items-center gap-3 mb-3">
+        <div>
+            <h2 class="fw-bold mb-1"><i class="bi bi-shop-window"></i> Assign Restaurants</h2>
+            <p class="text-muted mb-0">
+                Orders from before restaurants existed only have the place typed in back then.
+                Give them their restaurant, so Wrapped and the statistics count them right.
+            </p>
+        </div>
+        <div class="d-flex gap-2 flex-shrink-0">
+            <a th:href="@{/restaurants(returnTo='/restaurants/assign')}" class="btn btn-outline-secondary btn-sm text-nowrap">
+                <i class="bi bi-shop"></i> Restaurants
+            </a>
+            <a th:href="@{/orders/dashboard}" class="btn btn-outline-secondary btn-sm text-nowrap">
+                <i class="bi bi-arrow-left"></i> Dashboard
+            </a>
+        </div>
+    </div>
+
+    <div th:if="${message != null}" class="alert alert-success py-2" role="status">
+        <i class="bi bi-check-circle"></i> <span th:text="${message}">Done.</span>
+    </div>
+    <div th:if="${error != null}" class="alert alert-danger py-2" role="alert">
+        <i class="bi bi-exclamation-triangle"></i> <span th:text="${error}">Error</span>
+    </div>
+
+    <!-- ── Orders without restaurant ─────────────────────────────────────── -->
+    <h5 class="fw-bold mt-4 mb-1">
+        Without restaurant
+        <span class="badge rounded-pill" th:classappend="${ordersWithoutRestaurant == 0} ? 'bg-success' : 'bg-warning text-dark'"
+              th:text="${ordersWithoutRestaurant}">0</span>
+    </h5>
+    <p class="text-muted small mb-3" th:if="${ordersWithoutRestaurant > 0}">
+        Grouped by what was typed in: spellings that differ only in capitals, spaces or dashes
+        are one group. All orders of a group are ticked; untick the ones that belong elsewhere
+        and assign them on their own afterwards.
+    </p>
+
+    <div th:if="${ordersWithoutRestaurant == 0}" class="alert alert-success">
+        <i class="bi bi-check2-circle"></i> Every order has its restaurant. 🎉
+    </div>
+
+    <div th:each="group, gi : ${groups}" class="card shadow-sm mb-3">
+        <form th:action="@{/restaurants/assign}" method="post" class="assign-form">
+            <div class="card-header d-flex flex-wrap align-items-baseline gap-2">
+                <span class="fw-bold fs-5" th:text="${group.label}">Pizza Palace</span>
+                <span class="text-muted small"
+                      th:text="${group.orders.size() == 1} ? '1 order' : ${group.orders.size()} + ' orders'">3 orders</span>
+                <span th:if="${group.location != null}" class="badge bg-body-tertiary text-body-emphasis border">
+                    <i class="bi bi-geo-alt"></i>
+                    <span th:text="${#strings.capitalize(#strings.toLowerCase(group.location.name()))}">Kassel</span>
+                </span>
+                <span th:if="${group.spellings.size() > 1}" class="small text-muted w-100">
+                    Typed as:
+                    <th:block th:each="sp, si : ${group.spellings}"><code th:text="${sp == '' ? '(empty)' : sp}">pizza palace</code><span
+                            th:text="' ×' + ${group.getSpellingCount(sp)}"> ×2</span><span th:unless="${si.last}">, </span></th:block>
+                </span>
+            </div>
+
+            <div class="card-body">
+                <details class="mb-3">
+                    <summary class="small text-muted">
+                        Show the orders <span class="text-body-secondary">(all ticked)</span>
+                    </summary>
+                    <div class="assign-orders mt-2">
+                        <table class="table table-sm align-middle mb-0">
+                            <thead>
+                            <tr>
+                                <th><input class="form-check-input" type="checkbox" data-check-all checked
+                                           aria-label="Tick all"/></th>
+                                <th>Date</th>
+                                <th>Typed in</th>
+                                <th class="d-none d-md-table-cell">Created by</th>
+                                <th class="d-none d-md-table-cell">Status</th>
+                                <th></th>
+                            </tr>
+                            </thead>
+                            <tbody>
+                            <tr th:each="order : ${group.orders}">
+                                <td><input class="form-check-input" type="checkbox" name="orderIds"
+                                           th:value="${order.id}" checked th:aria-label="'Order ' + ${order.id}"/></td>
+                                <td th:text="${#temporals.format(order.orderDate,'dd MMM yyyy')}">01 Dec 2026</td>
+                                <td class="assign-text">
+                                    <span th:text="${order.placeName}">pizza palace</span>
+                                    <span th:if="${order.splitOrder}" class="badge bg-body-tertiary text-body-emphasis border ms-1">
+                                        <i class="bi bi-people"></i> Cost split</span>
+                                    <span th:if="${order.location != null}" class="text-muted small ms-1"
+                                          th:text="${#strings.capitalize(#strings.toLowerCase(order.location.name()))}">Kassel</span>
+                                </td>
+                                <td class="d-none d-md-table-cell text-muted" th:text="${order.creator.name}">Anna</td>
+                                <td class="d-none d-md-table-cell text-muted small" th:text="${order.status.name()}">ARCHIVED</td>
+                                <td><a th:href="@{'/orders/' + ${order.id}}" target="_blank" class="small"
+                                       title="Open the order">#<span th:text="${order.id}">12</span></a></td>
+                            </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </details>
+
+                <div class="row g-2 align-items-end">
+                    <div class="col-md-5">
+                        <label class="form-label small fw-semibold mb-1" th:for="'restaurant-' + ${gi.index}">Restaurant</label>
+                        <select name="restaurantId" th:id="'restaurant-' + ${gi.index}" class="form-select assign-restaurant-select" required>
+                            <option value="" disabled th:selected="${group.suggestion == null and !restaurantGroups.empty}"
+                                    th:unless="${restaurantGroups.empty}">Choose…</option>
+                            <option value="new" th:selected="${group.suggestion == null and restaurantGroups.empty}">➕ New restaurant…</option>
+                            <th:block th:replace="~{fragments/restaurant-select :: options(${restaurantGroups}, ${group.suggestion != null ? group.suggestion.id : null})}"></th:block>
+                        </select>
+                    </div>
+                    <div class="col-md-4 assign-new" hidden>
+                        <label class="form-label small fw-semibold mb-1" th:for="'newName-' + ${gi.index}">Name</label>
+                        <input type="text" name="newRestaurantName" th:id="'newName-' + ${gi.index}" class="form-control"
+                               th:value="${group.label}" maxlength="100"/>
+                    </div>
+                    <div class="col-md-3 assign-new" hidden>
+                        <label class="form-label small fw-semibold mb-1" th:for="'newLoc-' + ${gi.index}">Location</label>
+                        <select name="newRestaurantLocation" th:id="'newLoc-' + ${gi.index}" class="form-select">
+                            <option th:each="loc : ${locations}" th:value="${loc.name()}"
+                                    th:selected="${group.location == loc}"
+                                    th:text="${#strings.capitalize(#strings.toLowerCase(loc.name()))}">Kassel</option>
+                        </select>
+                    </div>
+                </div>
+                <div th:if="${group.suggestion != null}" class="form-text">
+                    <i class="bi bi-magic"></i> Suggested, because the name matches.
+                </div>
+
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3">
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" name="keepOldText" value="true"
+                               th:id="'keep-' + ${gi.index}"/>
+                        <label class="form-check-label small" th:for="'keep-' + ${gi.index}">
+                            Keep the text as the order's name (for something like "Christmas order")
+                        </label>
+                    </div>
+                    <button type="submit" class="btn btn-primary">
+                        <i class="bi bi-check2"></i> Assign ticked orders
+                    </button>
+                </div>
+            </div>
+        </form>
+    </div>
+
+    <!-- ── Orders with restaurant: move them ─────────────────────────────── -->
+    <h5 class="fw-bold mt-5 mb-1">By restaurant</h5>
+    <p class="text-muted small mb-3">
+        Assigned the wrong one, or two restaurants that are really the same? Tick the orders and
+        move them. A restaurant without orders can be deleted.
+    </p>
+
+    <div th:if="${assigned.empty}" class="text-muted small">No restaurants yet.</div>
+
+    <div class="list-group shadow-sm mb-4" th:unless="${assigned.empty}">
+        <details th:each="entry, ei : ${assigned}" class="list-group-item assign-restaurant"
+                 th:with="r=${entry.restaurant}">
+            <summary class="d-flex flex-wrap align-items-center gap-2 py-1">
+                <i class="bi bi-chevron-right text-muted"></i>
+                <span class="fw-semibold" th:text="${r.name}">Pizza Palace</span>
+                <span th:if="${r.location != null}" class="badge bg-body-tertiary text-body-emphasis border"
+                      th:text="${r.locationName}">Kassel</span>
+                <span class="text-muted small ms-auto"
+                      th:text="${entry.orders.size() == 1} ? '1 order' : ${entry.orders.size()} + ' orders'">3 orders</span>
+            </summary>
+
+            <div class="pt-2 pb-1">
+                <form th:unless="${entry.orders.empty}" th:action="@{/restaurants/assign}" method="post" class="assign-form">
+                    <div class="assign-orders">
+                        <table class="table table-sm align-middle mb-2">
+                            <thead>
+                            <tr>
+                                <th><input class="form-check-input" type="checkbox" data-check-all aria-label="Tick all"/></th>
+                                <th>Date</th>
+                                <th>Name</th>
+                                <th class="d-none d-md-table-cell">Created by</th>
+                                <th></th>
+                            </tr>
+                            </thead>
+                            <tbody>
+                            <tr th:each="order : ${entry.orders}">
+                                <td><input class="form-check-input" type="checkbox" name="orderIds"
+                                           th:value="${order.id}" th:aria-label="'Order ' + ${order.id}"/></td>
+                                <td th:text="${#temporals.format(order.orderDate,'dd MMM yyyy')}">01 Dec 2026</td>
+                                <td class="assign-text">
+                                    <span th:text="${order.orderName}">Christmas order</span>
+                                    <span th:if="${order.splitOrder}" class="badge bg-body-tertiary text-body-emphasis border ms-1">
+                                        <i class="bi bi-people"></i> Cost split</span>
+                                </td>
+                                <td class="d-none d-md-table-cell text-muted" th:text="${order.creator.name}">Anna</td>
+                                <td><a th:href="@{'/orders/' + ${order.id}}" target="_blank" class="small"
+                                       title="Open the order">#<span th:text="${order.id}">12</span></a></td>
+                            </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="d-flex flex-wrap gap-2 align-items-end">
+                        <div class="flex-grow-1" style="min-width: 14rem;">
+                            <label class="form-label small fw-semibold mb-1" th:for="'move-' + ${ei.index}">Move ticked orders to</label>
+                            <select name="restaurantId" th:id="'move-' + ${ei.index}" class="form-select form-select-sm assign-restaurant-select" required>
+                                <option value="" disabled selected>Choose…</option>
+                                <option value="new">➕ New restaurant…</option>
+                                <th:block th:replace="~{fragments/restaurant-select :: options(${restaurantGroups}, null)}"></th:block>
+                            </select>
+                        </div>
+                        <div class="assign-new" hidden>
+                            <label class="form-label small fw-semibold mb-1" th:for="'moveName-' + ${ei.index}">Name</label>
+                            <input type="text" name="newRestaurantName" th:id="'moveName-' + ${ei.index}"
+                                   class="form-control form-control-sm" maxlength="100"/>
+                        </div>
+                        <div class="assign-new" hidden>
+                            <label class="form-label small fw-semibold mb-1" th:for="'moveLoc-' + ${ei.index}">Location</label>
+                            <select name="newRestaurantLocation" th:id="'moveLoc-' + ${ei.index}" class="form-select form-select-sm">
+                                <option th:each="loc : ${locations}" th:value="${loc.name()}"
+                                        th:selected="${r.location == loc}"
+                                        th:text="${#strings.capitalize(#strings.toLowerCase(loc.name()))}">Kassel</option>
+                            </select>
+                        </div>
+                        <button type="submit" class="btn btn-outline-primary btn-sm">
+                            <i class="bi bi-arrow-right"></i> Move
+                        </button>
+                    </div>
+                </form>
+
+                <form th:if="${entry.orders.empty}" th:action="@{'/restaurants/' + ${r.id} + '/delete'}" method="post"
+                      class="d-flex align-items-center gap-2"
+                      onsubmit="return confirm('Delete this restaurant? Its phone book entry stays.');">
+                    <input type="hidden" name="returnTo" value="/restaurants/assign"/>
+                    <span class="text-muted small">No orders.</span>
+                    <button type="submit" class="btn btn-outline-danger btn-sm">
+                        <i class="bi bi-trash"></i> Delete restaurant
+                    </button>
+                </form>
+            </div>
+        </details>
+    </div>
+
+    <div class="version-footer"><a th:href="@{/version}" th:text="'v' + ${@environment.getProperty('spring.application.version')}">v?</a></div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+    document.querySelectorAll('.assign-form').forEach(function (form) {
+        // "New restaurant…": show the fields for its name and location
+        const select = form.querySelector('.assign-restaurant-select');
+        function update() {
+            const isNew = select.value === 'new';
+            form.querySelectorAll('.assign-new').forEach(function (el) { el.hidden = !isNew; });
+            form.querySelector('[name="newRestaurantName"]').required = isNew;
+        }
+        select.addEventListener('change', update);
+        update();
+
+        // Tick or untick all orders of the table
+        const all = form.querySelector('[data-check-all]');
+        const boxes = form.querySelectorAll('input[name="orderIds"]');
+        all.addEventListener('change', function () {
+            boxes.forEach(function (box) { box.checked = all.checked; });
+        });
+        boxes.forEach(function (box) {
+            box.addEventListener('change', function () {
+                const ticked = [].filter.call(boxes, function (b) { return b.checked; }).length;
+                all.checked = ticked === boxes.length;
+                all.indeterminate = ticked > 0 && ticked < boxes.length;
+            });
+        });
+
+        // Nothing ticked: say so instead of sending the form
+        form.addEventListener('submit', function (e) {
+            if (![].some.call(boxes, function (b) { return b.checked; })) {
+                e.preventDefault();
+                alert('Tick at least one order.');
+            }
+        });
+    });
+</script>
+</body>
+</html>
