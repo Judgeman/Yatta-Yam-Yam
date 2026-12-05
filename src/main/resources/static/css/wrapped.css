@@ -658,3 +658,9 @@
     font-weight: 700;
     white-space: nowrap;
 }
+
+/* ── A list without places (the people who advanced the money: no ranking) ── */
+.wr-ranks-plain li::before {
+    content: "💛";
+    min-width: 28px;
+}

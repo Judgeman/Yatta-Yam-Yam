@@ -822,6 +822,11 @@ public class OrderService {
         return selection.getOrder().isSplitOrder() || !selection.getItems().isEmpty();
     }
 
+    /** Whether the user takes part in the order (see isParticipant). */
+    public boolean takesPart(FoodOrder order, AppUser user) {
+        return selectionRepo.findByOrderAndUser(order, user).map(this::isParticipant).orElse(false);
+    }
+
     /**
      * Split orders: total amount divided by the number of participants, rounded up
      * to the cent so the person who paid never ends up short. Null if no total is

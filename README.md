@@ -21,6 +21,7 @@ An internal web app for ordering food together. Everyone picks their dishes from
 - **Cost split** orders: one person buys everything and the total is split evenly
 - **Payments**: tip split per person, who advanced the money, payment via cash, PayPal or Wero, and a badge for what you still owe
 - **Locations** (Kassel and Frankfurt), statistics per person and a year-end review ("Wrapped")
+- **Little moments**: say thanks to whoever organised the order or advanced the money, take "the usual" in one click, and a few celebrations that come when they're earned
 - **Dark mode** and seasonal looks around the holidays
 
 …and a few hidden extras. They are described in the technical docs, if you don't mind spoilers.
