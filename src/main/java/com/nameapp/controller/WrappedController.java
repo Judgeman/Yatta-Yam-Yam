@@ -19,10 +19,12 @@ import java.util.Objects;
 import java.util.Optional;
 
 /**
- * Year-end review. /wrapped lists all past years with orders; /wrapped?year=2025
- * plays that year's story. Only completed years are offered (Wrapped 2026 from
- * 1 January 2027 on); the running, a future or an invalid year leads back to the list.
- * /wrapped?preview=on|off switches the test preview for this session (WrappedPreview).
+ * Year-end review. /wrapped lists all years with a review and orders; /wrapped?year=2025
+ * plays that year's story. Completed years are offered, the running one from mid-December
+ * on (Wrapped 2026 from 15 December 2026, with the orders so far; see
+ * WrappedService.isAvailable). The running year before 15 December, a future or an
+ * invalid year leads back to the list. /wrapped?preview=on|off switches the test
+ * preview for this session (WrappedPreview).
  */
 @Controller
 public class WrappedController {
@@ -52,16 +54,20 @@ public class WrappedController {
         LocalDate today = WrappedPreview.today(request);
         boolean preview = WrappedPreview.isOn(request);
         model.addAttribute("user", user.get());
-        // Preview: the running year is shown as if it were over (orders so far)
+        // Preview: the running year is shown as if it were already 15 December
         model.addAttribute("preview", preview);
+        // Years from this one on are still running: marked "so far" (see WrappedService.isRunning)
         model.addAttribute("realYear", LocalDate.now().getYear());
-        // No January hint on the Wrapped pages themselves (see fragments/theme.html)
+        // No hint on the Wrapped pages themselves (see fragments/theme.html)
         model.addAttribute("hideWrappedHint", true);
 
         if (yearParam == null || yearParam.isBlank()) {
             model.addAttribute("summaries", wrappedService.getYearSummaries(user.get(), today));
-            // Shown while there is no past year yet: the running year comes next
-            model.addAttribute("nextYear", today.getYear());
+            // Shown while there is no year with orders yet: the next year to open, and when
+            int nextYear = WrappedService.defaultYear(today) + 1;
+            model.addAttribute("nextYear", nextYear);
+            model.addAttribute("nextSeasonStart", WrappedService.seasonStart(nextYear));
+            model.addAttribute("en", Locale.ENGLISH);
             return "wrapped-years";
         }
         int year;

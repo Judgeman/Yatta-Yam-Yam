@@ -26,7 +26,9 @@
         <div class="wr-content wr-center">
             <div class="wr-kicker">Yatta-Yam-Yam Wrapped</div>
             <div class="wr-year" th:text="${wrapped.year}">2026</div>
-            <div th:if="${preview and wrapped.year >= realYear}" class="wr-pill">Preview &middot; orders so far</div>
+            <!-- The running year (from 15 December, or in the test preview): figures so far -->
+            <div th:if="${wrapped.year >= realYear}" class="wr-pill"
+                 th:text="${preview} ? 'Preview · orders so far' : 'Orders so far · final figures in January'">Orders so far</div>
             <p class="wr-lead">
                 A year of ordering together. Let's see what everyone ate &mdash;
                 and what you did, <strong th:text="${user.name}">Name</strong>.
@@ -366,7 +368,8 @@
                 <a th:href="@{/wrapped}" class="wr-btn wr-btn-solid">All years →</a>
             </div>
             <p class="wr-fine">
-                Closed and archived orders of <span th:text="${wrapped.year}">2026</span>.
+                Closed and archived orders of <span th:text="${wrapped.year}">2026</span><th:block
+                    th:if="${wrapped.year >= realYear}"> so far</th:block>.
                 Amounts include tip and cost shares, paid or not.
             </p>
         </div>
