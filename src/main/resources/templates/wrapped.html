@@ -148,7 +148,7 @@
                             <span class="wr-fact-icon">🎉</span>
                             <div><div class="wr-fact-label">Biggest feast</div>
                                 <div class="wr-fact-value"><span th:text="${loc.biggestOrderPeople} + ' people'">0 people</span>
-                                    <span class="wr-fact-extra" th:text="'· ' + ${loc.biggestOrder.placeName} + ', ' + ${#temporals.format(loc.biggestOrder.orderDate,'d MMM',en)}">· Place, 1 Jan</span></div></div>
+                                    <span class="wr-fact-extra" th:text="'· ' + ${loc.biggestOrder.title} + ', ' + ${#temporals.format(loc.biggestOrder.orderDate,'d MMM',en)}">· Place, 1 Jan</span></div></div>
                         </div>
                     </div>
                 </div>
@@ -261,12 +261,12 @@
                     <li>
                         <div class="wr-fact-label">First order</div>
                         <div class="wr-fact-value" th:text="${#temporals.format(me.firstOrder.orderDate,'EEEE, d MMMM',en)}">Monday, 5 January</div>
-                        <div class="wr-fact-extra" th:text="${me.firstOrder.placeName}">Place</div>
+                        <div class="wr-fact-extra" th:text="${me.firstOrder.title}">Place</div>
                     </li>
                     <li th:if="${me.orderCount > 1}">
                         <div class="wr-fact-label">Last order</div>
                         <div class="wr-fact-value" th:text="${#temporals.format(me.lastOrder.orderDate,'EEEE, d MMMM',en)}">Friday, 19 December</div>
-                        <div class="wr-fact-extra" th:text="${me.lastOrder.placeName}">Place</div>
+                        <div class="wr-fact-extra" th:text="${me.lastOrder.title}">Place</div>
                     </li>
                 </ol>
                 <div class="wr-facts">
@@ -300,7 +300,7 @@
                         <span class="wr-fact-icon">💸</span>
                         <div><div class="wr-fact-label">Biggest order</div>
                             <div class="wr-fact-value"><span th:text="'€' + ${#numbers.formatDecimal(me.biggestOrderAmount,1,'COMMA',2,'POINT')}">€0.00</span>
-                                <span class="wr-fact-extra" th:text="'· ' + ${me.biggestOrder.placeName} + ', ' + ${#temporals.format(me.biggestOrder.orderDate,'d MMM',en)}">· Place, 1 Jan</span></div></div>
+                                <span class="wr-fact-extra" th:text="'· ' + ${me.biggestOrder.title} + ', ' + ${#temporals.format(me.biggestOrder.orderDate,'d MMM',en)}">· Place, 1 Jan</span></div></div>
                     </div>
                     <div class="wr-fact" th:if="${me.tipGiven.signum() > 0}">
                         <span class="wr-fact-icon">🙏</span>

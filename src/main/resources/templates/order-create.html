@@ -53,18 +53,6 @@
             </div>
 
             <div class="mb-3">
-                <label class="form-label fw-semibold">Place Name</label>
-                <input type="text" name="placeName" id="placeName" class="form-control form-control-lg"
-                       placeholder="e.g. Pizza Palace" required maxlength="100"/>
-            </div>
-
-            <div class="mb-4">
-                <label class="form-label fw-semibold">Order Date</label>
-                <input type="date" name="orderDate" id="orderDate" class="form-control form-control-lg"
-                       th:value="${today}" required/>
-            </div>
-
-            <div class="mb-4">
                 <label class="form-label fw-semibold">Location</label>
                 <select name="location" class="form-select form-select-lg" required>
                     <option value="" disabled selected>Select location...</option>
@@ -72,6 +60,28 @@
                             th:value="${loc.name()}"
                             th:text="${#strings.capitalize(#strings.toLowerCase(loc.name()))}">Location</option>
                 </select>
+            </div>
+
+            <div class="mb-3">
+                <div th:if="${restaurantError != null}" class="alert alert-danger py-2" role="alert">
+                    <i class="bi bi-exclamation-triangle"></i> <span th:text="${restaurantError}">Choose a restaurant.</span>
+                </div>
+                <th:block th:replace="~{fragments/restaurant-select :: select(${restaurantGroups}, null)}"></th:block>
+            </div>
+
+            <div class="mb-3">
+                <label class="form-label fw-semibold" for="orderName">
+                    Name <span class="text-muted fw-normal small">(optional)</span>
+                </label>
+                <input type="text" name="orderName" id="orderName" class="form-control"
+                       placeholder="e.g. Christmas order" maxlength="100"/>
+                <small class="text-muted">Shown next to the restaurant, so everyone knows what this order is about.</small>
+            </div>
+
+            <div class="mb-4">
+                <label class="form-label fw-semibold">Order Date</label>
+                <input type="date" name="orderDate" id="orderDate" class="form-control form-control-lg"
+                       th:value="${today}" required/>
             </div>
 
             <!-- Cost split: optional total amount -->
@@ -212,6 +222,7 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script th:src="@{/js/restaurant-select.js}"></script>
 <script>
     document.getElementById('iAmPayingBtn').addEventListener('click', function () {
         document.getElementById('paidByName').value = this.dataset.username;
@@ -222,8 +233,8 @@
         const split = document.getElementById('typeSplit').checked;
         document.getElementById('itemListSection').style.display = split ? 'none' : '';
         document.getElementById('splitSection').style.display = split ? '' : 'none';
-        document.getElementById('placeName').placeholder = split
-            ? 'e.g. Breakfast at the office' : 'e.g. Pizza Palace';
+        document.getElementById('orderName').placeholder = split
+            ? 'e.g. Breakfast at the office' : 'e.g. Christmas order';
     }
     document.querySelectorAll('input[name="orderType"]').forEach(function (radio) {
         radio.addEventListener('change', updateOrderType);

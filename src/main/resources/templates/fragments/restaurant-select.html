@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<body>
+
+<!-- Restaurant of an order (create and edit form): pick one from the list, grouped by
+     location, or "New restaurant…" and type its name; the new restaurant is added at the
+     order's location when the form is saved. A model attribute newRestaurantName fills in
+     the name of the new one. Script: /js/restaurant-select.js -->
+<th:block th:fragment="select(groups, selectedId)">
+    <label class="form-label fw-semibold" for="restaurantId">Restaurant</label>
+    <select name="restaurantId" id="restaurantId" class="form-select form-select-lg" required>
+        <option th:unless="${groups.empty}" value="" disabled th:selected="${selectedId == null}">Choose a restaurant…</option>
+        <option value="new" th:selected="${groups.empty}">➕ New restaurant…</option>
+        <th:block th:replace="~{fragments/restaurant-select :: options(${groups}, ${selectedId})}"></th:block>
+    </select>
+    <div id="newRestaurantSection" class="mt-2" hidden>
+        <input type="text" name="newRestaurantName" id="newRestaurantName" class="form-control"
+               th:value="${newRestaurantName}" maxlength="100" placeholder="Name of the new restaurant, e.g. Pizza Palace" autocomplete="off"/>
+        <div class="form-text">
+            It's added at the order's location. Address and phone numbers can follow on the
+            <a th:href="@{/restaurants}" target="_blank">Restaurants</a> page.
+        </div>
+        <div class="form-text text-warning-emphasis" id="newRestaurantExists" hidden>
+            <i class="bi bi-info-circle"></i>
+            <span id="newRestaurantExistsText">Already in the list.</span>
+            <a href="#" id="newRestaurantPick">Choose it</a>
+        </div>
+    </div>
+</th:block>
+
+<!-- The restaurants as options, one group per location (also used on /restaurants/assign) -->
+<th:block th:fragment="options(groups, selectedId)">
+    <optgroup th:each="group : ${groups}" th:label="${group.key}"
+              th:attr="data-location=${#strings.toUpperCase(group.key)}">
+        <option th:each="r : ${group.value}" th:value="${r.id}" th:text="${r.name}"
+                th:selected="${selectedId != null and r.id == selectedId}"
+                th:attr="data-location=${r.location}, data-location-name=${r.locationName}">Pizza Palace</option>
+    </optgroup>
+</th:block>
+
+</body>
+</html>

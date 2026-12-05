@@ -23,9 +23,11 @@ public class ContactService {
     private static final String UPLOAD_DIR = "uploads/";
 
     private final ContactRepository contactRepo;
+    private final RestaurantService restaurantService;
 
-    public ContactService(ContactRepository contactRepo) {
+    public ContactService(ContactRepository contactRepo, RestaurantService restaurantService) {
         this.contactRepo = contactRepo;
+        this.restaurantService = restaurantService;
     }
 
     public List<Contact> getAllContacts() {
@@ -73,7 +75,9 @@ public class ContactService {
         return contactRepo.save(contact);
     }
 
+    // Restaurants with this entry keep going without address and phone numbers
     public void deleteContact(Long id) {
+        restaurantService.unlinkContact(id);
         contactRepo.deleteById(id);
     }
 }

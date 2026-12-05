@@ -243,9 +243,9 @@
 
     sh.define('ORDER', {
         args: true, rank: 41,
-        synopsis: 'ORDER [<PLACE>]', summary: 'start a new order, with the place filled in',
+        synopsis: 'ORDER [<PLACE>]', summary: 'start a new order, with the restaurant chosen',
         help: ['ORDER <PLACE>', 'START A NEW ORDER'],
-        man: ['Opens "New Order" and fills in the place, e.g. ORDER PIZZA PALACE.', 'Everything else you choose on the form as usual.'],
+        man: ['Opens "New Order" and chooses the restaurant, e.g. ORDER PIZZA PALACE.', 'A restaurant that is not in the list yet is filled in as a new one.', 'Everything else you choose on the form as usual.'],
         run: function (arg) {
             var place = unquote(arg);
             try {
@@ -268,11 +268,21 @@
         } catch (e) {
             return;
         }
-        var field = document.getElementById('placeName');
-        if (place && field && !field.value) {
-            field.value = place;
-            field.dispatchEvent(new Event('input', { bubbles: true }));
+        // The restaurant of that name if it is in the list, else a new one with that name
+        var select = document.getElementById('restaurantId');
+        if (!place || !select) return;
+        var wanted = clean(place).toLowerCase();
+        var known = [].filter.call(select.options, function (option) {
+            return option.dataset.location && clean(option.textContent).toLowerCase() === wanted;
+        })[0];
+        if (known) {
+            select.value = known.value;
+        } else {
+            select.value = 'new';
+            var field = document.getElementById('newRestaurantName');
+            if (field && !field.value) field.value = place;
         }
+        select.dispatchEvent(new Event('change', { bubbles: true }));
     }
 
     // ── PS, TOP, KILL: the open orders as processes ──

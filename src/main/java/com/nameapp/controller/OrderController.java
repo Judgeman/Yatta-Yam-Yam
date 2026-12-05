@@ -8,6 +8,7 @@ import com.nameapp.service.ContactService;
 import com.nameapp.service.OrderNoteService;
 import com.nameapp.service.OrderService;
 import com.nameapp.service.PaymentCalculatorService;
+import com.nameapp.service.RestaurantService;
 import com.nameapp.service.TransactionService;
 import com.nameapp.service.menuimport.MenuPrices;
 import jakarta.servlet.http.HttpServletRequest;
@@ -38,18 +39,20 @@ public class OrderController {
     private final PaymentCalculatorService paymentCalculatorService;
     private final OrderNoteService noteService;
     private final TransactionService transactionService;
+    private final RestaurantService restaurantService;
     private final ObjectMapper objectMapper;
 
     public OrderController(OrderService orderService, AppUserService userService,
                            ContactService contactService, PaymentCalculatorService paymentCalculatorService,
                            OrderNoteService noteService, TransactionService transactionService,
-                           ObjectMapper objectMapper) {
+                           RestaurantService restaurantService, ObjectMapper objectMapper) {
         this.orderService = orderService;
         this.userService = userService;
         this.contactService = contactService;
         this.paymentCalculatorService = paymentCalculatorService;
         this.noteService = noteService;
         this.transactionService = transactionService;
+        this.restaurantService = restaurantService;
         this.objectMapper = objectMapper;
     }
 
@@ -98,6 +101,27 @@ public class OrderController {
     // Items are managed on the order page; without an order there is no item page to return to
     private static String backToOrder(Long orderId) {
         return orderId != null ? "redirect:/orders/" + orderId : "redirect:/orders/dashboard";
+    }
+
+    // Value of the restaurant select's "New restaurant…" option (fragments/restaurant-select.html)
+    private static final String NEW_RESTAURANT = "new";
+
+    /**
+     * The restaurant chosen on the order form: an existing one by id, or with "new" the
+     * one named in newRestaurantName at the order's location (created if it isn't there
+     * yet). Null if none was chosen.
+     */
+    private Restaurant chosenRestaurant(String restaurantId, String newRestaurantName, FoodOrder.Location location) {
+        if (restaurantId == null || restaurantId.isBlank()) return null;
+        if (NEW_RESTAURANT.equals(restaurantId.trim())) {
+            if (newRestaurantName == null || newRestaurantName.isBlank()) return null;
+            return restaurantService.findOrCreate(newRestaurantName, location);
+        }
+        try {
+            return restaurantService.find(Long.parseLong(restaurantId.trim())).orElse(null);
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     // Most dishes of one item a participant can pick (same as the quantity field allows)
@@ -358,6 +382,7 @@ public class OrderController {
         }
 
         model.addAttribute("user", user.get());
+        model.addAttribute("restaurantGroups", restaurantService.getAllByLocation());
         model.addAttribute("itemLists", itemLists);
         model.addAttribute("itemListDayCounts", dayCounts);
         model.addAttribute("today", LocalDate.now());
@@ -368,7 +393,9 @@ public class OrderController {
     }
 
     @PostMapping("/create")
-    public String createOrder(@RequestParam String placeName,
+    public String createOrder(@RequestParam(required = false) String restaurantId,
+                              @RequestParam(required = false) String newRestaurantName,
+                              @RequestParam(required = false) String orderName,
                               @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate orderDate,
                               @RequestParam(required = false) Long itemListId,
                               @RequestParam(required = false) String newListName,
@@ -380,9 +407,27 @@ public class OrderController {
                               @RequestParam(required = false) String orderType,
                               @RequestParam(required = false) BigDecimal splitTotal,
                               @RequestParam(required = false, defaultValue = "false") boolean importMenu,
-                              HttpServletRequest request) {
+                              HttpServletRequest request,
+                              RedirectAttributes redirect) {
         Optional<AppUser> user = currentUser(request);
         if (user.isEmpty()) return "redirect:/";
+
+        FoodOrder.Location loc = null;
+        if (location != null && !location.isBlank()) {
+            try { loc = FoodOrder.Location.valueOf(location.toUpperCase()); } catch (IllegalArgumentException ignored) {}
+        }
+
+        // Every new order is placed at a restaurant (the form doesn't let it through without one)
+        Restaurant restaurant;
+        try {
+            restaurant = chosenRestaurant(restaurantId, newRestaurantName, loc);
+        } catch (RestaurantService.RestaurantException e) {
+            restaurant = null;
+        }
+        if (restaurant == null) {
+            redirect.addFlashAttribute("restaurantError", "Choose a restaurant, or add a new one.");
+            return "redirect:/orders/create";
+        }
 
         FoodOrder.OrderType type = FoodOrder.OrderType.ITEMS;
         if (orderType != null && !orderType.isBlank()) {
@@ -399,12 +444,7 @@ public class OrderController {
             listId = newList.getId();
         }
 
-        FoodOrder.Location loc = null;
-        if (location != null && !location.isBlank()) {
-            try { loc = FoodOrder.Location.valueOf(location.toUpperCase()); } catch (IllegalArgumentException ignored) {}
-        }
-
-        FoodOrder order = orderService.createOrder(placeName, orderDate, user.get(), listId, loc,
+        FoodOrder order = orderService.createOrder(restaurant, orderName, orderDate, user.get(), listId, loc,
                 paypalLink, weroLink, paidByName, type, splitTotal);
 
         // "Fill the new list from a PDF, photo or website": continue with the menu import
@@ -448,6 +488,12 @@ public class OrderController {
 
         model.addAttribute("user", user.get());
         model.addAttribute("order", order);
+        model.addAttribute("restaurantGroups", restaurantService.getAllByLocation());
+        // Orders from before restaurants existed: the restaurant that matches the place typed in
+        Restaurant restaurant = order.getRestaurant() != null ? order.getRestaurant()
+                : restaurantService.suggestFor(order).orElse(null);
+        model.addAttribute("selectedRestaurantId", restaurant != null ? restaurant.getId() : null);
+        if (order.getRestaurant() == null) model.addAttribute("newRestaurantName", order.getPlaceName());
         model.addAttribute("dayPicks", dayPicks);
         model.addAttribute("itemLists", orderService.getItemListsForUser(user.get()));
         model.addAttribute("locations", FoodOrder.Location.values());
@@ -456,7 +502,9 @@ public class OrderController {
 
     @PostMapping("/{id}/edit")
     public String editOrder(@PathVariable Long id,
-                            @RequestParam String placeName,
+                            @RequestParam(required = false) String restaurantId,
+                            @RequestParam(required = false) String newRestaurantName,
+                            @RequestParam(required = false) String orderName,
                             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate orderDate,
                             @RequestParam(required = false) BigDecimal tipAmount,
                             @RequestParam(required = false) String paypalLink,
@@ -476,8 +524,15 @@ public class OrderController {
         final FoodOrder.Location finalLoc = loc;
         orderService.findOrder(id).ifPresent(order -> {
             if (order.getCreator().getId().equals(user.get().getId())) {
-                orderService.updateOrder(id, placeName, orderDate, tipAmount, paypalLink, weroLink, finalLoc,
-                        paidByName, splitTotal);
+                Restaurant restaurant;
+                try {
+                    restaurant = chosenRestaurant(restaurantId, newRestaurantName,
+                            finalLoc != null ? finalLoc : order.getLocation());
+                } catch (RestaurantService.RestaurantException e) {
+                    restaurant = null;   // keeps the current one
+                }
+                orderService.updateOrder(id, restaurant, orderName, orderDate, tipAmount, paypalLink, weroLink,
+                        finalLoc, paidByName, splitTotal);
             }
         });
         return "redirect:/orders/" + id;
@@ -544,7 +599,7 @@ public class OrderController {
         }
 
         // Save tip / total, links and payer before closing
-        orderService.updateOrder(order.getId(), order.getPlaceName(), order.getOrderDate(),
+        orderService.updateOrder(order.getId(), order.getRestaurant(), order.getPlaceName(), order.getOrderDate(),
                 tip, paypalLink, weroLink, order.getLocation(), paidByName, splitTotal);
         orderService.closeOrder(id);
         return "redirect:/orders/" + id;
@@ -724,12 +779,15 @@ public class OrderController {
         return "redirect:/orders/" + id + "#notes";
     }
 
-    // Phone book shown in the call dialog: contacts at the order's location come first
+    // Phone book shown in the call dialog: the restaurant's own entry first, then the
+    // contacts at the order's location
     private List<Contact> contactsForPhoneLookup(FoodOrder order) {
         List<Contact> contacts = new ArrayList<>(contactService.getAllContacts());
-        if (order.getLocation() != null) {
-            contacts.sort(Comparator.comparing((Contact c) -> c.getLocation() != order.getLocation()));
-        }
+        Long restaurantContactId = order.getRestaurant() != null && order.getRestaurant().getContact() != null
+                ? order.getRestaurant().getContact().getId() : null;
+        contacts.sort(Comparator
+                .comparing((Contact c) -> !c.getId().equals(restaurantContactId))
+                .thenComparing(c -> order.getLocation() != null && c.getLocation() != order.getLocation()));
         return contacts;
     }
 
