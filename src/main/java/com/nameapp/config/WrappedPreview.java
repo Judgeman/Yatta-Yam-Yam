@@ -1,16 +1,18 @@
 package com.nameapp.config;
 
+import com.nameapp.service.WrappedService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 
 import java.time.LocalDate;
 
 /**
- * Preview of the year-end review for testing before January: /wrapped?preview=on
+ * Preview of the year-end review for testing before it opens: /wrapped?preview=on
  * makes the Wrapped rules act, for this browser session only, as if it were already
- * 1 January of next year. The running year then shows up on /wrapped (with the
- * orders so far) and the January hint appears on every page. /wrapped?preview=off
- * (or the end of the session) switches it off. Nobody else is affected.
+ * 15 December of the running year (WrappedService.seasonStart). The running year then
+ * shows up on /wrapped (with the orders so far) and the hint appears on every page.
+ * /wrapped?preview=off (or the end of the session) switches it off. Nobody else is
+ * affected.
  */
 public final class WrappedPreview {
 
@@ -33,9 +35,11 @@ public final class WrappedPreview {
         }
     }
 
-    /** The date the Wrapped rules go by: today, or 1 January of next year in preview. */
+    /** The date the Wrapped rules go by: today, in preview at least 15 December of the running year. */
     public static LocalDate today(HttpServletRequest request) {
         LocalDate today = LocalDate.now();
-        return isOn(request) ? LocalDate.of(today.getYear() + 1, 1, 1) : today;
+        if (!isOn(request)) return today;
+        LocalDate seasonStart = WrappedService.seasonStart(today.getYear());
+        return today.isBefore(seasonStart) ? seasonStart : today;
     }
 }

@@ -137,7 +137,8 @@
                     <span class="fw-semibold">Wrapped</span>
                     <code class="hl-path">/wrapped</code>
                 </div>
-                <div class="small text-muted">The year-end review of every past year. Only January shows a link
+                <div class="small text-muted">The year-end review of every past year, and of the running year
+                    from 15 December with the orders so far. Only 15 December to 31 January shows a link
                     to it.</div>
             </div>
             <i class="bi bi-chevron-right text-muted align-self-center"></i>
@@ -181,7 +182,7 @@
                     <span class="fw-semibold">Wrapped preview</span>
                     <code class="hl-path">/wrapped?preview=on</code>
                 </div>
-                <div class="small text-muted mb-2">Shows Wrapped as if it were already 1 January, including the
+                <div class="small text-muted mb-2">Shows Wrapped as if it were already 15 December, including the
                     current year so far. Only for you, until the browser session ends.</div>
                 <div class="d-flex flex-wrap gap-2">
                     <a th:href="@{/wrapped(preview='on')}" class="btn btn-outline-primary btn-sm">Start preview</a>
