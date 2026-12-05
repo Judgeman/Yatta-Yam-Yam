@@ -26,7 +26,7 @@
         <div class="wr-content wr-center">
             <div class="wr-kicker">Yatta-Yam-Yam Wrapped</div>
             <div class="wr-year" th:text="${wrapped.year}">2026</div>
-            <!-- The running year (from 18 December, or in the test preview): figures so far -->
+            <!-- The running year (from 15 December, or in the test preview): figures so far -->
             <div th:if="${wrapped.year >= realYear}" class="wr-pill"
                  th:text="${preview} ? 'Preview · orders so far' : 'Orders so far · final figures in January'">Orders so far</div>
             <p class="wr-lead">

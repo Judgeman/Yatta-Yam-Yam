@@ -233,7 +233,7 @@
     letter-spacing: -0.04em;
     color: var(--wr-accent);
 }
-/* The running year (from 18 December, or in the test preview): "orders so far" */
+/* The running year (from 15 December, or in the test preview): "orders so far" */
 .wr-pill {
     display: inline-block;
     margin-top: 10px;

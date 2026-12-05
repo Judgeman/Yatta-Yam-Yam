@@ -28,7 +28,7 @@
     line-height: 1.3;
 }
 
-/* 18 December to 31 January: the Wrapped hint keeps its place in the corner, the jukebox sits above it */
+/* 15 December to 31 January: the Wrapped hint keeps its place in the corner, the jukebox sits above it */
 body:has(> .wrapped-hint) .yy-jukebox {
     bottom: calc(var(--yy-jukebox-gap) + 52px);
 }

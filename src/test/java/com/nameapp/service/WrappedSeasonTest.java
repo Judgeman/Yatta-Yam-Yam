@@ -7,7 +7,7 @@ import java.time.LocalDate;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * When Wrapped is offered: the running year from 18 December with the orders so far,
+ * When Wrapped is offered: the running year from 15 December with the orders so far,
  * the past year through January with the final figures, and the hint in between.
  */
 class WrappedSeasonTest {
@@ -17,12 +17,12 @@ class WrappedSeasonTest {
     }
 
     @Test
-    void runningYearOpensTheWeekBeforeChristmas() {
-        assertFalse(WrappedService.isAvailable(2026, date(2026, 12, 17)));
-        assertTrue(WrappedService.isAvailable(2026, date(2026, 12, 18)));
+    void runningYearOpensOn15December() {
+        assertFalse(WrappedService.isAvailable(2026, date(2026, 12, 14)));
+        assertTrue(WrappedService.isAvailable(2026, date(2026, 12, 15)));
         assertTrue(WrappedService.isAvailable(2026, date(2026, 12, 31)));
-        assertEquals(2025, WrappedService.defaultYear(date(2026, 12, 17)));
-        assertEquals(2026, WrappedService.defaultYear(date(2026, 12, 18)));
+        assertEquals(2025, WrappedService.defaultYear(date(2026, 12, 14)));
+        assertEquals(2026, WrappedService.defaultYear(date(2026, 12, 15)));
     }
 
     @Test
@@ -36,9 +36,9 @@ class WrappedSeasonTest {
     }
 
     @Test
-    void hintFrom18DecemberTo31January() {
-        assertFalse(WrappedService.isSeason(date(2026, 12, 17)));
-        assertTrue(WrappedService.isSeason(date(2026, 12, 18)));
+    void hintFrom15DecemberTo31January() {
+        assertFalse(WrappedService.isSeason(date(2026, 12, 14)));
+        assertTrue(WrappedService.isSeason(date(2026, 12, 15)));
         assertTrue(WrappedService.isSeason(date(2026, 12, 31)));
         assertTrue(WrappedService.isSeason(date(2027, 1, 1)));
         assertTrue(WrappedService.isSeason(date(2027, 1, 31)));
@@ -48,8 +48,8 @@ class WrappedSeasonTest {
 
     @Test
     void runningYearShowsTheOrdersSoFar() {
-        assertTrue(WrappedService.isRunning(2026, date(2026, 12, 18)));
+        assertTrue(WrappedService.isRunning(2026, date(2026, 12, 15)));
         assertFalse(WrappedService.isRunning(2026, date(2027, 1, 1)));
-        assertEquals(date(2026, 12, 18), WrappedService.seasonStart(2026));
+        assertEquals(date(2026, 12, 15), WrappedService.seasonStart(2026));
     }
 }

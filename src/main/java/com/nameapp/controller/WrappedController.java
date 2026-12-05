@@ -20,9 +20,9 @@ import java.util.Optional;
 
 /**
  * Year-end review. /wrapped lists all years with a review and orders; /wrapped?year=2025
- * plays that year's story. Completed years are offered, the running one from the week
- * before Christmas on (Wrapped 2026 from 18 December 2026, with the orders so far; see
- * WrappedService.isAvailable). The running year before 18 December, a future or an
+ * plays that year's story. Completed years are offered, the running one from mid-December
+ * on (Wrapped 2026 from 15 December 2026, with the orders so far; see
+ * WrappedService.isAvailable). The running year before 15 December, a future or an
  * invalid year leads back to the list. /wrapped?preview=on|off switches the test
  * preview for this session (WrappedPreview).
  */
@@ -54,7 +54,7 @@ public class WrappedController {
         LocalDate today = WrappedPreview.today(request);
         boolean preview = WrappedPreview.isOn(request);
         model.addAttribute("user", user.get());
-        // Preview: the running year is shown as if it were already 18 December
+        // Preview: the running year is shown as if it were already 15 December
         model.addAttribute("preview", preview);
         // Years from this one on are still running: marked "so far" (see WrappedService.isRunning)
         model.addAttribute("realYear", LocalDate.now().getYear());

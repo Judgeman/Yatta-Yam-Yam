@@ -1,5 +1,5 @@
 /*
- * 18 December to 31 January only: places the small hint for the year-end review
+ * 15 December to 31 January only: places the small hint for the year-end review
  * (/wrapped) at the bottom right of the page. The markup is a <template
  * id="yy-wrapped-hint"> from fragments/theme.html, which only renders it then, for
  * logged-in users. The × shrinks the hint to the gift icon; that is remembered per

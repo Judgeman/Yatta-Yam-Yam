@@ -824,10 +824,10 @@ The overview (`/`, `AppUserService.getStatsForUser`) and the `/users` page (`get
 
 ### Year-end review "Wrapped"
 
-A year-end review in story format (like Spotify Wrapped): slides to tap through with one year's figures, first for everyone and per location, then for the logged-in user. Completed years are offered and, from the week before Christmas, the running one: Wrapped 2026 is available from 18 December 2026 with the orders up to then ("so far"), and in January with the final figures (`WrappedService.isAvailable`, start `WrappedService.seasonStart`).
+A year-end review in story format (like Spotify Wrapped): slides to tap through with one year's figures, first for everyone and per location, then for the logged-in user. Completed years are offered and, from mid-December, the running one: Wrapped 2026 is available from 15 December 2026 with the orders up to then ("so far"), and in January with the final figures (`WrappedService.isAvailable`, start `WrappedService.seasonStart`).
 
-- `GET /wrapped` (`wrapped-years.html`) lists all offered years with orders as cards, newest first, each with orders, paid in total, most popular dish and the user's own orders and spending (`WrappedService.getYearSummaries`). The running year's card says "Orders so far · final figures in January". A click plays that year's story. While there is no year with orders yet, one card announces the next year with its start day ("Coming on 18 December 2026"). The × leads to the dashboard.
-- `GET /wrapped?year=2025` (`wrapped.html`) plays that year's story. While the year is not over (from 18 December), the first slide says "Orders so far · final figures in January" and the summary "… of 2026 so far". The running year before 18 December, a future, an invalid or a missing year leads back to the overview. The × and the last slide ("All years") lead to the overview as well.
+- `GET /wrapped` (`wrapped-years.html`) lists all offered years with orders as cards, newest first, each with orders, paid in total, most popular dish and the user's own orders and spending (`WrappedService.getYearSummaries`). The running year's card says "Orders so far · final figures in January". A click plays that year's story. While there is no year with orders yet, one card announces the next year with its start day ("Coming on 15 December 2026"). The × leads to the dashboard.
+- `GET /wrapped?year=2025` (`wrapped.html`) plays that year's story. While the year is not over (from 15 December), the first slide says "Orders so far · final figures in January" and the summary "… of 2026 so far". The running year before 15 December, a future, an invalid or a missing year leads back to the overview. The × and the last slide ("All years") lead to the overview as well.
 
 **What counts** (`WrappedService`): orders dated in the chosen year with status CLOSED or ARCHIVED (their amounts are final) and at least one participant according to `OrderService.isParticipant`. Open and ordered orders only count once they are closed; orders without a location only count on the "together" slide.
 
@@ -864,9 +864,9 @@ If at least two locations have orders, one slide compares them directly (orders,
 
 On a tie, the entry that came up first in the year wins. The location where the user ordered most often comes first. Anyone who took part in no order that year gets a short note instead of the personal slides.
 
-**Hint from 18 December to 31 January:** During this time, every page with a logged-in user (the overview `/` and all subpages, but not `/wrapped` itself and not the public `/version`) shows a small hint "🎁 Your 2026 Wrapped" at the bottom right, linking straight to the story (`/wrapped?year=2026`): in December the running year's (figures so far), in January the past year's (final figures). For this, `WrappedHintAdvice` (`@ControllerAdvice`) adds `wrappedYear` (`WrappedService.defaultYear`) to every model if that year has orders; outside this time (`WrappedService.isSeason`) or without orders it is `null`. It also adds `wrappedSoFar` (the year is still running). The fragment `fragments/theme.html` then renders the hint as a `<template>` in `<head>`, and `static/js/wrapped-hint.js` places it in `<body>`. The × shrinks it to the gift icon; the browser remembers that in `localStorage` (`yy-wrapped-hint-min`) per year, in December with the suffix `-so-far` (e.g. `2026-so-far`): whoever shrinks it in December sees it full-size again in January with the final figures. Outside this time, `/wrapped` stays reachable but is not linked anywhere.
+**Hint from 15 December to 31 January:** During this time, every page with a logged-in user (the overview `/` and all subpages, but not `/wrapped` itself and not the public `/version`) shows a small hint "🎁 Your 2026 Wrapped" at the bottom right, linking straight to the story (`/wrapped?year=2026`): in December the running year's (figures so far), in January the past year's (final figures). For this, `WrappedHintAdvice` (`@ControllerAdvice`) adds `wrappedYear` (`WrappedService.defaultYear`) to every model if that year has orders; outside this time (`WrappedService.isSeason`) or without orders it is `null`. It also adds `wrappedSoFar` (the year is still running). The fragment `fragments/theme.html` then renders the hint as a `<template>` in `<head>`, and `static/js/wrapped-hint.js` places it in `<body>`. The × shrinks it to the gift icon; the browser remembers that in `localStorage` (`yy-wrapped-hint-min`) per year, in December with the suffix `-so-far` (e.g. `2026-so-far`): whoever shrinks it in December sees it full-size again in January with the final figures. Outside this time, `/wrapped` stays reachable but is not linked anywhere.
 
-**Preview for testing:** `/wrapped?preview=on` makes the Wrapped rules act, for the user's own browser session, as if it were already 18 December of the running year (`WrappedPreview`; from 18 December on, the real date applies). The running year then shows up in the overview and as a story (with the orders so far, marked "Preview · orders so far"), and the hint appears on every page. The overview shows a preview notice with "End preview" (`/wrapped?preview=off`); otherwise the preview ends with the session. Other users are not affected. The parameter survives the name entry.
+**Preview for testing:** `/wrapped?preview=on` makes the Wrapped rules act, for the user's own browser session, as if it were already 15 December of the running year (`WrappedPreview`; from 15 December on, the real date applies). The running year then shows up in the overview and as a story (with the orders so far, marked "Preview · orders so far"), and the hint appears on every page. The overview shows a preview notice with "End preview" (`/wrapped?preview=off`); otherwise the preview ends with the session. Other users are not affected. The parameter survives the name entry.
 
 **Release notes:** There the feature is deliberately only mentioned as "A secret statistics feature", without details.
 
@@ -992,7 +992,7 @@ Yatta-Yam-Yam/
     │   │   ├── OpenDebtInterceptor.java      # The user's open amounts for the navbar badge
     │   │   ├── SecurityConfig.java           # Spring Security configuration
     │   │   ├── WebConfig.java                # Web configuration (e.g. static resources)
-    │   │   ├── WrappedHintAdvice.java        # wrappedYear from 18 Dec to 31 Jan for the Wrapped hint
+    │   │   ├── WrappedHintAdvice.java        # wrappedYear from 15 Dec to 31 Jan for the Wrapped hint
     │   │   └── WrappedPreview.java           # Wrapped preview for testing (?preview=on, per session)
     │   ├── controller/
     │   │   ├── ChatController.java           # Chat of the Symbolics command line (JSON)
@@ -1116,7 +1116,7 @@ Yatta-Yam-Yam/
         │       ├── theme-info.js             # (i) button in the menu bar with notes on the current look
         │       ├── theme.js                  # Light/dark from the OS setting, seasonal looks, Symbolics easter egg
         │       ├── visitors.js               # Visitors: schedule, motions, call words
-        │       ├── wrapped-hint.js           # 18 Dec–31 Jan: hint for the year-end review at the bottom right
+        │       ├── wrapped-hint.js           # 15 Dec–31 Jan: hint for the year-end review at the bottom right
         │       └── wrapped.js                # Story navigation of the year-end review
         └── templates/                        # Thymeleaf HTML templates
             ├── index.html                    # Name input
@@ -1155,7 +1155,7 @@ Yatta-Yam-Yam/
                 ├── payment-calculator.html   # "Payment calculator" dialog on the dashboard
                 ├── payment-method.html       # Badge for a payment method (PayPal, Wero, Cash)
                 ├── restaurant-select.html    # Restaurant choice (grouped by location, "New restaurant…")
-                ├── theme.html                # <head> include: theme scripts and styles, the jukebox, from 18 Dec to 31 Jan the Wrapped hint
+                ├── theme.html                # <head> include: theme scripts and styles, the jukebox, from 15 Dec to 31 Jan the Wrapped hint
                 └── weekdays.html             # Mon–Sun weekday buttons for items, "Tue only" badge
 ```
 
@@ -1295,7 +1295,7 @@ A hidden music corner: songs are uploaded on the hidden page `/music`, and a lin
 - **×** or `?music=off` closes it for the tab, **−** shrinks it to a pill with a small record and the title (a click opens it again).
 - Controls: play/pause, previous (back to the start of the song unless it has just begun), next, seek bar, the song list, mute and volume. The volume is kept per browser (`localStorage`, `yy-jukebox-volume`); on touch screens there is only mute, the device's buttons do the rest. After the last song it goes back to the first and stops; a song that can't be played is skipped while playing. Media keys and the lock screen work through the Media Session API.
 - Songs need both login steps: before that (and on `/login`) the jukebox waits for the next page.
-- Position: fixed at the bottom right, below dialogs (`z-index` 1035). From 18 December to 31 January it sits above the Wrapped hint; in Symbolics mode above the command line, and it pushes the season hint up (`--yy-jukebox-space`, set from its height via `ResizeObserver`). Not printed.
+- Position: fixed at the bottom right, below dialogs (`z-index` 1035). From 15 December to 31 January it sits above the Wrapped hint; in Symbolics mode above the command line, and it pushes the season hint up (`--yy-jukebox-space`, set from its height via `ResizeObserver`). Not printed.
 
 ### The look
 

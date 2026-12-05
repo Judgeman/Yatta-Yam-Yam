@@ -8,14 +8,14 @@ import org.springframework.web.bind.annotation.ModelAttribute;
 import java.time.LocalDate;
 
 /**
- * From 18 December to 31 January every page gets "wrappedYear", provided that year
+ * From 15 December to 31 January every page gets "wrappedYear", provided that year
  * has orders: in December the running year (orders so far), in January the past one
  * (final figures). fragments/theme.html then adds a small hint at the bottom right of
  * every page with a logged-in user, linking to that year's review. Otherwise the
  * attribute is null and there is no hint; /wrapped itself stays reachable for past
  * years. "wrappedSoFar" tells the hint whether the year is still running, so that a
  * hint shrunk in December shows again in January. In preview mode (see
- * WrappedPreview) it acts as if it were already 18 December.
+ * WrappedPreview) it acts as if it were already 15 December.
  */
 @ControllerAdvice
 public class WrappedHintAdvice {
