@@ -911,7 +911,13 @@
                 <div th:if="${selections.empty}" class="text-muted small"
                      th:text="${order.splitOrder} ? 'Nobody has joined yet.' : 'No orders placed yet.'">No orders placed yet.</div>
 
-                <div th:each="sel : ${selections}" class="participant-row">
+                <!-- owes: still has to pay now that the order is closed (red row, amount and badge).
+                     Same rule as the unpaid summary: a regular order's row without items owes nothing. -->
+                <div th:each="sel : ${selections}" class="participant-row"
+                     th:with="owes=${showPayment and !sel.paid and !sel.markedPaidByOwner
+                                     and (order.splitOrder or !sel.items.empty)
+                                     and (order.status.name() == 'CLOSED' or order.status.name() == 'ARCHIVED')}"
+                     th:classappend="${owes} ? 'participant-unpaid'">
                     <div class="d-flex justify-content-between align-items-center">
                         <div class="d-flex align-items-center gap-2">
                             <div class="mini-avatar"
@@ -932,15 +938,18 @@
                                      th:text="'€' + ${#numbers.formatDecimal(sel.subtotal,1,2)}"></div>
                                 <div class="small text-muted"
                                      th:text="'+ €' + ${#numbers.formatDecimal(tipPerPerson,1,2)} + ' tip'"></div>
-                                <div class="fw-bold small text-primary"
+                                <div class="fw-bold small"
+                                     th:classappend="${owes} ? 'text-danger' : 'text-primary'"
                                      th:text="'= €' + ${#numbers.formatDecimal(participantTotals[sel.id],1,2)}">€0</div>
                             </th:block>
-                            <div th:if="${order.splitOrder}" class="fw-bold small text-primary"
+                            <div th:if="${order.splitOrder}" class="fw-bold small"
+                                 th:classappend="${owes} ? 'text-danger' : 'text-primary'"
                                  th:text="'€' + ${#numbers.formatDecimal(participantTotals[sel.id],1,2)}">€0</div>
                             <span th:if="${sel.paid or sel.markedPaidByOwner}" class="badge bg-success" style="font-size:10px"
                                   th:text="${sel.paymentMethod}">PAID</span>
                             <span th:if="${!sel.paid and !sel.markedPaidByOwner}"
-                                  class="badge bg-secondary" style="font-size:10px">UNPAID</span>
+                                  class="badge" style="font-size:10px"
+                                  th:classappend="${owes} ? 'bg-danger' : 'bg-secondary'">UNPAID</span>
                         </div>
                     </div>
                     <!-- Owner: mark others as paid -->
