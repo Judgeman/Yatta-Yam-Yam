@@ -173,7 +173,7 @@ public class OrderService {
     // ── Items ─────────────────────────────────────────────────────────────────
 
     public Item addItem(Long itemListId, String name, BigDecimal price, String description,
-                        Collection<DayOfWeek> days, List<OptionInput> options,
+                        Collection<DayOfWeek> days, Long categoryId, List<OptionInput> options,
                         String imageUrl, MultipartFile imageFile) throws IOException {
         ItemList list = itemListRepo.findById(itemListId)
                 .orElseThrow(() -> new IllegalArgumentException("ItemList not found"));
@@ -186,6 +186,7 @@ public class OrderService {
         item.setDescription(blankToNull(description));
         item.setAvailableDaySet(days);
         item.setItemList(list);
+        item.setCategory(categoryOf(list, categoryId));
         updateOptions(item, options);
 
         // Handle image: file upload takes priority over URL
@@ -209,13 +210,19 @@ public class OrderService {
         private final BigDecimal price;
         private final String description;
         private final Collection<DayOfWeek> days;
+        private final ItemCategory category;
 
-        public NewItem(String name, BigDecimal price, String description, Collection<DayOfWeek> days) {
+        public NewItem(String name, BigDecimal price, String description, Collection<DayOfWeek> days,
+                       ItemCategory category) {
             this.name = name;
             this.price = price;
             this.description = description;
             this.days = days;
+            this.category = category;
         }
+
+        public String getName() { return name; }
+        public ItemCategory getCategory() { return category; }
     }
 
     /** Adds several items at once (menu import); returns how many were added. */
@@ -229,10 +236,20 @@ public class OrderService {
             item.setDescription(blankToNull(n.description));
             item.setAvailableDaySet(n.days);
             item.setItemList(list);
+            // Only a category of this list (the import creates them before the items)
+            item.setCategory(n.category != null ? categoryOf(list, n.category.getId()) : null);
             list.getItems().add(item);
         }
         itemListRepo.save(list);
         return newItems.size();
+    }
+
+    // The list's category with this id; null for none or one of another list
+    private static ItemCategory categoryOf(ItemList list, Long categoryId) {
+        if (categoryId == null) return null;
+        return list.getCategories().stream()
+                .filter(c -> c.getId().equals(categoryId))
+                .findFirst().orElse(null);
     }
 
     // Optional text fields (description): trimmed, empty → null, at most the column's 500 characters
@@ -497,39 +514,50 @@ public class OrderService {
 
     /** All dishes of one kind (same item, options and comment) across all participants. */
     public static class OrderLine {
+        private final Item item;
         private final String name;
         private final String comment;
         private final BigDecimal unitPrice;
         private int quantity;
 
-        OrderLine(String name, String comment, BigDecimal unitPrice) {
+        OrderLine(Item item, String name, String comment, BigDecimal unitPrice) {
+            this.item = item;
             this.name = name;
             this.comment = comment;
             this.unitPrice = unitPrice;
         }
 
+        /** The item of the list, e.g. to flag a pick from another day's menu. */
+        public Item getItem() { return item; }
         public String getName() { return name; }
         public String getComment() { return comment; }
+        /** Category the dish is under ("Lunch menu"), so it's clear on the phone; null if none. */
+        public String getCategory() { return item.getCategory() != null ? item.getCategory().getName() : null; }
         public BigDecimal getUnitPrice() { return unitPrice; }
         public int getQuantity() { return quantity; }
         public BigDecimal getTotal() { return unitPrice.multiply(BigDecimal.valueOf(quantity)); }
     }
 
-    /**
-     * The dishes of all selections added up, in the order of the item list; per item
-     * sorted by name, and the same dish without a comment before those with one.
-     */
+    /** The dishes of all selections added up, in the order of the item list (see below). */
     public static List<OrderLine> getOrderLines(ItemList list, List<UserOrderSelection> selections) {
+        return list == null ? new ArrayList<>() : getOrderLines(list.getItems(), selections);
+    }
+
+    /**
+     * The dishes of all selections added up, in the order of the given items (the order
+     * page passes them in the order of the categories); per item sorted by name, and the
+     * same dish without a comment before those with one.
+     */
+    public static List<OrderLine> getOrderLines(List<Item> items, List<UserOrderSelection> selections) {
         List<OrderLine> result = new ArrayList<>();
-        if (list == null) return result;
-        for (Item item : list.getItems()) {
+        for (Item item : items) {
             Map<String, OrderLine> lines = new TreeMap<>();
             for (UserOrderSelection sel : selections) {
                 for (SelectionItem si : sel.getItems()) {
                     if (!si.getItem().getId().equals(item.getId())) continue;
                     String key = si.getDisplayName() + "\u0000" + (si.getComment() != null ? si.getComment() : "");
                     OrderLine line = lines.computeIfAbsent(key,
-                            k -> new OrderLine(si.getDisplayName(), si.getComment(), si.getUnitPrice()));
+                            k -> new OrderLine(item, si.getDisplayName(), si.getComment(), si.getUnitPrice()));
                     line.quantity += si.getQuantity();
                 }
             }
@@ -751,7 +779,7 @@ public class OrderService {
      * statistics of existing orders change with them.
      */
     public void updateItem(Long itemId, String name, BigDecimal price, String description,
-                           Collection<DayOfWeek> days, List<OptionInput> options,
+                           Collection<DayOfWeek> days, Long categoryId, List<OptionInput> options,
                            String imageUrl, MultipartFile imageFile,
                            boolean priceChangeConfirmed) throws IOException {
         itemRepo.findById(itemId).ifPresent(item -> {
@@ -774,6 +802,7 @@ public class OrderService {
             item.setPrice(price);
             item.setDescription(blankToNull(description));
             item.setAvailableDaySet(days);
+            item.setCategory(categoryOf(item.getItemList(), categoryId));
             updateOptions(item, options);
             try {
                 if (imageFile != null && !imageFile.isEmpty()) {

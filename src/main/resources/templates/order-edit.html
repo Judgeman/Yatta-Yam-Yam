@@ -36,8 +36,34 @@
 
             <div class="mb-3">
                 <label class="form-label fw-semibold">Order Date</label>
-                <input type="date" name="orderDate" class="form-control form-control-lg"
+                <input type="date" name="orderDate" id="orderDate" class="form-control form-control-lg"
                        th:value="${order.orderDate}" required/>
+
+                <!-- Picks that aren't on the menu of the chosen date's weekday. The script below
+                     shows the matching rows (data-days) and fills in the weekday as the date changes. -->
+                <div th:if="${!dayPicks.empty and (order.status.name() == 'OPEN' or order.status.name() == 'ORDERED')}"
+                     id="offDayWarning" class="alert alert-warning offday-alert mt-2 mb-0" role="alert" hidden>
+                    <div class="offday-alert-title">
+                        <i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
+                        <span>Not on <span id="offDayWarningDay">Monday</span>'s menu</span>
+                    </div>
+                    <p class="small mb-1" id="offDayWarningIntro"
+                       data-one="This pick stays in the order, but it's normally only offered on other days:"
+                       data-many="These picks stay in the order, but they're normally only offered on other days:">
+                        These picks stay in the order, but they're normally only offered on other days:</p>
+                    <ul class="offday-alert-list small">
+                        <li th:each="si : ${dayPicks}"
+                            th:attr="data-days=${#strings.setJoin(si.item.availableDaySet, ',')}">
+                            <strong th:text="${si.selection.user.id == user.id} ? 'You' : ${si.selection.user.name}">Name</strong>:
+                            <span th:text="${si.quantity} + 'x ' + ${si.displayName}">1x Item</span>
+                            <span th:replace="~{fragments/weekdays :: daysTag(${si.item}, null)}"></span>
+                        </li>
+                    </ul>
+                    <p class="small mb-0">
+                        Everyone sees them flagged. Ask the people who picked them to choose again,
+                        or check with the restaurant.
+                    </p>
+                </div>
             </div>
 
             <div class="mb-3">
@@ -118,6 +144,35 @@
     document.getElementById('iAmPayingBtn').addEventListener('click', function () {
         document.getElementById('paidByName').value = this.dataset.username;
     });
+
+    // Warn when picks aren't on the menu of the chosen date's weekday (#offDayWarning)
+    (function () {
+        var warning = document.getElementById('offDayWarning');
+        if (!warning) return;
+        var dateInput = document.getElementById('orderDate');
+        var intro = document.getElementById('offDayWarningIntro');
+        var DAYS = ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'];
+
+        function update() {
+            var parts = (dateInput.value || '').split('-');
+            if (parts.length !== 3) { warning.hidden = true; return; }
+            // UTC, so the browser's time zone can't shift the day
+            var day = DAYS[new Date(Date.UTC(+parts[0], +parts[1] - 1, +parts[2])).getUTCDay()];
+            var count = 0;
+            warning.querySelectorAll('li[data-days]').forEach(function (li) {
+                var off = li.dataset.days.split(',').indexOf(day) < 0;
+                li.hidden = !off;
+                if (off) count++;
+            });
+            document.getElementById('offDayWarningDay').textContent = day.charAt(0) + day.slice(1).toLowerCase();
+            intro.textContent = count === 1 ? intro.dataset.one : intro.dataset.many;
+            warning.hidden = count === 0;
+        }
+
+        dateInput.addEventListener('input', update);
+        dateInput.addEventListener('change', update);
+        update();
+    })();
 </script>
 </body>
 </html>

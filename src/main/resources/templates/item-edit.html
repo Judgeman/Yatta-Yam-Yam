@@ -87,6 +87,15 @@
                        th:value="${item.description}" maxlength="500"/>
             </div>
 
+            <div class="mb-3" th:unless="${categories.empty}">
+                <label class="form-label fw-semibold" for="editCategory">Category</label>
+                <select name="categoryId" id="editCategory" class="form-select">
+                    <option value="">No category</option>
+                    <option th:each="cat : ${categories}" th:value="${cat.id}" th:text="${cat.name}"
+                            th:selected="${item.category != null and item.category.id == cat.id}">Lunch menu</option>
+                </select>
+            </div>
+
             <div class="mb-3">
                 <label class="form-label fw-semibold mb-1">
                     Offered On

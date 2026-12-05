@@ -437,8 +437,18 @@ public class OrderController {
         FoodOrder order = orderOpt.get();
         if (!order.getCreator().getId().equals(user.get().getId())) return "redirect:/orders/" + id;
 
+        // Picks of items offered on certain days only (own picks first): the date field
+        // warns when the chosen date's weekday isn't one of them (script in order-edit.html)
+        List<SelectionItem> dayPicks = order.getItemList() == null ? List.of()
+                : orderService.getSelectionsForOrder(order).stream()
+                        .sorted(Comparator.comparing((UserOrderSelection sel) -> !sel.getUser().getId().equals(user.get().getId())))
+                        .flatMap(sel -> sel.getItems().stream())
+                        .filter(si -> !si.getItem().isEveryDay())
+                        .toList();
+
         model.addAttribute("user", user.get());
         model.addAttribute("order", order);
+        model.addAttribute("dayPicks", dayPicks);
         model.addAttribute("itemLists", orderService.getItemListsForUser(user.get()));
         model.addAttribute("locations", FoodOrder.Location.values());
         return "order-edit";
@@ -568,6 +578,7 @@ public class OrderController {
                           @RequestParam(required = false) BigDecimal price,
                           @RequestParam(required = false) String description,
                           @RequestParam(required = false) List<DayOfWeek> days,
+                          @RequestParam(required = false) Long categoryId,
                           @RequestParam(required = false) String imageUrl,
                           @RequestParam(required = false) MultipartFile imageFile,
                           @RequestParam(required = false) Long orderId,
@@ -578,7 +589,7 @@ public class OrderController {
 
         if (ownItemList(listId, user.get()).isPresent()) {
             try {
-                orderService.addItem(listId, name, price, description, days, optionInputs(request),
+                orderService.addItem(listId, name, price, description, days, categoryId, optionInputs(request),
                         imageUrl, imageFile);
             } catch (OrderService.InvalidItemException e) {
                 redirect.addFlashAttribute("itemError", "\"" + name.trim() + "\" was not added: " + e.getMessage());
@@ -767,21 +778,51 @@ public class OrderController {
         });
         // Menu of the order's weekday: items offered that day, plus anything the current
         // user already picked (e.g. before the date was changed) so it can't vanish
-        // silently on the next save. The rest is listed for the owner only.
+        // silently on the next save. Those come first and are flagged on their cards.
+        // The rest is listed for the owner only.
         DayOfWeek orderDay = order.getOrderDate().getDayOfWeek();
         List<Item> menuItems = new ArrayList<>();
+        List<Item> myOffDayItems = new ArrayList<>();
         List<Item> otherDayItems = new ArrayList<>();
+        Set<Long> offDayItemIds = new HashSet<>();
         boolean listHasDayItems = false;
-        if (order.getItemList() != null) {
-            for (Item item : order.getItemList().getItems()) {
-                if (!item.isEveryDay()) listHasDayItems = true;
-                if (item.isAvailableOn(orderDay) || itemQuantities.containsKey(item.getId())) {
-                    menuItems.add(item);
-                } else {
-                    otherDayItems.add(item);
-                }
+        List<ItemCategory> categories = order.getItemList() != null ? order.getItemList().getCategories() : List.of();
+        // All items of the list in the order of the categories ("Lunch menu" first, then "Pizza", ...)
+        List<Item> listItems = order.getItemList() != null
+                ? MenuSection.itemsOf(MenuSection.group(categories, order.getItemList().getItems())) : List.of();
+        Map<Long, Integer> categoryItemCounts = new java.util.HashMap<>();
+        for (Item item : listItems) {
+            if (item.getCategory() != null) categoryItemCounts.merge(item.getCategory().getId(), 1, Integer::sum);
+            if (!item.isEveryDay()) listHasDayItems = true;
+            if (item.isAvailableOn(orderDay)) {
+                menuItems.add(item);
+                continue;
+            }
+            offDayItemIds.add(item.getId());
+            if (itemQuantities.containsKey(item.getId())) {
+                myOffDayItems.add(item);
+            } else {
+                otherDayItems.add(item);
             }
         }
+        // The day's menu grouped by category, each with its heading and note.
+        // Own picks from another day's menu come first, without a heading (flagged on their cards).
+        List<MenuSection> menuSections = MenuSection.dayMenu(categories, menuItems, myOffDayItems);
+        menuItems.addAll(0, myOffDayItems);
+
+        // Picks from another day's menu, by anyone (own picks first): items picked while the
+        // order was for another day (or before the item's days changed). They stay in the
+        // order and are flagged in the summary and the phone dialog. Pickers per item for the dialog.
+        List<SelectionItem> offDayPicks = selections.stream()
+                .sorted(Comparator.comparing((UserOrderSelection sel) -> !sel.getUser().getId().equals(currentUser.getId())))
+                .flatMap(sel -> sel.getItems().stream())
+                .filter(si -> offDayItemIds.contains(si.getItem().getId()))
+                .toList();
+        Map<Long, String> offDayPickers = new java.util.LinkedHashMap<>();
+        // One name per person, also when someone picked two variants (curry with chicken and with beef)
+        offDayPicks.forEach(si -> offDayPickers.merge(si.getItem().getId(),
+                si.getSelection().getUser().getName(),
+                (a, b) -> List.of(a.split(", ")).contains(b) ? a : a + ", " + b));
 
         Map<Long, java.math.BigDecimal> participantTotals = new java.util.HashMap<>();
         selections.forEach(sel ->
@@ -808,14 +849,28 @@ public class OrderController {
         model.addAttribute("itemQuantities", itemQuantities);
         model.addAttribute("itemUnits", itemUnits);
         model.addAttribute("menuItems", menuItems);
+        model.addAttribute("menuSections", menuSections);
+        model.addAttribute("showMenuSections", MenuSection.hasCategories(menuSections));
+        model.addAttribute("showMenuSectionNav", MenuSection.headedCount(menuSections) > 2);
+        model.addAttribute("categories", categories);
+        model.addAttribute("categoryItemCounts", categoryItemCounts);
+        model.addAttribute("listItems", listItems);
+        model.addAttribute("categoryMaxName", ItemCategory.MAX_NAME_LENGTH);
+        model.addAttribute("categoryMaxNote", ItemCategory.MAX_NOTE_LENGTH);
         model.addAttribute("otherDayItems", otherDayItems);
+        model.addAttribute("offDayItemIds", offDayItemIds);
+        model.addAttribute("offDayPicks", offDayPicks);
+        model.addAttribute("myOffDayItems", myOffDayItems);
+        model.addAttribute("offDayPickers", offDayPickers);
         model.addAttribute("listHasDayItems", listHasDayItems);
         model.addAttribute("orderDay", orderDay);
         model.addAttribute("orderDayName", Weekdays.fullName(orderDay));
         model.addAttribute("weekdayOptions", Weekdays.OPTIONS);
         model.addAttribute("participantTotals", participantTotals);
         model.addAttribute("grandTotal", total.add(order.getTipAmount() != null ? order.getTipAmount() : java.math.BigDecimal.ZERO));
-        model.addAttribute("phoneOrderLines", OrderService.getOrderLines(order.getItemList(), selections));
+        // The phone order: every variant (options, comment) on its own line, in the order
+        // of the categories, so the list on the phone follows the menu
+        model.addAttribute("phoneOrderLines", OrderService.getOrderLines(listItems, selections));
         model.addAttribute("isOwner", order.getCreator().getId().equals(currentUser.getId()));
         // Items and the menu files belong to the list, which can be someone else's (lists are reused)
         model.addAttribute("isListOwner", order.getItemList() != null && order.getItemList().getCreator() != null
@@ -902,6 +957,7 @@ public class OrderController {
         model.addAttribute("user", user.get());
         model.addAttribute("itemList", item.getItemList());
         model.addAttribute("item", item);
+        model.addAttribute("categories", item.getItemList().getCategories());
         model.addAttribute("orderId", orderId);
         model.addAttribute("weekdayOptions", Weekdays.OPTIONS);
         // Once ordered, the item keeps having (or not having) a base price, its ordered
@@ -920,6 +976,7 @@ public class OrderController {
                            @RequestParam(required = false) BigDecimal price,
                            @RequestParam(required = false) String description,
                            @RequestParam(required = false) List<DayOfWeek> days,
+                           @RequestParam(required = false) Long categoryId,
                            @RequestParam(required = false) String imageUrl,
                            @RequestParam(required = false) MultipartFile imageFile,
                            @RequestParam(required = false) Long orderId,
@@ -931,7 +988,7 @@ public class OrderController {
 
         if (ownItem(listId, itemId, user.get()).isPresent()) {
             try {
-                orderService.updateItem(itemId, name, price, description, days, optionInputs(request),
+                orderService.updateItem(itemId, name, price, description, days, categoryId, optionInputs(request),
                         imageUrl, imageFile, priceChangeConfirmed);
             } catch (OrderService.InvalidItemException e) {
                 redirect.addFlashAttribute("itemError", e.getMessage());

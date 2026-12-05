@@ -1,6 +1,7 @@
 package com.nameapp.service;
 
 import com.nameapp.model.Item;
+import com.nameapp.model.ItemCategory;
 import com.nameapp.model.ItemList;
 import com.nameapp.model.ItemOption;
 import com.nameapp.model.SelectionItem;
@@ -236,6 +237,27 @@ class OrderServiceOptionsTest {
         assertEquals(2, lines.get(0).getQuantity());
         assertEquals("no olives", lines.get(1).getComment());
         assertEquals(2, lines.get(1).getQuantity());
+    }
+
+    @Test
+    void orderLinesFollowTheGivenOrderAndKnowTheirCategory() {
+        // The order page passes the items in the order of the categories
+        ItemCategory lunch = new ItemCategory();
+        lunch.setName("Lunch menu");
+        Item pizza = item("Pizza", "8.00");
+        Item soup = item("Soup", "5.00");
+        soup.setCategory(lunch);
+
+        UserOrderSelection anna = selection(OrderService.linesFor(pizza, List.of(dish())));
+        anna.getItems().addAll(OrderService.linesFor(soup, List.of(dish())));
+
+        List<OrderLine> lines = OrderService.getOrderLines(List.of(soup, pizza), List.of(anna));
+
+        assertEquals("Soup", lines.get(0).getName());
+        assertEquals("Lunch menu", lines.get(0).getCategory());
+        assertSame(soup, lines.get(0).getItem());
+        assertEquals("Pizza", lines.get(1).getName());
+        assertNull(lines.get(1).getCategory());
     }
 
     private static UserOrderSelection selection(List<SelectionItem> lines) {

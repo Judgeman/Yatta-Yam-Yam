@@ -46,6 +46,11 @@ public class Item {
     @OrderBy("position ASC, id ASC")
     private List<ItemOption> options = new ArrayList<>();
 
+    // Section of the list the item is shown under, e.g. "Lunch menu"; null = none
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "category_id")
+    private ItemCategory category;
+
     public Item() {
 
     }
@@ -177,5 +182,13 @@ public class Item {
         return isChoiceRequired() && options.stream()
                 .map(ItemOption::getPrice)
                 .anyMatch(p -> p.compareTo(getStartingPrice()) != 0);
+    }
+
+    public ItemCategory getCategory() {
+        return category;
+    }
+
+    public void setCategory(ItemCategory category) {
+        this.category = category;
     }
 }
