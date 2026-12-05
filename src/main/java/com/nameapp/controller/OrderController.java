@@ -398,6 +398,11 @@ public class OrderController {
             redirect.addFlashAttribute("restaurantError", "Choose a restaurant, or add a new one.");
             return "redirect:/orders/create";
         }
+        // The form only offers the location's restaurants
+        if (!restaurant.isAt(loc)) {
+            redirect.addFlashAttribute("restaurantError", wrongLocation(restaurant, loc));
+            return "redirect:/orders/create";
+        }
 
         FoodOrder.OrderType type = FoodOrder.OrderType.ITEMS;
         if (orderType != null && !orderType.isBlank()) {
@@ -508,25 +513,37 @@ public class OrderController {
             try { loc = FoodOrder.Location.valueOf(location.toUpperCase()); } catch (IllegalArgumentException ignored) {}
         }
 
-        final FoodOrder.Location finalLoc = loc;
-        orderService.findOrder(id).ifPresent(order -> {
-            if (order.getCreator().getId().equals(user.get().getId())) {
-                Restaurant restaurant;
-                try {
-                    restaurant = chosenRestaurant(restaurantId, newRestaurantName,
-                            finalLoc != null ? finalLoc : order.getLocation());
-                } catch (RestaurantService.RestaurantException e) {
-                    restaurant = null;   // keeps the current one
-                }
-                Restaurant before = order.getRestaurant();
-                orderService.updateOrder(id, restaurant, orderName, orderDate, tipAmount, paypalLink, weroLink,
-                        finalLoc, paidByName, splitTotal);
-                if (restaurant != null && (before == null || !before.getId().equals(restaurant.getId()))) {
-                    moveListAlong(order, restaurant, redirect);
-                }
-            }
-        });
+        Optional<FoodOrder> found = orderService.findOrder(id);
+        if (found.isEmpty() || !found.get().getCreator().getId().equals(user.get().getId())) {
+            return "redirect:/orders/" + id;
+        }
+        FoodOrder order = found.get();
+        Restaurant restaurant;
+        try {
+            restaurant = chosenRestaurant(restaurantId, newRestaurantName, loc != null ? loc : order.getLocation());
+        } catch (RestaurantService.RestaurantException e) {
+            restaurant = null;   // keeps the current one
+        }
+        Restaurant before = order.getRestaurant();
+        boolean restaurantChanged = restaurant != null && (before == null || !before.getId().equals(restaurant.getId()));
+
+        // A restaurant of another location: the form doesn't offer one. Older orders that
+        // were like that already can still be edited as long as both stay as they are.
+        Restaurant after = restaurant != null ? restaurant : before;
+        if (after != null && !after.isAt(loc) && (restaurantChanged || loc != order.getLocation())) {
+            redirect.addFlashAttribute("restaurantError", wrongLocation(after, loc));
+            return "redirect:/orders/" + id + "/edit";
+        }
+
+        orderService.updateOrder(id, restaurant, orderName, orderDate, tipAmount, paypalLink, weroLink,
+                loc, paidByName, splitTotal);
+        if (restaurantChanged) moveListAlong(order, restaurant, redirect);
         return "redirect:/orders/" + id;
+    }
+
+    private static String wrongLocation(Restaurant restaurant, FoodOrder.Location location) {
+        return restaurant.getName() + " is in " + restaurant.getLocationName() + ". Choose a restaurant in "
+                + Restaurant.locationName(location) + ", or add a new one there.";
     }
 
     /**

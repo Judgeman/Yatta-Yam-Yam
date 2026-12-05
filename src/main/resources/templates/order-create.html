@@ -66,7 +66,7 @@
                 <div th:if="${restaurantError != null}" class="alert alert-danger py-2" role="alert">
                     <i class="bi bi-exclamation-triangle"></i> <span th:text="${restaurantError}">Choose a restaurant.</span>
                 </div>
-                <th:block th:replace="~{fragments/restaurant-select :: select(${restaurantGroups}, null)}"></th:block>
+                <th:block th:replace="~{fragments/restaurant-select :: select(${restaurantGroups}, null, null)}"></th:block>
             </div>
 
             <div class="mb-3">
@@ -267,6 +267,8 @@
 
     // Item lists of the chosen restaurant, and those without restaurant yet. A restaurant
     // with exactly one list gets it preselected; with none to choose, a new list is started.
+    // That choice is made again whenever the restaurant changes; a list picked by hand stays
+    // picked as long as it is shown.
     const restaurantSelect = document.getElementById('restaurantId');
     const listChoices = document.querySelectorAll('.item-list-choice');
     const newListRadio = document.getElementById('listNew');
@@ -279,6 +281,8 @@
     const copySources = copySelect
         ? Array.from(copySelect.querySelectorAll('option[data-restaurant-id]')).map(function (o) { return o.cloneNode(true); })
         : [];
+
+    let autoPicked = document.querySelector('input[name="itemListId"]:checked');
 
     function fits(element, restaurantId) {
         const own = element.dataset.restaurantId;
@@ -299,9 +303,12 @@
                 if (choice.dataset.restaurantId) ownLists.push(radio);
             }
         });
-        if (!document.querySelector('input[name="itemListId"]:checked')) {
-            if (ownLists.length === 1) ownLists[0].checked = true;
-            else if (shown === 0) newListRadio.checked = true;
+        const checked = document.querySelector('input[name="itemListId"]:checked');
+        if (!checked || checked === autoPicked) {
+            const pick = ownLists.length === 1 ? ownLists[0] : (shown === 0 ? newListRadio : null);
+            if (checked && checked !== pick) checked.checked = false;
+            if (pick) pick.checked = true;
+            autoPicked = pick;
         }
 
         if (copySelect) {
@@ -333,7 +340,10 @@
 
     restaurantSelect.addEventListener('change', updateLists);
     document.querySelectorAll('input[name="itemListId"]').forEach(function (radio) {
-        radio.addEventListener('change', updateNewList);
+        radio.addEventListener('change', function () {
+            autoPicked = null;   // picked by hand
+            updateNewList();
+        });
     });
     if (copySelect) copySelect.addEventListener('change', updateNewList);
     updateLists();

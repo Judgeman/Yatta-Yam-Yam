@@ -274,7 +274,7 @@ Ein Ort, bei dem bestellt wird (Tabelle `restaurant`). Wird im Bestellformular a
 |------------|---------------|-----------------------------------------------------|
 | `id`       | Long (PK)     |                                                     |
 | `name`     | String        | Name (Pflicht, höchstens 100 Zeichen); je Standort eindeutig, ohne Beachtung von Groß-/Kleinschreibung und überzähligen Leerzeichen |
-| `location` | Location      | KASSEL oder FRANKFURT (Pflicht bei neuen)            |
+| `location` | Location      | KASSEL oder FRANKFURT (Pflicht bei neuen). Eine Bestellung kann nur ein Restaurant ihres Standorts haben (`isAt`); eins ohne Standort passt überall |
 | `contact`  | Contact (FK)  | Kontaktbuch-Eintrag mit Adresse und Telefonnummern (optional) |
 
 `getAddress()` kommt aus dem Kontakt. Namen werden über `Restaurant.normalize` verglichen (getrimmt, einfache Leerzeichen, klein geschrieben).
@@ -595,11 +595,12 @@ ARCHIVED
 ### Detaillierter Ablauf
 
 1. **Bestellung erstellen** — Ersteller wählt Standort, Restaurant, Datum und Menüliste.
-   - Das Restaurant wird aus einer Liste gewählt (Restaurants des Standorts zuerst). „New restaurant…“ legt eins mit dem eingetippten Namen an; gibt es den Namen am Standort schon, bietet ein Hinweis an, stattdessen das vorhandene zu wählen.
+   - Das Restaurant wird aus einer Liste gewählt, die nur die Restaurants des gewählten Standorts enthält (und solche ohne Standort). Solange kein Standort gewählt ist, stehen alle da, nach Standort gruppiert; wer dann ein Restaurant wählt, bekommt dessen Standort eingetragen. Wechselt der Standort, bleibt das Restaurant nur, wenn es dorthin passt, sonst heißt es wieder „Choose a restaurant…“ (`js/restaurant-select.js`, auch im Bearbeiten-Formular). „New restaurant…“ legt eins mit dem eingetippten Namen am Standort an; gibt es den Namen dort schon, bietet ein Hinweis an, stattdessen das vorhandene zu wählen. Ein Restaurant eines anderen Standorts weist der Server zurück („Burger Barn is in Frankfurt. …“).
+   - Im Bearbeiten-Formular bleibt das bisherige Restaurant der Bestellung wählbar, solange ihr Standort bleibt, auch wenn es an einem anderen Standort liegt (ältere Bestellungen). Der Server prüft den Standort dort nur, wenn sich Restaurant oder Standort ändern, und schickt sonst mit der Meldung zurück ins Formular.
    - Optional bekommt die Bestellung einen Namen („Weihnachtsbestellung“), der auf der Kachel neben dem Restaurant steht.
    - Optional können bereits hier „Paid By" sowie PayPal- und Wero-Link angegeben werden, falls schon bekannt.
    - PayPal- und Wero-Link sind mit den Links aus der letzten Bestellung des Erstellers vorbelegt und können angepasst oder geleert werden.
-   - Zur Auswahl werden nur **sichtbare** Menülisten angeboten, und nur die des gewählten Restaurants (dazu Listen, denen noch niemand ein Restaurant gegeben hat, markiert mit „no restaurant yet“). Das Skript in `order-create.html` filtert sie, sobald sich das Restaurant ändert: Hat das Restaurant genau eine Liste, ist sie vorausgewählt; hat es keine, wird eine neue Liste angelegt. Solange kein Restaurant gewählt ist, bittet ein Hinweis darum.
+   - Zur Auswahl werden nur **sichtbare** Menülisten angeboten, und nur die des gewählten Restaurants (dazu Listen, denen noch niemand ein Restaurant gegeben hat, markiert mit „no restaurant yet“). Das Skript in `order-create.html` filtert sie, sobald sich das Restaurant ändert: Hat das Restaurant genau eine Liste, ist sie vorausgewählt; hat es keine, wird eine neue Liste angelegt. Diese Vorauswahl trifft das Skript bei jedem Wechsel des Restaurants neu; eine von Hand gewählte Liste bleibt gewählt, solange sie angezeigt wird. Solange kein Restaurant gewählt ist, bittet ein Hinweis darum.
    - Beim direkten Anlegen einer neuen Liste gehört sie dem Restaurant, und eine Checkbox „Diese Artikelliste nächstes Mal verwenden" (vorausgewählt, aber abwählbar) steuert, ob die Liste für zukünftige Bestellungen sichtbar bleibt.
    - „Start with“ macht die neue Liste zur Kopie einer Liste des Restaurants, auch einer ausgeblendeten (siehe *Liste kopieren*). „Don't offer "…" for new orders any more“ (angehakt) blendet die alte Liste aus. Ein leerer Name übernimmt den der alten Liste.
    - Mit „Fill it from a menu right away" geht es nach dem Anlegen direkt zum Menü-Import für die neue Liste.
@@ -1002,6 +1003,7 @@ Yatta-Yam-Yam/
 │   ├── model/WeekdaysTest.java
 │   ├── model/MenuSectionTest.java
 │   ├── model/ItemListRestaurantTest.java   # Zu welchem Restaurant eine Liste gehört, davon weg verschobene Bestellungen
+│   ├── model/RestaurantLocationTest.java   # Welche Restaurants zum Standort einer Bestellung passen
 │   ├── service/ItemCategoryServiceTest.java
 │   ├── service/ItemListCopyServiceTest.java # Liste kopieren: Artikel, Optionen, Kategorien, Speisekarten-Dateien; die alte bleibt
 │   ├── service/MenuAttachmentServiceTest.java
@@ -1137,7 +1139,7 @@ Yatta-Yam-Yam/
         │       ├── pelmeni.js                # Pelmeni-Besucher: Löffel-Surfer, Teigtaschen-Parade, Gabel
         │       ├── pokemon.js                # Pokémon-Besucher: erfundene Pixel-Essensmonster, Grillhähnchen, Spielmodul
         │       ├── pizza.js                  # Pizza-Besucher: fliegende Pizza, Pizzastück, Pizzabäcker
-        │       ├── restaurant-select.js      # Restaurantauswahl im Bestellformular: „New restaurant…“, Duplikat-Hinweis, Standort zuerst
+        │       ├── restaurant-select.js      # Restaurantauswahl im Bestellformular: nur die des Standorts, „New restaurant…“, Duplikat-Hinweis
         │       ├── symbolics.js              # Symbolics-Modus: bedienbare Kommandozeile mit Tab-Vervollständigung
         │       ├── symbolics-apps.js         # Programme der Kommandozeile: GREP, TOP, PS, NEOFETCH, VIM, SL, ...
         │       ├── symbolics-chat.js         # Chat #lunch (CHAT, WALL, WHO) und der Küchen-Bot (TALK)

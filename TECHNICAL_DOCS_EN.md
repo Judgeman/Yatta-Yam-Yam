@@ -274,7 +274,7 @@ A place to order from (table `restaurant`). Picked in the order form instead of 
 |------------|---------------|-----------------------------------------------------|
 | `id`       | Long (PK)     |                                                     |
 | `name`     | String        | Name (required, at most 100 characters); unique per location, ignoring case and extra spaces |
-| `location` | Location      | KASSEL or FRANKFURT (required for new ones)          |
+| `location` | Location      | KASSEL or FRANKFURT (required for new ones). An order can only have a restaurant of its location (`isAt`); one without location fits everywhere |
 | `contact`  | Contact (FK)  | Contact book entry with address and phone numbers (optional) |
 
 `getAddress()` comes from the contact. `Restaurant.normalize` (trimmed, single spaces, lower case) is used to compare names.
@@ -595,11 +595,12 @@ ARCHIVED
 ### Detailed Flow
 
 1. **Create order** — Creator chooses a location, the restaurant, date and menu list.
-   - The restaurant is picked from a list (the location's restaurants first). "New restaurant…" creates one from the name typed in; if that name already exists at the location, a hint offers to pick it instead.
+   - The restaurant is picked from a list that holds only the chosen location's restaurants (and those without location). While no location is chosen, all of them are there, grouped by location, and picking one fills in its location. When the location changes, the restaurant only stays if it fits there; otherwise it's back to "Choose a restaurant…" (`js/restaurant-select.js`, on the edit form too). "New restaurant…" creates one from the name typed in at the location; if that name already exists there, a hint offers to pick it instead. The server refuses a restaurant of another location ("Burger Barn is in Frankfurt. …").
+   - On the edit form the order's own restaurant stays selectable while its location stays, even if the restaurant is at another location (older orders). The server only checks the location there when the restaurant or the location changes, and otherwise sends the user back to the form with the message.
    - Optionally the order gets a name ("Christmas order"), shown on the tile next to the restaurant.
    - "Paid By" as well as the PayPal and Wero links can optionally be entered right away if already known.
    - The PayPal and Wero links are pre-filled from the creator's most recent order and can be changed or cleared.
-   - Only **visible** menu lists are offered for selection, and only those of the chosen restaurant (plus lists nobody has given a restaurant yet, marked "no restaurant yet"). The script in `order-create.html` filters them when the restaurant changes: a restaurant with exactly one list gets it preselected, one without lists starts a new list. Before a restaurant is chosen, a hint asks for it.
+   - Only **visible** menu lists are offered for selection, and only those of the chosen restaurant (plus lists nobody has given a restaurant yet, marked "no restaurant yet"). The script in `order-create.html` filters them when the restaurant changes: a restaurant with exactly one list gets it preselected, one without lists starts a new list. The script makes that choice again whenever the restaurant changes; a list picked by hand stays picked as long as it is shown. Before a restaurant is chosen, a hint asks for it.
    - When creating a brand-new list inline, it becomes the restaurant's list, and a "Use this item list next time" checkbox (preselected, but uncheckable) controls whether the list stays visible for future orders.
    - "Start with" makes the new list a copy of one of the restaurant's lists, hidden ones included (see *Copying a list*). "Don't offer "…" for new orders any more" (ticked) hides the old list. An empty name takes the old list's.
    - With "Fill it from a menu right away", creating the order leads straight to the menu import for the new list.
@@ -1002,6 +1003,7 @@ Yatta-Yam-Yam/
 │   ├── model/WeekdaysTest.java
 │   ├── model/MenuSectionTest.java
 │   ├── model/ItemListRestaurantTest.java   # Which restaurant a list belongs to, orders moved away from it
+│   ├── model/RestaurantLocationTest.java   # Which restaurants fit an order's location
 │   ├── service/ItemCategoryServiceTest.java
 │   ├── service/ItemListCopyServiceTest.java # Copying a list: items, options, categories, menu files; the old one stays
 │   ├── service/MenuAttachmentServiceTest.java
@@ -1137,7 +1139,7 @@ Yatta-Yam-Yam/
         │       ├── pelmeni.js                # Pelmeni visitors: spoon surfer, dumpling parade, fork
         │       ├── pokemon.js                # Pokémon visitors: made-up pixel lunch monsters, roast chicken, cartridge
         │       ├── pizza.js                  # Pizza visitors: flying pizza, pizza slice, pizzaiolo
-        │       ├── restaurant-select.js      # Restaurant choice in the order form: "New restaurant…", duplicate hint, location first
+        │       ├── restaurant-select.js      # Restaurant choice in the order form: only the location's, "New restaurant…", duplicate hint
         │       ├── symbolics.js              # Symbolics mode: a working command line with Tab completion
         │       ├── symbolics-apps.js         # Programs of the command line: GREP, TOP, PS, NEOFETCH, VIM, SL, ...
         │       ├── symbolics-chat.js         # The #lunch chat (CHAT, WALL, WHO) and the kitchen bot (TALK)
