@@ -41,6 +41,7 @@ Yatta-Yam-Yam ist eine interne Web-App zur kollektiven Essensbestellung. Nutzer 
 - Erfassung, wer das Geld ausgelegt hat (mit Schnellauswahl per Knopf)
 - Zahlungsverfolgung (Bar, PayPal, Wero)
 - Restaurants zur Auswahl statt eines eingetippten Orts, direkt im Bestellformular anlegbar, optional mit Adresse und Telefonnummern aus dem Kontaktbuch; eine Bestellung kann zusätzlich einen Namen bekommen („Weihnachtsbestellung“)
+- Menülisten gehören zu einem Restaurant: Das Bestellformular bietet nur die Listen des gewählten Restaurants an; eine neue Liste kann als Kopie einer alten beginnen, z. B. für neue Preise, während die alten Bestellungen ihre behalten
 - Kontaktbuch (Name, Standort, Adresse, Telefonnummern, Bild) mit Schnellnachschlagen im Telefonbestell-Dialog
 - Benutzerstatistiken (Gesamtausgaben, offene Beträge)
 - Rotes Badge mit dem offenen Betrag neben dem eigenen Namen in der Menüleiste
@@ -124,6 +125,8 @@ FoodOrder ──── 1:n ──► OrderNote ◄── n:1 ──── AppUse
 
 FoodOrder ──── n:1 ──► Restaurant ──── n:1 ──► Contact   (beides optional: ältere Bestellungen haben keins; Adresse und Telefonnummern stehen im Kontakt)
 
+ItemList ──── n:1 ──► Restaurant   (ein Restaurant kann mehrere Listen haben, z. B. eine neue nach einer Preisänderung; Listen von vorher haben keins, bis es zugeordnet wird)
+
 Song ──── n:1 ──► AppUser   (addedBy: wer ihn hochgeladen hat; Songs für die Jukebox)
 ```
 
@@ -170,6 +173,7 @@ OPEN ──► ORDERED ──► CLOSED ──► ARCHIVED
 | `id`      | Long (PK) |                                |
 | `name`    | String    | Bezeichnung der Menüliste      |
 | `creator` | AppUser   | Ersteller der Liste            |
+| `restaurant` | Restaurant (FK) | Das Restaurant, dessen Speisekarte die Liste ist. Pflicht für neue Listen; `null` bei Listen aus der Zeit, bevor Listen ein Restaurant hatten, bis es jemand auf `/orders/itemlists` zuordnet. Ein Restaurant kann mehrere Listen haben |
 | `visible` | boolean   | Ob die Liste beim Anlegen einer neuen Bestellung angeboten wird (Standard `true`); versehentlich erstellte Listen können über die versteckte Menülisten-Seite ausgeblendet werden |
 | `items`   | List<Item>| Enthaltene Speisepositionen    |
 | `categories` | List<ItemCategory> | Kategorien der Liste (z. B. „Mittagsmenü“, „Pizza“), sortiert nach `position` |
@@ -274,6 +278,8 @@ Ein Ort, bei dem bestellt wird (Tabelle `restaurant`). Wird im Bestellformular a
 | `contact`  | Contact (FK)  | Kontaktbuch-Eintrag mit Adresse und Telefonnummern (optional) |
 
 `getAddress()` kommt aus dem Kontakt. Namen werden über `Restaurant.normalize` verglichen (getrimmt, einfache Leerzeichen, klein geschrieben).
+
+Ein Restaurant hat seine Menülisten (`ItemList.restaurant`), meist eine, nach einer Preisänderung mehr (siehe *Liste kopieren*). Ein Restaurant mit Bestellungen oder Listen lässt sich nicht löschen. `ItemList.fits(restaurant)`: Die Liste gehört dem Restaurant oder hat noch keins; `ItemList.isOf(restaurant)`: Sie gehört ihm. `FoodOrder.isListOfOtherRestaurant()`: Die Bestellung wurde zu einem anderen Restaurant verschoben und ihre Liste ist geblieben (siehe *Bestellungen und ihre Listen verschieben*).
 
 ### SelectionItem
 
@@ -448,15 +454,19 @@ Wer eine neue versteckte Seite oder Funktion einbaut, trägt sie auch in `links.
 
 Anlegen und Bearbeiten nehmen das Restaurant als `restaurantId` (ID eines Restaurants oder `new` zusammen mit `newRestaurantName`: ein vorhandenes Restaurant mit diesem Namen am Standort der Bestellung wird wiederverwendet, sonst angelegt) und den optionalen `orderName`. Ein Name, der dem Restaurantnamen gleicht, wird nicht gespeichert. Ohne Restaurant kommt das Formular mit `restaurantError` zurück. Beim Bearbeiten einer Bestellung aus der Zeit vor den Restaurants schlägt das Formular ein passendes Restaurant vor oder füllt „New restaurant…“ mit dem alten Ort.
 
+Die Liste (`itemListId`) muss zum Restaurant passen (`ItemList.fits`), sonst kommt das Formular mit `restaurantError` zurück (das Formular bietet nur passende an, das fängt also nur veraltete oder manipulierte Formulare ab). Eine neue Liste (`itemListId=0` mit `newListName`) gehört dem Restaurant. Mit `copyFromListId` beginnt sie als Kopie dieser Liste, die ebenfalls zum Restaurant passen muss (ein leerer Name übernimmt den der alten Liste); `hideCopiedList=true` nimmt die alte Liste aus dem Formular. Beim Bearbeiten nimmt eine Bestellung, die zu einem anderen Restaurant wechselt, ihre Liste mit, wenn keine Bestellungen anderer Restaurants sie nutzen; sonst bleibt die Liste, und die Bestellseite sagt das (`listNotice`, `listWarning`; siehe *Bestellungen und ihre Listen verschieben*).
+
 ### Artikel & Menülisten
 
 Listen werden an zwei Stellen bearbeitet (`ItemListAccess`): auf der Bestellseite (die Formulare schicken `orderId` mit) nur vom Ersteller der Liste, auf der versteckten Seite `/orders/itemlists/{listId}` (ohne `orderId`) von allen. Das gilt für alle Aktionen dieses und der drei folgenden Abschnitte; der Artikel muss außerdem zur Liste in der URL gehören. Zurück geht es zur Bestellung bzw. ohne `orderId` zur Seite der Liste (`ItemListAccess.back`). Wer die Liste nicht angelegt hat, kann auf der Bestellseite außerdem ein Gericht vorschlagen (siehe *Vorgeschlagene Gerichte* und die Routen unter *Bestellungen*).
 
 | Methode | Pfad                                                    | Beschreibung                        |
 |---------|---------------------------------------------------------|-------------------------------------|
-| GET     | `/orders/itemlists`                                     | Alle Menülisten mit Nutzung, Link zum Bearbeiten, Sichtbarkeit umschalten (versteckte Seite, nirgends verlinkt; `ItemListController`) |
-| GET     | `/orders/itemlists/{listId}`                            | Eine Menüliste bearbeiten: Name, Sichtbarkeit, Artikel, Kategorien, Speisekarte, Bestellungen mit der Liste (versteckte Seite; alle dürfen jede Liste bearbeiten) |
+| GET     | `/orders/itemlists`                                     | Alle Menülisten nach Restaurant mit Nutzung, Link zum Bearbeiten, Sichtbarkeit umschalten; Listen ohne Restaurant zuerst, mit Formular zum Zuordnen (versteckte Seite, nirgends verlinkt; `ItemListController`) |
+| GET     | `/orders/itemlists/{listId}`                            | Eine Menüliste bearbeiten: Name, Restaurant, Sichtbarkeit, Kopieren, Artikel, Kategorien, Speisekarte, Bestellungen mit der Liste (versteckte Seite; alle dürfen jede Liste bearbeiten) |
 | POST    | `/orders/itemlists/{listId}/visibility`                 | Menüliste ein-/ausblenden (`detail=true`: zurück zur Seite der Liste statt zur Übersicht) |
+| POST    | `/orders/itemlists/{listId}/restaurant`                 | Der Liste ein Restaurant geben (`restaurantId`; `detail=true`: zurück zur Seite der Liste). Ihre Bestellungen bleiben, wo sie sind |
+| POST    | `/orders/itemlists/{listId}/copy`                       | Liste kopieren (`name`, leer = derselbe Name; `hideSource=true` blendet die alte aus) und die Kopie öffnen (siehe *Liste kopieren*) |
 | POST    | `/orders/itemlist/{listId}/items/add`                   | Artikel hinzufügen (`name`, `price` (leer = Preis kommt von der Option), optional `description`, `days` = Wochentage, `categoryId`, Bild, Optionen als parallele Listen `optionId`/`optionName`/`optionPrice`) |
 | GET     | `/orders/itemlist/{listId}/items/{itemId}/edit`         | Artikel bearbeiten (Formular)       |
 | POST    | `/orders/itemlist/{listId}/items/{itemId}/edit`         | Artikel aktualisieren (Felder wie beim Hinzufügen; `optionId` der bestehenden Optionen) |
@@ -512,18 +522,18 @@ Jede der vier POST-Aktionen speichert ein `PaymentEvent`, wenn sich der Status d
 
 | Methode | Pfad                        | Beschreibung                                            |
 |---------|-----------------------------|---------------------------------------------------------|
-| GET     | `/restaurants`              | Liste mit Anzahl Bestellungen, Adresse und Telefonnummern, optional gefiltert (`?location=KASSEL`) |
+| GET     | `/restaurants`              | Liste mit Anzahl Bestellungen, Menülisten, Adresse und Telefonnummern, optional gefiltert (`?location=KASSEL`) |
 | GET     | `/restaurants/new`          | Formular: Neues Restaurant (`returnTo`, optional `location`) |
 | POST    | `/restaurants/new`          | Restaurant anlegen                                      |
 | GET     | `/restaurants/{id}/edit`    | Formular: Restaurant bearbeiten                         |
 | POST    | `/restaurants/{id}/edit`    | Restaurant aktualisieren                                |
-| POST    | `/restaurants/{id}/delete`  | Restaurant löschen (nur ohne Bestellungen; der Kontakt bleibt) |
+| POST    | `/restaurants/{id}/delete`  | Restaurant löschen (nur ohne Bestellungen und Menülisten; der Kontakt bleibt) |
 | GET     | `/restaurants/assign`       | Älteren Bestellungen ihr Restaurant geben (versteckte Seite, nirgends verlinkt; nur für eingeloggte Nutzer) |
 | POST    | `/restaurants/assign`       | Die angehakten Bestellungen (`orderIds`) einem Restaurant zuordnen (`restaurantId` oder `new` mit `newRestaurantName` und `newRestaurantLocation`); `keepOldText` behält den alten Ort als Namen der Bestellung |
 
 Die Liste ist über den Knopf „Restaurants“ im Dashboard erreichbar. Anlegen und Bearbeiten nehmen `name`, `location`, `contactChoice` (`new`, die ID eines Kontakts oder `none` zum Lösen), `detailsFor`, `address`, `phoneNumbers` und `returnTo`. Adresse und Telefonnummern werden im Kontakt gespeichert: im gewählten (sie ändern sich dort also mit) oder in einem neuen, der nur angelegt wird, wenn eine Adresse oder Nummer eingetragen ist. `detailsFor` nennt den Eintrag, dessen Angaben das Formular gezeigt hat, damit sie nie versehentlich in einen anderen geschrieben werden. Ein zweites Restaurant mit gleichem Namen am gleichen Standort wird abgelehnt.
 
-**Versteckte Seite `/restaurants/assign`:** listet alle Bestellungen ohne Restaurant, gruppiert nach dem eingetippten Ort. Schreibweisen, die sich nur in Groß-/Kleinschreibung, Leerzeichen, Satzzeichen oder Umlauten unterscheiden („Döner Bude“, „Doener-Bude“), landen in einer Gruppe (`RestaurantService.groupKey`). Jede Gruppe schlägt ein passendes Restaurant vor, sonst „New restaurant…“ mit der häufigsten Schreibweise und dem häufigsten Standort. Alle Bestellungen einer Gruppe sind angehakt; einzelne lassen sich abwählen. Mit „Keep the old text as the order's name“ bleibt der eingetippte Ort als Name erhalten, außer er gleicht dem Restaurantnamen. Darunter listet „By restaurant“ die Bestellungen jedes Restaurants, um falsch zugeordnete umzuhängen; Restaurants ohne Bestellungen lassen sich dort löschen.
+**Versteckte Seite `/restaurants/assign`:** listet alle Bestellungen ohne Restaurant, gruppiert nach dem eingetippten Ort. Schreibweisen, die sich nur in Groß-/Kleinschreibung, Leerzeichen, Satzzeichen oder Umlauten unterscheiden („Döner Bude“, „Doener-Bude“), landen in einer Gruppe (`RestaurantService.groupKey`). Jede Gruppe schlägt ein passendes Restaurant vor, sonst „New restaurant…“ mit der häufigsten Schreibweise und dem häufigsten Standort. Alle Bestellungen einer Gruppe sind angehakt; einzelne lassen sich abwählen. Mit „Keep the old text as the order's name“ bleibt der eingetippte Ort als Name erhalten, außer er gleicht dem Restaurantnamen. Darunter listet „By restaurant“ die Bestellungen jedes Restaurants, um falsch zugeordnete umzuhängen; Restaurants ohne Bestellungen lassen sich dort löschen. Verschobene Bestellungen nehmen ihre Liste mit, wenn keine Bestellungen anderer Restaurants sie mehr nutzen; die Meldung nennt diese Listen.
 
 ### Kontakte (`ContactController`, Präfix `/contacts`)
 
@@ -589,8 +599,9 @@ ARCHIVED
    - Optional bekommt die Bestellung einen Namen („Weihnachtsbestellung“), der auf der Kachel neben dem Restaurant steht.
    - Optional können bereits hier „Paid By" sowie PayPal- und Wero-Link angegeben werden, falls schon bekannt.
    - PayPal- und Wero-Link sind mit den Links aus der letzten Bestellung des Erstellers vorbelegt und können angepasst oder geleert werden.
-   - Zur Auswahl werden nur **sichtbare** Menülisten angeboten.
-   - Beim direkten Anlegen einer neuen Liste steuert eine Checkbox „Diese Artikelliste nächstes Mal verwenden" (vorausgewählt, aber abwählbar), ob die Liste für zukünftige Bestellungen sichtbar bleibt.
+   - Zur Auswahl werden nur **sichtbare** Menülisten angeboten, und nur die des gewählten Restaurants (dazu Listen, denen noch niemand ein Restaurant gegeben hat, markiert mit „no restaurant yet“). Das Skript in `order-create.html` filtert sie, sobald sich das Restaurant ändert: Hat das Restaurant genau eine Liste, ist sie vorausgewählt; hat es keine, wird eine neue Liste angelegt. Solange kein Restaurant gewählt ist, bittet ein Hinweis darum.
+   - Beim direkten Anlegen einer neuen Liste gehört sie dem Restaurant, und eine Checkbox „Diese Artikelliste nächstes Mal verwenden" (vorausgewählt, aber abwählbar) steuert, ob die Liste für zukünftige Bestellungen sichtbar bleibt.
+   - „Start with“ macht die neue Liste zur Kopie einer Liste des Restaurants, auch einer ausgeblendeten (siehe *Liste kopieren*). „Don't offer "…" for new orders any more“ (angehakt) blendet die alte Liste aus. Ein leerer Name übernimmt den der alten Liste.
    - Mit „Fill it from a menu right away" geht es nach dem Anlegen direkt zum Menü-Import für die neue Liste.
    - Bei Listen mit tagesabhängigen Artikeln zeigt ein Badge, wie viele Artikel es am gewählten Datum gibt („4 on Monday“).
 2. **Teilnehmer wählen Speisen** — Jeder Nutzer wählt Menüpositionen mit Mengen aus, und zwar aus dem Angebot des Wochentags der Bestellung (siehe *Tagesabhängige Menüs*), bei Artikeln mit Optionen pro Gericht auch die Auswahl bzw. Extras (siehe *Extras und Auswahl*). Die Auswahl wird als `UserOrderSelection` mit `SelectionItem`-Einträgen gespeichert.
@@ -721,10 +732,23 @@ Zu jeder Menüliste lässt sich die Original-Speisekarte des Restaurants hinterl
 
 Eine Menüliste hängt an keiner Bestellung fest, wurde aber lange nur auf der Bestellseite gepflegt. Dafür gibt es zwei versteckte Seiten (nirgends verlinkt, nur nach Login, auf `/links` eingetragen):
 
-- **Übersicht `/orders/itemlists`:** alle Listen, neueste zuerst, mit Ersteller, Zahl der Artikel, Kategorien und Speisekarten-Einträge, Nutzung („3 orders, last 05 Dec 2026“ aus `OrderService.getItemListUsage`) und dem Sichtbarkeitsschalter. Name und Stift öffnen die Liste.
-- **Seite einer Liste `/orders/itemlists/{listId}`** (`itemlist-edit.html`): links alle Artikel der Liste, ohne Filter nach Wochentag, nach Kategorie gruppiert wie auf der Bestellung (`MenuSection.group`), mit Preis, Beschreibung, Optionen, Tagen und Knöpfen zum Bearbeiten und Löschen. Bestellte Artikel tragen „ordered“ und ein Schloss statt des Papierkorbs (`OrderService.getOrderedItemIds`). Darüber „Categories“, „Import Menu“ und „Add Item“. Rechts Name und Sichtbarkeit, die Speisekarte und die Bestellungen, die die Liste nutzen (die zehn neuesten, verlinkt, mit Status).
+- **Übersicht `/orders/itemlists`:** alle Listen nach Restaurant (nach Standort und Name), innerhalb eines Restaurants neueste zuerst, mit Ersteller, Zahl der Artikel, Kategorien und Speisekarten-Einträge, Nutzung („3 orders, last 05 Dec 2026“ aus `OrderService.getItemListUsage`) und dem Sichtbarkeitsschalter. Name und Stift öffnen die Liste. Listen ohne Restaurant stehen zuerst unter „No restaurant yet“, jede mit Restaurantauswahl und „Assign“; ein gelber Hinweis zählt sie. Die Auswahl zeigt schon das Restaurant, bei dem alle Bestellungen der Liste waren (`RestaurantService.suggestFor(ItemList)`; Bestellungen aus der Zeit vor den Restaurants zählen nach dem eingetippten Ort), und nichts, wenn das unklar ist.
+- **Seite einer Liste `/orders/itemlists/{listId}`** (`itemlist-edit.html`): links alle Artikel der Liste, ohne Filter nach Wochentag, nach Kategorie gruppiert wie auf der Bestellung (`MenuSection.group`), mit Preis, Beschreibung, Optionen, Tagen und Knöpfen zum Bearbeiten und Löschen. Bestellte Artikel tragen „ordered“ und ein Schloss statt des Papierkorbs (`OrderService.getOrderedItemIds`). Darüber „Categories“, „Import Menu“ und „Add Item“. Rechts Name, Restaurant (Auswahl mit „Save“, bei einer Liste ohne Restaurant „Assign“ mit dem Vorschlag), Sichtbarkeit, „Copy“, die Speisekarte und die Bestellungen, die die Liste nutzen (die zehn neuesten, verlinkt, mit Status; „at another restaurant“ bei Bestellungen, die vom Restaurant der Liste weg verschoben wurden).
 - **Wer:** Jeder darf hier jede Liste bearbeiten, nicht nur die eigenen. Ein Hinweis oben erinnert daran, dass Änderungen für alle Bestellungen mit dieser Liste gelten, auch für geschlossene.
 - **Technik:** Die Formulare sind dieselben wie auf der Bestellseite (`fragments/list-editor.html`: `addItemForm`, `categoryPanel`, `menuFiles`) und gehen an dieselben Controller, nur ohne `orderId`. Daran erkennt `ItemListAccess`, dass der Ersteller nicht geprüft wird, und `ItemListAccess.back` führt zurück zur Seite der Liste (Kategorien mit `#categories`, Speisekarte mit `#menu`). Auch „Edit“ eines Artikels und der Menü-Import kehren ohne `orderId` hierher zurück.
+
+### Liste kopieren (neue Preise)
+
+Bestellungen haben keine eigene Kopie der Artikel: Eine Preisänderung gilt für jede Bestellung mit der Liste, auch für geschlossene (siehe *Neue Preise für bestellte Artikel*). Ändert ein Restaurant seine Preise, kommen die neuen deshalb in eine Kopie der Liste, und neue Bestellungen nutzen die Kopie.
+
+- **Wo:** im Bestellformular („Create new item list“ → „Start with: A copy of …“), damit wer die nächste Bestellung anlegt, die neuen Preise gleich übernehmen kann, oder auf der versteckten Seite der Liste („Copy“).
+- **Was** (`ItemListCopyService.copy`): die Kategorien (Name, Hinweis, Position), jeder Artikel mit Preis, Beschreibung, Bild, Wochentagen, Kategorie und Optionen (Name, Preis, Position) und die Speisekarte. Speisekarten-Dateien werden als neue Dateien kopiert (`MenuAttachmentService.copyAll`), weil Löschen eines Eintrags seine Datei löscht; Links werden übernommen; wer einen Eintrag wann hinzugefügt hat, bleibt; Dateien, die auf der Platte fehlen, entfallen. Bilder der Artikel werden geteilt, da Löschen eines Artikels nie sein Bild löscht. Vorgeschlagene Gerichte bleiben Vorschläge, außer der Vorschlag stammt vom Ersteller der Kopie.
+- **Wer:** Wer kopiert, ist Ersteller der Kopie und kann sie gleich auf der Bestellseite ändern; in der Kopie ist noch nichts bestellt, neue Preise brauchen also keine Unterschrift. Die Kopie gehört dem Restaurant der alten Liste (im Bestellformular: dem der Bestellung).
+- **Die alte Liste** bleibt, wie sie ist. Standardmäßig wird sie für neue Bestellungen ausgeblendet (`hideCopiedList` bzw. `hideSource`); die Bestellungen, die sie nutzen, behalten sie.
+
+### Bestellungen und ihre Listen verschieben
+
+Eine Liste gehört zu einem Restaurant, und die Liste einer Bestellung sollte die ihres Restaurants sein. Wechselt eine Bestellung das Restaurant (Bearbeiten-Formular, `/restaurants/assign`), prüft `RestaurantService.moveListAlong` ihre Liste: Sind alle Bestellungen, die sie nutzen (und ein Restaurant haben), jetzt bei einem anderen Restaurant, wandert die Liste mit, z. B. eine Liste, die zu einer Bestellung mit falsch gewähltem Restaurant angelegt wurde. Eine Liste, die andere Bestellungen bei ihrem Restaurant noch nutzen, bleibt, und die Bestellseite weist darauf hin („The item list … stays with …“); die Seite der Liste markiert die Bestellung mit „at another restaurant“. Listen ohne Restaurant werden nie automatisch zugeordnet.
 
 ### Notizen
 
@@ -962,7 +986,7 @@ java -DYATTA_YAM_YAM_PASSWORD=deinPasswort -jar target/yatta-yam-yam-1.15.0.jar
 mvn test
 ```
 
-Unit-Tests für Wochentage, Kategorien (Gruppierung, Anlegen, Verschieben, Löschen, Einsortieren, Import), wer Menülisten wo bearbeiten darf, Preis- und Texterkennung, die Adressprüfung des Web-Imports sowie `ClaudeMenuReader` gegen einen lokalen Ersatz-Server (ohne Netz und ohne API-Key).
+Unit-Tests für Wochentage, Kategorien (Gruppierung, Anlegen, Verschieben, Löschen, Einsortieren, Import), wer Menülisten wo bearbeiten darf, Restaurants und ihre Listen, Listen kopieren, Preis- und Texterkennung, die Adressprüfung des Web-Imports sowie `ClaudeMenuReader` gegen einen lokalen Ersatz-Server (ohne Netz und ohne API-Key).
 
 ---
 
@@ -977,10 +1001,13 @@ Yatta-Yam-Yam/
 │   ├── model/ItemOptionsTest.java          # Preise und Namen mit Extras und Auswahl
 │   ├── model/WeekdaysTest.java
 │   ├── model/MenuSectionTest.java
+│   ├── model/ItemListRestaurantTest.java   # Zu welchem Restaurant eine Liste gehört, davon weg verschobene Bestellungen
 │   ├── service/ItemCategoryServiceTest.java
+│   ├── service/ItemListCopyServiceTest.java # Liste kopieren: Artikel, Optionen, Kategorien, Speisekarten-Dateien; die alte bleibt
 │   ├── service/MenuAttachmentServiceTest.java
 │   ├── service/OrderServiceOptionsTest.java # Auswahl und Kommentare speichern, Telefonbestellung, Artikel- und Preisprüfung
 │   ├── service/OrderServiceSuggestionTest.java # Gericht vorschlagen: Prüfungen, wer entfernen darf, eins in die Bestellung
+│   ├── service/RestaurantServiceTest.java  # Restaurants, ältere Bestellungen zuordnen, die Listen der Restaurants
 │   ├── service/SongServiceTest.java
 │   ├── service/WrappedVariantTest.java     # Wrapped: Top-Gerichte mit häufigster Variante
 │   └── service/menuimport/                 # Preise, Textparser, Adressprüfung, Claude-Anfrage, Kategorien im Import
@@ -999,7 +1026,7 @@ Yatta-Yam-Yam/
     │   │   ├── ContactController.java        # Kontaktbuch: Liste, Anlegen, Bearbeiten, Löschen
     │   │   ├── ItemCategoryController.java   # Kategorien einer Liste: anlegen, ändern, verschieben, löschen, einsortieren
     │   │   ├── ItemListAccess.java           # Wer eine Menüliste ändern darf (Bestellseite: Ersteller, versteckte Seite: alle) und der Rückweg
-    │   │   ├── ItemListController.java       # Versteckte Seiten /orders/itemlists: Übersicht, Sichtbarkeit, eine Liste bearbeiten
+    │   │   ├── ItemListController.java       # Versteckte Seiten /orders/itemlists: Übersicht nach Restaurant, Sichtbarkeit, Restaurant, Kopieren, eine Liste bearbeiten
     │   │   ├── LoginController.java          # Cookie-Login, Nutzer-Flow, /users, /version, /themes, /links
     │   │   ├── MenuAttachmentController.java # Speisekarte hinterlegen: Dateien hochladen, Links, entfernen
     │   │   ├── MenuImportController.java     # Menü-Import: hochladen/URL, prüfen, übernehmen
@@ -1014,7 +1041,7 @@ Yatta-Yam-Yam/
     │   │   ├── FoodOrder.java                # Bestellungs-Entität (inkl. Status- und Standort-Enum)
     │   │   ├── Item.java                     # Einzelner Menüartikel
     │   │   ├── ItemCategory.java             # Kategorie einer Liste („Mittagsmenü“) mit Hinweis und Reihenfolge
-    │   │   ├── ItemList.java                 # Menüliste (Sammlung von Items)
+    │   │   ├── ItemList.java                 # Menüliste (Sammlung von Items) eines Restaurants
     │   │   ├── ItemOption.java               # Extra (mit Grundpreis) oder Auswahl (ohne) eines Artikels
     │   │   ├── MenuAttachment.java           # Hinterlegte Speisekarte: PDF, Bild oder Link
     │   │   ├── MenuSection.java              # Artikel nach Kategorie gruppiert (Anzeige, keine Entität)
@@ -1045,11 +1072,12 @@ Yatta-Yam-Yam/
     │       ├── ChatService.java              # Chat: Nachrichten, Limits, Aufräumen, wer online ist
     │       ├── ContactService.java           # Kontakte speichern (inkl. Bild-Upload), löschen
     │       ├── ItemCategoryService.java      # Kategorien: anlegen, umbenennen, Reihenfolge, löschen, einsortieren
-    │       ├── MenuAttachmentService.java    # Speisekarten-Dateien prüfen und speichern, Links, Duplikate
+    │       ├── ItemListCopyService.java      # Liste kopieren (z. B. für neue Preise), die alte bleibt
+    │       ├── MenuAttachmentService.java    # Speisekarten-Dateien prüfen und speichern, Links, Duplikate, in eine andere Liste kopieren
     │       ├── OrderNoteService.java         # Notizen: speichern, löschen, Sichtbarkeit
     │       ├── OrderService.java             # Bestelllogik, Kostenberechnung, Zahlungen
     │       ├── PaymentCalculatorService.java # Daten für den Zahlungsrechner (nur lesend)
-    │       ├── RestaurantService.java        # Restaurants: speichern mit Kontakt, Duplikate, ältere Bestellungen zuordnen
+    │       ├── RestaurantService.java        # Restaurants: speichern mit Kontakt, Duplikate, ältere Bestellungen zuordnen, ihre Menülisten
     │       ├── SongService.java              # Songs: Dateien prüfen und speichern, Playlist eines Links, Zähler
     │       ├── TransactionService.java       # Daten für „Last transactions“ (nur lesend)
     │       ├── WrappedService.java           # Zahlen für den Jahresrückblick
@@ -1138,7 +1166,7 @@ Yatta-Yam-Yam/
             ├── restaurants.html              # Restaurants (Liste mit Standortfilter)
             ├── restaurant-edit.html          # Restaurant anlegen / bearbeiten (mit Kontaktbuch-Eintrag)
             ├── restaurant-assign.html        # Versteckte Seite: älteren Bestellungen ihr Restaurant geben
-            ├── itemlists.html                # Versteckte Seite: alle Menülisten mit Nutzung + Sichtbarkeitsschalter
+            ├── itemlists.html                # Versteckte Seite: alle Menülisten nach Restaurant mit Nutzung + Sichtbarkeitsschalter, Restaurant zuordnen
             ├── itemlist-edit.html            # Versteckte Seite: eine Menüliste ohne Bestellung bearbeiten
             ├── links.html                    # Versteckte Seite: Übersicht aller versteckten Seiten und Funktionen
             ├── music.html                    # Versteckte Seite: Songs für die Jukebox und der Link-Generator

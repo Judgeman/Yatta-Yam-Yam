@@ -156,15 +156,13 @@ public class OrderService {
 
     // ── Item Lists ────────────────────────────────────────────────────────────
 
-    public List<ItemList> getItemListsForUser(AppUser user) {
-        return itemListRepo.findByCreator(user);
-    }
-
-    public ItemList createItemList(String name, AppUser creator, boolean visible) {
+    /** A new, empty list of the restaurant. */
+    public ItemList createItemList(String name, AppUser creator, boolean visible, Restaurant restaurant) {
         ItemList list = new ItemList();
         list.setName(name);
         list.setCreator(creator);
         list.setVisible(visible);
+        list.setRestaurant(restaurant);
         return itemListRepo.save(list);
     }
 

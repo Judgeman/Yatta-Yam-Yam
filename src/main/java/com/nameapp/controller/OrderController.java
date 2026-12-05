@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nameapp.model.*;
 import com.nameapp.service.AppUserService;
 import com.nameapp.service.ContactService;
+import com.nameapp.service.ItemListCopyService;
 import com.nameapp.service.OrderNoteService;
 import com.nameapp.service.OrderService;
 import com.nameapp.service.PaymentCalculatorService;
@@ -40,14 +41,15 @@ public class OrderController {
     private final OrderNoteService noteService;
     private final TransactionService transactionService;
     private final RestaurantService restaurantService;
+    private final ItemListCopyService copyService;
     private final ItemListAccess listAccess;
     private final ObjectMapper objectMapper;
 
     public OrderController(OrderService orderService, AppUserService userService,
                            ContactService contactService, PaymentCalculatorService paymentCalculatorService,
                            OrderNoteService noteService, TransactionService transactionService,
-                           RestaurantService restaurantService, ItemListAccess listAccess,
-                           ObjectMapper objectMapper) {
+                           RestaurantService restaurantService, ItemListCopyService copyService,
+                           ItemListAccess listAccess, ObjectMapper objectMapper) {
         this.orderService = orderService;
         this.userService = userService;
         this.contactService = contactService;
@@ -55,6 +57,7 @@ public class OrderController {
         this.noteService = noteService;
         this.transactionService = transactionService;
         this.restaurantService = restaurantService;
+        this.copyService = copyService;
         this.listAccess = listAccess;
         this.objectMapper = objectMapper;
     }
@@ -345,8 +348,11 @@ public class OrderController {
 
         model.addAttribute("user", user.get());
         model.addAttribute("restaurantGroups", restaurantService.getAllByLocation());
+        // The form shows the chosen restaurant's lists (and those without restaurant yet)
         model.addAttribute("itemLists", itemLists);
         model.addAttribute("itemListDayCounts", dayCounts);
+        // A new list can start as a copy of one of the restaurant's lists, hidden ones too
+        model.addAttribute("copySources", orderService.getAllItemListsNewestFirst());
         model.addAttribute("today", LocalDate.now());
         model.addAttribute("locations", FoodOrder.Location.values());
         model.addAttribute("lastPaypalLink", lastOrder.map(FoodOrder::getPaypalLink).orElse(null));
@@ -362,6 +368,8 @@ public class OrderController {
                               @RequestParam(required = false) Long itemListId,
                               @RequestParam(required = false) String newListName,
                               @RequestParam(required = false, defaultValue = "false") boolean reuseList,
+                              @RequestParam(required = false) Long copyFromListId,
+                              @RequestParam(required = false, defaultValue = "false") boolean hideCopiedList,
                               @RequestParam(required = false) String location,
                               @RequestParam(required = false) String paypalLink,
                               @RequestParam(required = false) String weroLink,
@@ -397,13 +405,31 @@ public class OrderController {
         }
 
         Long listId = type == FoodOrder.OrderType.SPLIT ? null : itemListId;
+        boolean newList = type == FoodOrder.OrderType.ITEMS && (itemListId == null || itemListId == 0);
 
-        // Create a new item list if requested. The "use this list next time"
-        // checkbox controls whether the new list shows up for future orders.
-        if (type == FoodOrder.OrderType.ITEMS
-                && (itemListId == null || itemListId == 0) && newListName != null && !newListName.isBlank()) {
-            ItemList newList = orderService.createItemList(newListName.trim(), user.get(), reuseList);
-            listId = newList.getId();
+        // A list of the chosen restaurant (or one without restaurant yet); the form only
+        // offers those, so anything else is a stale or tampered form
+        Optional<ItemList> chosenList = newList || listId == null ? Optional.empty() : orderService.findItemList(listId);
+        Optional<ItemList> copySource = newList && copyFromListId != null && copyFromListId > 0
+                ? orderService.findItemList(copyFromListId) : Optional.empty();
+        for (ItemList list : List.of(chosenList, copySource).stream().flatMap(Optional::stream).toList()) {
+            if (!list.fits(restaurant)) {
+                redirect.addFlashAttribute("restaurantError", "\"" + list.getName() + "\" is a list of "
+                        + list.getRestaurant().getName() + ". Choose one of " + restaurant.getName() + "'s lists.");
+                return "redirect:/orders/create";
+            }
+        }
+
+        // Create a new item list if requested, empty or as a copy of one of the restaurant's
+        // lists (e.g. for new prices: the orders with the old list keep the old ones). It is
+        // the restaurant's list. The "use this list next time" checkbox controls whether the
+        // new list shows up for future orders.
+        if (newList && copySource.isPresent()) {
+            ItemList copy = copyService.copy(copySource.get(), newListName, user.get(), restaurant, hideCopiedList);
+            if (!reuseList) orderService.setItemListVisible(copy.getId(), false);
+            listId = copy.getId();
+        } else if (newList && newListName != null && !newListName.isBlank()) {
+            listId = orderService.createItemList(newListName.trim(), user.get(), reuseList, restaurant).getId();
         }
 
         FoodOrder order = orderService.createOrder(restaurant, orderName, orderDate, user.get(), listId, loc,
@@ -457,7 +483,6 @@ public class OrderController {
         model.addAttribute("selectedRestaurantId", restaurant != null ? restaurant.getId() : null);
         if (order.getRestaurant() == null) model.addAttribute("newRestaurantName", order.getPlaceName());
         model.addAttribute("dayPicks", dayPicks);
-        model.addAttribute("itemLists", orderService.getItemListsForUser(user.get()));
         model.addAttribute("locations", FoodOrder.Location.values());
         return "order-edit";
     }
@@ -474,7 +499,7 @@ public class OrderController {
                             @RequestParam(required = false) String location,
                             @RequestParam(required = false) String paidByName,
                             @RequestParam(required = false) BigDecimal splitTotal,
-                            HttpServletRequest request) {
+                            HttpServletRequest request, RedirectAttributes redirect) {
         Optional<AppUser> user = currentUser(request);
         if (user.isEmpty()) return "redirect:/";
 
@@ -493,11 +518,33 @@ public class OrderController {
                 } catch (RestaurantService.RestaurantException e) {
                     restaurant = null;   // keeps the current one
                 }
+                Restaurant before = order.getRestaurant();
                 orderService.updateOrder(id, restaurant, orderName, orderDate, tipAmount, paypalLink, weroLink,
                         finalLoc, paidByName, splitTotal);
+                if (restaurant != null && (before == null || !before.getId().equals(restaurant.getId()))) {
+                    moveListAlong(order, restaurant, redirect);
+                }
             }
         });
         return "redirect:/orders/" + id;
+    }
+
+    /**
+     * The order moved to another restaurant: its list goes with it if no other restaurant's
+     * orders use it (see RestaurantService.moveListAlong); otherwise it stays, and the
+     * order page says so. Lists without restaurant are assigned by hand.
+     */
+    private void moveListAlong(FoodOrder order, Restaurant restaurant, RedirectAttributes redirect) {
+        ItemList list = order.getItemList();
+        if (list == null || list.getRestaurant() == null || list.isOf(restaurant)) return;
+        String from = list.getRestaurant().getName();
+        if (restaurantService.moveListAlong(list)) {
+            redirect.addFlashAttribute("listNotice", "The item list \"" + list.getName()
+                    + "\" moved along to " + restaurant.getName() + ".");
+        } else {
+            redirect.addFlashAttribute("listWarning", "The item list \"" + list.getName() + "\" stays with "
+                    + from + ", because other orders there use it too.");
+        }
     }
 
     // ── Close / Archive / Reopen ──────────────────────────────────────────────

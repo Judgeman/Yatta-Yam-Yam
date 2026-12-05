@@ -88,6 +88,7 @@ public class RestaurantController {
         model.addAttribute("user", user.get());
         model.addAttribute("restaurants", restaurants);
         model.addAttribute("orderCounts", restaurantService.getOrderCounts());
+        model.addAttribute("itemLists", restaurantService.getItemListsByRestaurant());
         model.addAttribute("locations", FoodOrder.Location.values());
         model.addAttribute("selectedLocation", locationFilter != null ? locationFilter.name() : null);
         model.addAttribute("returnTo", locationFilter != null ? "/restaurants?location=" + locationFilter.name() : "/restaurants");
@@ -143,6 +144,8 @@ public class RestaurantController {
         model.addAttribute("returnTo", safeReturnTo(returnTo));
         model.addAttribute("orderCount", restaurant.getId() != null
                 ? restaurantService.getOrderCounts().getOrDefault(restaurant.getId(), 0L) : 0L);
+        model.addAttribute("listCount", restaurant.getId() != null
+                ? restaurantService.getItemListsByRestaurant().getOrDefault(restaurant.getId(), List.of()).size() : 0);
         model.addAttribute("newContact", RestaurantService.NEW_CONTACT);
         model.addAttribute("noContact", RestaurantService.NO_CONTACT);
         return "restaurant-edit";
@@ -263,10 +266,16 @@ public class RestaurantController {
                 restaurant = parseId(restaurantId).flatMap(restaurantService::find)
                         .orElseThrow(() -> new RestaurantException("Choose a restaurant."));
             }
-            int changed = restaurantService.assign(orderIds, restaurant, keepOldText);
+            RestaurantService.Assigned assigned = restaurantService.assign(orderIds, restaurant, keepOldText);
+            int changed = assigned.orders();
+            String lists = assigned.movedLists().stream()
+                    .map(l -> "\"" + l.getName() + "\"").collect(Collectors.joining(", "));
             redirect.addFlashAttribute("message", (changed == 1 ? "1 order now belongs" : changed + " orders now belong")
                     + " to \"" + restaurant.getName() + "\""
-                    + (restaurant.getLocation() != null ? " (" + restaurant.getLocationName() + ")." : "."));
+                    + (restaurant.getLocation() != null ? " (" + restaurant.getLocationName() + ")." : ".")
+                    + (lists.isEmpty() ? "" : " Their item list " + lists + (assigned.movedLists().size() == 1
+                            ? " moved along, as no other restaurant's orders use it."
+                            : " moved along, as no other restaurant's orders use them.")));
         } catch (RestaurantException e) {
             redirect.addFlashAttribute("error", e.getMessage());
         }

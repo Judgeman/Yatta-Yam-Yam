@@ -173,6 +173,15 @@ public class FoodOrder {
         this.itemList = itemList;
     }
 
+    /**
+     * The order's list belongs to another restaurant than the order: the order was moved
+     * to another restaurant while other orders kept the list where it was.
+     */
+    public boolean isListOfOtherRestaurant() {
+        return itemList != null && itemList.getRestaurant() != null && restaurant != null
+                && !itemList.isOf(restaurant);
+    }
+
     public OrderStatus getStatus() {
         return status;
     }

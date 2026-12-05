@@ -247,6 +247,18 @@
                 <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
             </div>
 
+            <!-- After moving the order to another restaurant: whether its item list went along -->
+            <div th:if="${listNotice != null}" class="alert alert-success alert-dismissible fade show" role="status">
+                <i class="bi bi-shop"></i>
+                <span th:text="${listNotice}">The item list "Pizza" moved along to Pizza Palace.</span>
+                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+            </div>
+            <div th:if="${listWarning != null}" class="alert alert-warning alert-dismissible fade show" role="alert">
+                <i class="bi bi-exclamation-triangle"></i>
+                <span th:text="${listWarning}">The item list "Pizza" stays with Pizza Palast, because other orders there use it too.</span>
+                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+            </div>
+
             <div th:if="${selectionWarning != null}" class="alert alert-warning alert-dismissible fade show" role="alert">
                 <i class="bi bi-exclamation-triangle"></i>
                 <span th:text="${selectionWarning}">Please choose one option for every "Red curry".</span>

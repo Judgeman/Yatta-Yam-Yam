@@ -16,6 +16,7 @@ An internal web app for ordering food together. Everyone picks their dishes from
 - **Menu import** from a PDF, a photo or a website, with a review step before anything is saved (uses Claude if an API key is set, otherwise simple text recognition)
 - **Restaurant menu at hand**: keep the original menu (PDFs, photos, links) with a menu list to check items and prices
 - **Restaurants** to pick from instead of typing the place, linked to the contact book for address and phone numbers; an order can also get a name ("Christmas order")
+- **Menu lists per restaurant**: a new order offers the chosen restaurant's lists only; when prices change, start the next list as a copy of the old one, and the old orders keep their prices
 - **Phone-order view** for calling the restaurant, plus a contact book with addresses and phone numbers
 - **Cost split** orders: one person buys everything and the total is split evenly
 - **Payments**: tip split per person, who advanced the money, payment via cash, PayPal or Wero, and a badge for what you still owe
