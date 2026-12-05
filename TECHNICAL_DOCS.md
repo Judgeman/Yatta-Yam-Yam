@@ -581,7 +581,7 @@ Jedes Gericht einer Auswahl kann einen eigenen Kommentar für die Küche haben (
 
 - **Bestellseite:** Sobald eine Menge gesetzt ist, steht jedes Gericht in einer eigenen Zeile, auch bei Artikeln ohne Optionen. „Comment“ blendet das Eingabefeld ein; ein leer gelassenes Feld verschwindet beim Verlassen wieder. Kommentare werden beim Neuladen wieder eingesetzt (`itemUnits`: pro Gericht `{"o": [Options-IDs], "c": "Kommentar"}`).
 - **Speichern:** `OrderController.saveSelection` baut pro Artikel eine Liste von `OrderService.Dish` (Options-IDs + Kommentar). `linesFor` fasst Gerichte mit gleichen Optionen **und** gleichem Kommentar (nach `normalizeComment`) zu einer Zeile zusammen; drei verschiedene Wünsche ergeben drei Zeilen mit Menge 1.
-- **Anzeige:** Der Kommentar steht mit Sprechblase unter dem Gericht in „Your Order“, „My Summary“, „All Participants“ und in der Telefonbestellung. `getOrderLines` zählt dort gleiche Gerichte mit gleichem Kommentar über alle Teilnehmer zusammen; Gerichte ohne Kommentar stehen vor denen mit.
+- **Anzeige:** Der Kommentar steht mit Sprechblase unter dem Gericht in „Your Order“, „My Summary“ und „All Participants“. In der Telefonbestellung ist er hervorgehoben (`.phone-order-comment`: fett, Rahmen in der Akzentfarbe des Themes), damit er beim Anruf nicht untergeht; die Kategorie darüber ist bewusst blass (`.phone-order-category`). `getOrderLines` zählt dort gleiche Gerichte mit gleichem Kommentar über alle Teilnehmer zusammen; Gerichte ohne Kommentar stehen vor denen mit.
 - **Abgrenzung:** Notizen (siehe *Notizen*) gelten für die ganze Bestellung, Kommentare für ein einzelnes Gericht.
 
 ### Neue Preise für bestellte Artikel

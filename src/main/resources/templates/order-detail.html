@@ -1319,9 +1319,11 @@
                             <span th:if="${offDayPickers.containsKey(line.item.id)}"
                                   th:replace="~{fragments/weekdays :: offDayTag(${line.item}, ${offDayItemIds}, ${orderDayName})}"></span>
                             <span th:if="${line.category != null}"
-                                  class="d-block small text-muted" th:text="${line.category}">Lunch menu</span>
-                            <span th:if="${line.comment != null}" class="dish-comment">
-                                <i class="bi bi-chat-left-text"></i> <span th:text="${line.comment}">no onions</span>
+                                  class="phone-order-category" th:text="${line.category}">Lunch menu</span>
+                            <!-- The wish has to be said on the phone, so it stands out -->
+                            <span th:if="${line.comment != null}" class="phone-order-comment">
+                                <i class="bi bi-chat-left-text-fill" aria-hidden="true"></i>
+                                <span th:text="${line.comment}">no onions</span>
                             </span>
                             <div th:if="${offDayPickers.containsKey(line.item.id)}" class="offday-pickers"
                                  th:text="'Picked by ' + ${offDayPickers[line.item.id]}">Picked by Anna</div>

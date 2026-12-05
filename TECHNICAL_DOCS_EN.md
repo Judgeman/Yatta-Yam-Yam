@@ -581,7 +581,7 @@ Every dish of a selection can have its own comment for the kitchen (`SelectionIt
 
 - **Order page:** Once a quantity is set, every dish has a row of its own, also for items without options. "Comment" shows the input; a field left empty disappears again when you leave it. Comments are put back on reload (`itemUnits`: per dish `{"o": [option ids], "c": "comment"}`).
 - **Saving:** `OrderController.saveSelection` builds a list of `OrderService.Dish` (option ids + comment) per item. `linesFor` merges dishes with the same options **and** the same comment (after `normalizeComment`) into one line; three different wishes make three lines with quantity 1.
-- **Display:** The comment is shown with a speech bubble below the dish in "Your Order", "My Summary", "All Participants" and in the phone order. There, `getOrderLines` adds up identical dishes with the same comment across all participants; dishes without a comment come before those with one.
+- **Display:** The comment is shown with a speech bubble below the dish in "Your Order", "My Summary" and "All Participants". In the phone order it stands out (`.phone-order-comment`: bold, framed in the theme's accent colour) so it isn't missed on the call; the category above it is deliberately faint (`.phone-order-category`). There, `getOrderLines` adds up identical dishes with the same comment across all participants; dishes without a comment come before those with one.
 - **Not to be confused with:** notes (see *Notes*) are for the whole order, comments for a single dish.
 
 ### New prices for ordered items
