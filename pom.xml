@@ -19,6 +19,12 @@
 
     <properties>
         <java.version>17</java.version>
+        <!-- Spring Boot 3.2.3 brings Mockito 5.7.0 with Byte Buddy 1.14.12, which
+             cannot read the classes of JDK 23 and newer: on Java 24, mocking a class
+             (not an interface) failed with "Mockito cannot mock this class".
+             Byte Buddy is also what Hibernate uses at runtime. -->
+        <mockito.version>5.25.0</mockito.version>
+        <byte-buddy.version>1.18.17</byte-buddy.version>
     </properties>
 
     <dependencies>
