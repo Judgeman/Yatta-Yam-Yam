@@ -120,6 +120,7 @@
                             </div>
                         </li>
                         <li th:each="item : ${section.items}" class="list-group-item d-flex align-items-start gap-3"
+                            th:id="'item-' + ${item.id}"
                             th:with="ordered=${orderedItemIds.contains(item.id)}">
                             <img th:if="${item.imageUrl != null and !item.imageUrl.isEmpty()}"
                                  th:src="${item.imageUrl}" class="item-image" th:alt="${item.name}" loading="lazy"
@@ -151,9 +152,23 @@
                                           title="Someone has ordered it, so it can't be deleted; new prices have to be signed for">
                                         <i class="bi bi-bag-check"></i> ordered
                                     </span>
+                                    <!-- Put on the list with "Suggest a dish" by someone who ordered along -->
+                                    <span th:if="${item.suggested}" class="badge item-suggested-badge"
+                                          title="Not from the list's creator: check name and price, then keep it or delete it">
+                                        <i class="bi bi-lightbulb"></i>
+                                        <span th:text="'Suggested by ' + ${item.suggestedBy.name}">Suggested by Anna</span>
+                                    </span>
                                 </div>
                             </div>
                             <div class="d-flex gap-2 flex-shrink-0">
+                                <form th:if="${item.suggested}" method="post" class="mb-0"
+                                      th:action="@{'/orders/itemlist/' + ${itemList.id} + '/items/' + ${item.id} + '/accept'}">
+                                    <button type="submit" class="btn btn-outline-success btn-sm py-0"
+                                            th:title="'Keep on the list (suggested by ' + ${item.suggestedBy.name} + ')'"
+                                            th:attr="aria-label=${'Keep ' + item.name + ' on the list'}">
+                                        <i class="bi bi-check2-circle"></i>
+                                    </button>
+                                </form>
                                 <a th:href="@{'/orders/itemlist/' + ${itemList.id} + '/items/' + ${item.id} + '/edit'}"
                                    class="btn btn-outline-secondary btn-sm py-0" title="Edit"
                                    th:attr="aria-label=${'Edit ' + item.name}">
