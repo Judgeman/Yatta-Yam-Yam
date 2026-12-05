@@ -20,7 +20,7 @@
 </nav>
 
 <div class="container py-4" style="max-width: 560px;">
-    <a th:href="${orderId != null} ? @{'/orders/' + ${orderId}} : @{/orders/dashboard}"
+    <a th:href="${orderId != null} ? @{'/orders/' + ${orderId}} : @{'/orders/itemlists/' + ${itemList.id}}"
        class="btn btn-outline-secondary btn-sm mb-4">
         <i class="bi bi-arrow-left"></i> Back
     </a>
@@ -142,7 +142,7 @@
 
             <div class="d-grid gap-2">
                 <button type="submit" class="btn btn-primary btn-lg">Save Changes</button>
-                <a th:href="${orderId != null} ? @{'/orders/' + ${orderId}} : @{/orders/dashboard}"
+                <a th:href="${orderId != null} ? @{'/orders/' + ${orderId}} : @{'/orders/itemlists/' + ${itemList.id}}"
                    class="btn btn-outline-secondary">Cancel</a>
             </div>
         </form>
