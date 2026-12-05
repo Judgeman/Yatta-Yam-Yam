@@ -58,8 +58,8 @@ Yatta-Yam-Yam is an internal web application for collective food ordering. Users
 
 | Layer          | Technology                           |
 |----------------|--------------------------------------|
-| Backend        | Spring Boot 3.2.3, Spring MVC        |
-| Security       | Spring Security 6                    |
+| Backend        | Spring Boot 4.2.0, Spring MVC        |
+| Security       | Spring Security 7                    |
 | ORM            | Hibernate / Spring Data JPA          |
 | Database       | H2 (file-based, persistent)          |
 | Templates      | Thymeleaf 3                          |
@@ -964,16 +964,16 @@ Songs for the jukebox are stored under `music/` in the working directory – not
 
 The H2 web console is switched off (`spring.h2.console.enabled=false`); after the password, `/h2-console` shows the 404 page. It was not usable when switched on either: Spring Security rejected submitting its login form ("Connect", `POST /h2-console/login.do`) with 403 for lack of a CSRF token, and its frames would then have failed on `X-Frame-Options: DENY`. Making it work would have given everyone with the shared password full SQL access to the production database – and, through H2 features like `CREATE ALIAS`, the ability to run code on the server.
 
-Instead, open the database file with H2's command-line shell. It is in the H2 JAR that Maven downloads to `~/.m2/repository/com/h2database/h2/<version>/` when building; use the app's version (Spring Boot 3.2.3 brings H2 2.2.224). Credentials: user `sa`, empty password. While the app is running, the file is locked ("Database may be already in use"). So:
+Instead, open the database file with H2's command-line shell. It is in the H2 JAR that Maven downloads to `~/.m2/repository/com/h2database/h2/<version>/` when building; use the app's version (Spring Boot 4.2.0 brings H2 2.5.252). Credentials: user `sa`, empty password. While the app is running, the file is locked ("Database may be already in use"). So:
 
 - **Read only, without stopping the app:** copy the file and open the copy. It shows the state at copy time; changes to the copy do not reach the app.
   ```bash
   cp data/yatta_yam_yam_db.mv.db /tmp/yym_copy.mv.db
-  java -cp h2-2.2.224.jar org.h2.tools.Shell -url jdbc:h2:file:/tmp/yym_copy -user sa -password ""
+  java -cp h2-2.5.252.jar org.h2.tools.Shell -url jdbc:h2:file:/tmp/yym_copy -user sa -password ""
   ```
 - **Change data:** stop the app, open the original file from the app's working directory, then start the app again.
   ```bash
-  java -cp h2-2.2.224.jar org.h2.tools.Shell -url jdbc:h2:file:./data/yatta_yam_yam_db -user sa -password ""
+  java -cp h2-2.5.252.jar org.h2.tools.Shell -url jdbc:h2:file:./data/yatta_yam_yam_db -user sa -password ""
   ```
 
 The shell then shows an `sql>` prompt (statements end with `;`, e.g. `SELECT COUNT(*) FROM APP_USER;`, exit with `quit`). With `-sql "SELECT COUNT(*) FROM APP_USER"` it runs a single statement and exits.

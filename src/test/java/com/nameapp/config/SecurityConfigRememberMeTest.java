@@ -4,12 +4,13 @@ import jakarta.servlet.Filter;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
-import org.springframework.boot.autoconfigure.security.servlet.SecurityAutoConfiguration;
-import org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration;
-import org.springframework.boot.autoconfigure.web.servlet.WebMvcAutoConfiguration;
+import org.springframework.boot.security.autoconfigure.SecurityAutoConfiguration;
+import org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration;
+import org.springframework.boot.security.autoconfigure.web.servlet.ServletWebSecurityAutoConfiguration;
 import org.springframework.boot.test.context.assertj.AssertableWebApplicationContext;
 import org.springframework.boot.test.context.runner.ContextConsumer;
 import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
+import org.springframework.boot.webmvc.autoconfigure.WebMvcAutoConfiguration;
 import org.springframework.security.core.userdetails.UserDetailsPasswordService;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -37,7 +38,8 @@ class SecurityConfigRememberMeTest {
 
     private final WebApplicationContextRunner app = new WebApplicationContextRunner()
             .withConfiguration(AutoConfigurations.of(WebMvcAutoConfiguration.class,
-                    SecurityAutoConfiguration.class, UserDetailsServiceAutoConfiguration.class))
+                    SecurityAutoConfiguration.class, ServletWebSecurityAutoConfiguration.class,
+                    UserDetailsServiceAutoConfiguration.class))
             .withUserConfiguration(SecurityConfig.class, WhoAmI.class)
             .withPropertyValues("spring.security.user.name=yatta");
 
@@ -112,7 +114,8 @@ class SecurityConfigRememberMeTest {
 
     private void assertSentToLogin(Cookie cookie, String password, String key) {
         run(password, key, context -> mockMvc(context).perform(get("/whoami").cookie(cookie).accept("text/html"))
-                .andExpect(redirectedUrl("http://localhost/login")));
+                // Spring Security 7 sends a relative redirect to the login page
+                .andExpect(redirectedUrl("/login")));
     }
 
     private static Cookie logIn(MockMvc mvc, String password) throws Exception {

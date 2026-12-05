@@ -1,7 +1,5 @@
 package com.nameapp.controller;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nameapp.model.*;
 import com.nameapp.service.AppUserService;
 import com.nameapp.service.ContactService;
@@ -26,6 +24,7 @@ import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.math.BigDecimal;
 import java.time.DayOfWeek;
@@ -47,7 +46,7 @@ public class OrderController {
     private final RestaurantService restaurantService;
     private final ItemListCopyService copyService;
     private final ItemListAccess listAccess;
-    private final ObjectMapper objectMapper;
+    private final JsonMapper jsonMapper;
     private final ThanksService thanksService;
     private final MomentService momentService;
     private final UsualDishService usualDishService;
@@ -56,7 +55,7 @@ public class OrderController {
                            ContactService contactService, PaymentCalculatorService paymentCalculatorService,
                            OrderNoteService noteService, TransactionService transactionService,
                            RestaurantService restaurantService, ItemListCopyService copyService,
-                           ItemListAccess listAccess, ObjectMapper objectMapper, ThanksService thanksService,
+                           ItemListAccess listAccess, JsonMapper jsonMapper, ThanksService thanksService,
                            MomentService momentService, UsualDishService usualDishService) {
         this.orderService = orderService;
         this.userService = userService;
@@ -67,7 +66,7 @@ public class OrderController {
         this.restaurantService = restaurantService;
         this.copyService = copyService;
         this.listAccess = listAccess;
-        this.objectMapper = objectMapper;
+        this.jsonMapper = jsonMapper;
         this.thanksService = thanksService;
         this.momentService = momentService;
         this.usualDishService = usualDishService;
@@ -999,11 +998,7 @@ public class OrderController {
     }
 
     private String toJson(Object value) {
-        try {
-            return objectMapper.writeValueAsString(value);
-        } catch (JsonProcessingException e) {
-            throw new IllegalStateException(e);
-        }
+        return jsonMapper.writeValueAsString(value);
     }
 
     private String buildOrderDetailModel(Long orderId, AppUser currentUser,
