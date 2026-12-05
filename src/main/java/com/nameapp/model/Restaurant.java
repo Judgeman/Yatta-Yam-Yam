@@ -71,6 +71,14 @@ public class Restaurant {
         this.contact = contact;
     }
 
+    /**
+     * Whether an order at that location can be placed here: the restaurant is there, or
+     * one of the two has no location.
+     */
+    public boolean isAt(FoodOrder.Location other) {
+        return location == null || other == null || location == other;
+    }
+
     /** The location as shown, e.g. "Kassel"; null without one. */
     public String getLocationName() {
         return locationName(location);

@@ -76,7 +76,7 @@
     <!-- Restaurant list -->
     <div th:if="${!restaurants.empty}" class="list-group shadow-sm">
         <div th:each="r : ${restaurants}" class="list-group-item py-3"
-             th:with="contact=${r.contact}, orders=${orderCounts[r.id] != null ? orderCounts[r.id] : 0}">
+             th:with="contact=${r.contact}, orders=${orderCounts[r.id] != null ? orderCounts[r.id] : 0}, lists=${itemLists[r.id]}">
             <div class="d-flex gap-3 align-items-start">
                 <img th:if="${contact != null and contact.imageUrl != null and !contact.imageUrl.isEmpty()}"
                      th:src="${contact.imageUrl}" alt="" class="contact-avatar"/>
@@ -107,6 +107,20 @@
                         <span th:if="${contact == null or contact.phoneNumbers.empty}" class="text-muted small">
                             No phone number
                         </span>
+                    </div>
+                    <!-- The restaurant's item lists, newest first, each opening its page to edit or copy it;
+                         hidden ones aren't offered for new orders -->
+                    <div th:if="${lists != null}" class="small mt-2 text-muted">
+                        <i class="bi bi-list-ul"></i>
+                        <span th:text="${lists.size() == 1} ? 'Item list:' : 'Item lists:'">Item lists:</span>
+                        <th:block th:each="list, st : ${lists}">
+                            <a th:href="@{'/orders/itemlists/' + ${list.id}}"
+                               th:with="count=${list.items.size() == 1} ? '1 item' : ${list.items.size()} + ' items'"
+                               th:class="${list.visible} ? 'link-body-emphasis' : 'link-secondary'"
+                               th:title="${list.visible} ? ${count} + '. Open to edit or copy it'
+                                   : ${count} + ', not offered for new orders. Open to edit or copy it'"
+                               th:text="${list.name}">Pizza Menu</a><span th:unless="${list.visible}"> (hidden)</span><span th:unless="${st.last}">, </span>
+                        </th:block>
                     </div>
                     <div th:if="${contact != null}" class="small mt-2">
                         <a th:href="@{'/contacts/' + ${contact.id} + '/edit'(returnTo=${returnTo})}"

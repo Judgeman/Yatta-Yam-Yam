@@ -34,6 +34,13 @@
             <span th:if="${!itemList.visible}" class="badge bg-secondary align-middle fs-6">hidden</span>
         </h2>
         <p class="text-muted small mb-0">
+            <th:block th:if="${itemList.restaurant != null}">
+                <i class="bi bi-shop"></i> <a class="fw-semibold link-body-emphasis" title="Back to the restaurants"
+                    th:href="${itemList.restaurant.location != null} ? @{/restaurants(location=${itemList.restaurant.location.name()})} : @{/restaurants}"
+                    th:text="${itemList.restaurant.name}">Pizza Palace</a><th:block
+                    th:if="${itemList.restaurant.location != null}"> (<span th:text="${itemList.restaurant.locationName}">Kassel</span>)</th:block> ·
+            </th:block>
+            <span th:if="${itemList.restaurant == null}" class="text-warning-emphasis"><i class="bi bi-shop"></i> No restaurant yet ·</span>
             <th:block th:if="${itemList.creator != null}">
                 Created by <span th:text="${itemList.creator.name}">Name</span><span th:if="${isCreator}"> (you)</span> ·
             </th:block>
@@ -50,6 +57,16 @@
         their own copy of the items or prices.
     </div>
 
+    <div th:if="${listMessage != null}" class="alert alert-success alert-dismissible fade show" role="status">
+        <i class="bi bi-check-circle"></i>
+        <span th:text="${listMessage}">Done.</span>
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+    </div>
+    <div th:if="${listError != null}" class="alert alert-danger alert-dismissible fade show" role="alert">
+        <i class="bi bi-exclamation-triangle"></i>
+        <span th:text="${listError}">Error</span>
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+    </div>
     <div th:if="${itemError != null}" class="alert alert-danger alert-dismissible fade show" role="alert">
         <i class="bi bi-exclamation-triangle"></i>
         <span th:text="${itemError}">Error</span>
@@ -207,6 +224,24 @@
                             <button type="submit" class="btn btn-primary">Save</button>
                         </div>
                     </form>
+                    <form th:action="@{'/orders/itemlists/' + ${itemList.id} + '/restaurant'}" method="post" class="mb-3">
+                        <input type="hidden" name="detail" value="true"/>
+                        <label class="form-label small fw-semibold mb-1" for="listRestaurant">Restaurant</label>
+                        <div class="input-group input-group-sm">
+                            <select name="restaurantId" id="listRestaurant" class="form-select" required>
+                                <option value="" disabled th:selected="${selectedRestaurantId == null}">Choose a restaurant…</option>
+                                <th:block th:replace="~{fragments/restaurant-select :: options(${restaurantGroups}, ${selectedRestaurantId})}"></th:block>
+                            </select>
+                            <button type="submit" class="btn btn-primary"
+                                    th:text="${itemList.restaurant == null} ? 'Assign' : 'Save'">Save</button>
+                        </div>
+                        <div th:if="${itemList.restaurant == null and selectedRestaurantId != null}" class="form-text">
+                            Suggested: the restaurant of the orders with this list.
+                        </div>
+                        <div th:if="${itemList.restaurant != null}" class="form-text">
+                            New orders at this restaurant offer the list. Its orders stay where they are.
+                        </div>
+                    </form>
                     <form th:action="@{'/orders/itemlists/' + ${itemList.id} + '/visibility'}" method="post" class="mb-0">
                         <input type="hidden" name="detail" value="true"/>
                         <div class="form-check form-switch mb-0">
@@ -217,6 +252,33 @@
                                 Offered when creating a new order
                             </label>
                         </div>
+                    </form>
+                </div>
+            </div>
+
+            <!-- Copy, e.g. for new prices: the orders with this list keep the old ones -->
+            <div class="card shadow-sm mb-4" id="copy">
+                <div class="card-header fw-semibold"><i class="bi bi-copy"></i> Copy</div>
+                <div class="card-body">
+                    <p class="text-muted small mb-2">
+                        New prices? Copy the list and change them in the copy: the orders with this list
+                        keep the old prices. The copy gets the items with their options, the categories
+                        and the menu, belongs to the same restaurant, and you are its creator.
+                    </p>
+                    <form th:action="@{'/orders/itemlists/' + ${itemList.id} + '/copy'}" method="post">
+                        <label class="form-label small fw-semibold mb-1" for="copyName">Name of the copy</label>
+                        <input type="text" name="name" id="copyName" class="form-control form-control-sm mb-2"
+                               th:value="${itemList.name}" maxlength="100"/>
+                        <div class="form-check mb-2">
+                            <input class="form-check-input" type="checkbox" name="hideSource" value="true"
+                                   id="hideSource" th:checked="${itemList.visible}" th:disabled="${!itemList.visible}"/>
+                            <label class="form-check-label small" for="hideSource">
+                                Don't offer this list for new orders any more
+                            </label>
+                        </div>
+                        <button type="submit" class="btn btn-outline-primary btn-sm">
+                            <i class="bi bi-copy"></i> Copy List
+                        </button>
                     </form>
                 </div>
             </div>
@@ -249,6 +311,10 @@
                                 <span class="fw-semibold text-body text-break" th:text="${o.title}">Pizzeria</span>
                                 <span class="d-block small text-muted"
                                       th:text="${#temporals.format(o.orderDate, 'EEE, dd MMM yyyy')}">Mon, 01 Dec 2026</span>
+                                <span th:if="${o.listOfOtherRestaurant}" class="d-block small text-warning-emphasis"
+                                      title="The order was moved to another restaurant; the list stayed here">
+                                    <i class="bi bi-exclamation-triangle"></i> at another restaurant
+                                </span>
                             </span>
                             <span class="order-status-badge flex-shrink-0"
                                   th:classappend="${o.status.name() == 'OPEN'} ? 'badge-open' : (${o.status.name() == 'ORDERED'} ? 'badge-ordered' : (${o.status.name() == 'CLOSED'} ? 'badge-closed' : 'badge-archived'))"

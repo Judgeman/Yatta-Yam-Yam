@@ -150,6 +150,47 @@ public class MenuAttachmentService {
         return new Added(save(list, newAttachment(list, MenuAttachment.Kind.LINK, name, link, user)), false);
     }
 
+    /**
+     * Copies a list's menu to another list (copying an item list): links as they are,
+     * files as new files, because deleting an entry deletes its file. Who added an entry
+     * and when stays. Files that are gone from the disk are left out. Returns how many
+     * entries were copied.
+     */
+    public int copyAll(ItemList source, ItemList target) {
+        int copied = 0;
+        for (MenuAttachment a : source.getAttachments()) {
+            MenuAttachment copy = newAttachment(target, a.getKind(), a.getTitle(), a.getUrl(), a.getAddedBy());
+            copy.setAddedAt(a.getAddedAt());
+            if (a.getKind() == MenuAttachment.Kind.FILE) {
+                String url = copyFile(a);
+                if (url == null) continue;
+                copy.setUrl(url);
+                copy.setContentType(a.getContentType());
+                copy.setFileSize(a.getFileSize());
+                copy.setSha256(a.getSha256());
+            }
+            save(target, copy);
+            copied++;
+        }
+        return copied;
+    }
+
+    // A copy of the entry's file under a new name; null if the file isn't there (any more)
+    private String copyFile(MenuAttachment attachment) {
+        if (!attachment.getUrl().startsWith(URL_PREFIX)) return null;
+        Path file = dir.resolve(attachment.getUrl().substring(URL_PREFIX.length())).normalize();
+        if (!file.startsWith(dir) || !Files.isRegularFile(file)) return null;
+        String extension = EXTENSIONS.get(attachment.getContentType());
+        if (extension == null) return null;
+        String storedName = UUID.randomUUID() + extension;
+        try {
+            Files.copy(file, dir.resolve(storedName));
+        } catch (IOException e) {
+            return null;
+        }
+        return URL_PREFIX + storedName;
+    }
+
     public void delete(MenuAttachment attachment) {
         if (attachment.getKind() == MenuAttachment.Kind.FILE && attachment.getUrl().startsWith(URL_PREFIX)) {
             Path file = dir.resolve(attachment.getUrl().substring(URL_PREFIX.length())).normalize();

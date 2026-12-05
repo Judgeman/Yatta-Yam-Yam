@@ -125,7 +125,7 @@
         </form>
 
         <th:block th:if="${restaurant.id != null}">
-            <form th:if="${orderCount == 0}"
+            <form th:if="${orderCount == 0 and listCount == 0}"
                   th:action="@{'/restaurants/' + ${restaurant.id} + '/delete'}" method="post" class="mt-3"
                   onsubmit="return confirm('Delete this restaurant? Its phone book entry stays.');">
                 <input type="hidden" name="returnTo" th:value="${returnTo}"/>
@@ -138,6 +138,10 @@
             <p th:unless="${orderCount == 0}" class="text-muted small text-center mt-3 mb-0"
                th:text="${orderCount == 1} ? 'Used by 1 order, so it can\'t be deleted.' : 'Used by ' + ${orderCount} + ' orders, so it can\'t be deleted.'">
                 Used by 3 orders, so it can't be deleted.
+            </p>
+            <p th:if="${orderCount == 0 and listCount > 0}" class="text-muted small text-center mt-3 mb-0"
+               th:text="${listCount == 1} ? 'Has 1 item list, so it can\'t be deleted.' : 'Has ' + ${listCount} + ' item lists, so it can\'t be deleted.'">
+                Has 2 item lists, so it can't be deleted.
             </p>
         </th:block>
     </div>

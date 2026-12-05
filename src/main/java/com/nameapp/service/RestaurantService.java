@@ -2,9 +2,11 @@ package com.nameapp.service;
 
 import com.nameapp.model.Contact;
 import com.nameapp.model.FoodOrder;
+import com.nameapp.model.ItemList;
 import com.nameapp.model.Restaurant;
 import com.nameapp.repository.ContactRepository;
 import com.nameapp.repository.FoodOrderRepository;
+import com.nameapp.repository.ItemListRepository;
 import com.nameapp.repository.RestaurantRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -16,10 +18,12 @@ import java.util.stream.Collectors;
 /**
  * Restaurants: where orders are placed. One restaurant per name and location, so
  * "Pizza Palace" and "pizza  palace" can't become two. Address and phone numbers
- * live in the linked phone book entry (Contact).
+ * live in the linked phone book entry (Contact). Item lists belong to a restaurant,
+ * which can have several (e.g. a new one after a price change).
  *
  * Orders from before restaurants existed have none and keep the place typed in by
  * hand until someone assigns a restaurant on the hidden page /restaurants/assign.
+ * Lists from before lists had a restaurant get theirs on /orders/itemlists.
  */
 @Service
 @Transactional
@@ -33,12 +37,14 @@ public class RestaurantService {
     private final RestaurantRepository restaurantRepo;
     private final FoodOrderRepository orderRepo;
     private final ContactRepository contactRepo;
+    private final ItemListRepository itemListRepo;
 
     public RestaurantService(RestaurantRepository restaurantRepo, FoodOrderRepository orderRepo,
-                             ContactRepository contactRepo) {
+                             ContactRepository contactRepo, ItemListRepository itemListRepo) {
         this.restaurantRepo = restaurantRepo;
         this.orderRepo = orderRepo;
         this.contactRepo = contactRepo;
+        this.itemListRepo = itemListRepo;
     }
 
     /** A restaurant that can't be saved like this; the message is shown to the user. */
@@ -200,11 +206,15 @@ public class RestaurantService {
         return orderRepo.existsByRestaurant(restaurant);
     }
 
-    /** Deletes a restaurant without orders; its phone book entry stays. */
+    /** Deletes a restaurant without orders and item lists; its phone book entry stays. */
     public void delete(Restaurant restaurant) {
         if (hasOrders(restaurant)) {
             throw new RestaurantException("\"" + restaurant.getName()
                     + "\" still has orders. Move them to another restaurant first.");
+        }
+        if (itemListRepo.existsByRestaurant(restaurant)) {
+            throw new RestaurantException("\"" + restaurant.getName()
+                    + "\" still has item lists. Give them another restaurant first.");
         }
         restaurantRepo.delete(restaurant);
     }
@@ -223,10 +233,11 @@ public class RestaurantService {
      * Gives these orders the restaurant. Orders without one so far lose the place typed
      * in by hand, unless keepOldText: then it becomes the order's name (if it says more
      * than the restaurant's name). Orders that already had a restaurant keep their name.
-     * Returns how many orders changed.
+     * A list whose orders are now all at the restaurant moves along (see moveListAlong).
      */
-    public int assign(Collection<Long> orderIds, Restaurant restaurant, boolean keepOldText) {
+    public Assigned assign(Collection<Long> orderIds, Restaurant restaurant, boolean keepOldText) {
         int changed = 0;
+        Map<Long, ItemList> lists = new LinkedHashMap<>();
         for (FoodOrder order : orderRepo.findAllById(orderIds)) {
             if (order.getRestaurant() == null) {
                 order.setPlaceName(keepOldText ? FoodOrder.cleanOrderName(order.getPlaceName(), restaurant) : null);
@@ -236,8 +247,68 @@ public class RestaurantService {
             order.setRestaurant(restaurant);
             orderRepo.save(order);
             changed++;
+            if (order.getItemList() != null) lists.putIfAbsent(order.getItemList().getId(), order.getItemList());
         }
-        return changed;
+        List<ItemList> moved = lists.values().stream().filter(this::moveListAlong).collect(Collectors.toList());
+        return new Assigned(changed, moved);
+    }
+
+    /** How many orders got the restaurant, and the lists that moved along with them. */
+    public record Assigned(int orders, List<ItemList> movedLists) {
+    }
+
+    // ── Item lists ────────────────────────────────────────────────────────────
+
+    /** Item lists per restaurant id, newest first; lists without restaurant are missing. */
+    public Map<Long, List<ItemList>> getItemListsByRestaurant() {
+        return itemListRepo.findAllByOrderByIdDesc().stream()
+                .filter(l -> l.getRestaurant() != null)
+                .collect(Collectors.groupingBy(l -> l.getRestaurant().getId(), LinkedHashMap::new, Collectors.toList()));
+    }
+
+    /** Gives the list to this restaurant (from the hidden list pages). */
+    public void setRestaurant(ItemList list, Restaurant restaurant) {
+        list.setRestaurant(restaurant);
+        itemListRepo.save(list);
+    }
+
+    /**
+     * After orders moved to another restaurant: the list goes with them if every order
+     * that uses it (and has a restaurant) is now at one other restaurant, e.g. a list
+     * made for an order whose restaurant was picked wrongly. A list other orders still
+     * use at its restaurant stays. Lists without restaurant are left to be assigned by
+     * hand. Returns whether the list moved.
+     */
+    public boolean moveListAlong(ItemList list) {
+        if (list == null || list.getRestaurant() == null) return false;
+        Map<Long, Restaurant> restaurants = new LinkedHashMap<>();
+        for (FoodOrder order : orderRepo.findByItemListOrderByOrderDateDescIdDesc(list)) {
+            if (order.getRestaurant() != null) restaurants.putIfAbsent(order.getRestaurant().getId(), order.getRestaurant());
+        }
+        if (restaurants.size() != 1) return false;
+        Restaurant target = restaurants.values().iterator().next();
+        if (list.isOf(target)) return false;
+        setRestaurant(list, target);
+        return true;
+    }
+
+    /**
+     * For a list without restaurant: the restaurant its orders were placed at, if they
+     * all were at the same one. Orders from before restaurants existed count by the
+     * place typed in (see suggestFor). Empty if that's unclear or the list was never used.
+     */
+    public Optional<Restaurant> suggestFor(ItemList list) {
+        List<FoodOrder> orders = orderRepo.findByItemListOrderByOrderDateDescIdDesc(list);
+        Map<Long, Restaurant> found = new LinkedHashMap<>();
+        for (FoodOrder order : orders) {
+            if (order.getRestaurant() != null) found.putIfAbsent(order.getRestaurant().getId(), order.getRestaurant());
+        }
+        if (found.isEmpty()) {
+            for (FoodOrder order : orders) {
+                suggestFor(order).ifPresent(r -> found.putIfAbsent(r.getId(), r));
+            }
+        }
+        return found.size() == 1 ? Optional.of(found.values().iterator().next()) : Optional.empty();
     }
 
     public List<FoodOrder> getOrders(Restaurant restaurant) {

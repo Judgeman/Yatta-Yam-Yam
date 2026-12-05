@@ -2,13 +2,15 @@
 <html lang="en" xmlns:th="http://www.thymeleaf.org">
 <body>
 
-<!-- Restaurant of an order (create and edit form): pick one from the list, grouped by
-     location, or "New restaurant…" and type its name; the new restaurant is added at the
-     order's location when the form is saved. A model attribute newRestaurantName fills in
-     the name of the new one. Script: /js/restaurant-select.js -->
-<th:block th:fragment="select(groups, selectedId)">
+<!-- Restaurant of an order (create and edit form): pick one of the chosen location's, or
+     "New restaurant…" and type its name; the new restaurant is added at the order's
+     location when the form is saved. savedId is the order's own restaurant (edit form),
+     which stays selectable while the order's location is kept. A model attribute
+     newRestaurantName fills in the name of the new one. Script: /js/restaurant-select.js -->
+<th:block th:fragment="select(groups, selectedId, savedId)">
     <label class="form-label fw-semibold" for="restaurantId">Restaurant</label>
-    <select name="restaurantId" id="restaurantId" class="form-select form-select-lg" required>
+    <select name="restaurantId" id="restaurantId" class="form-select form-select-lg" required
+            th:attr="data-saved-id=${savedId}">
         <option th:unless="${groups.empty}" value="" disabled th:selected="${selectedId == null}">Choose a restaurant…</option>
         <option value="new" th:selected="${groups.empty}">➕ New restaurant…</option>
         <th:block th:replace="~{fragments/restaurant-select :: options(${groups}, ${selectedId})}"></th:block>

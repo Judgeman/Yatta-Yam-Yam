@@ -20,6 +20,13 @@ public class ItemList {
     @JoinColumn(name = "creator_id")
     private AppUser creator;
 
+    // The restaurant whose menu this is. A restaurant can have several lists, e.g. a new
+    // one after a price change, while the old orders keep the old one. Lists from before
+    // restaurants had lists have none until someone assigns it on /orders/itemlists.
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "restaurant_id")
+    private Restaurant restaurant;
+
     // Whether this list is offered when creating a new order.
     // Lists created by mistake can be hidden via the hidden item-list admin page.
     // The DB-level default keeps pre-existing lists visible when the column is added.
@@ -66,6 +73,25 @@ public class ItemList {
 
     public void setCreator(AppUser creator) {
         this.creator = creator;
+    }
+
+    public Restaurant getRestaurant() {
+        return restaurant;
+    }
+
+    public void setRestaurant(Restaurant restaurant) {
+        this.restaurant = restaurant;
+    }
+
+    /** Whether the list is one of this restaurant's, or one nobody has assigned a restaurant yet. */
+    public boolean fits(Restaurant other) {
+        return restaurant == null || isOf(other);
+    }
+
+    /** Whether the list belongs to this restaurant. */
+    public boolean isOf(Restaurant other) {
+        return restaurant != null && other != null && restaurant.getId() != null
+                && restaurant.getId().equals(other.getId());
     }
 
     public List<Item> getItems() {

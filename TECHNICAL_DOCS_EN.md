@@ -41,6 +41,7 @@ Yatta-Yam-Yam is an internal web application for collective food ordering. Users
 - Tracking of who advanced/fronted the money (with a quick self-fill button)
 - Payment tracking (Cash, PayPal, Wero)
 - Restaurants to pick from instead of a typed-in place, created right in the order form, optionally with address and phone numbers from the contact book; an order can get an extra name ("Christmas order")
+- Menu lists belong to a restaurant: the order form offers the chosen restaurant's lists only; a new list can start as a copy of an old one, e.g. for new prices, while the old orders keep theirs
 - Contact book (name, location, address, phone numbers, image) with a quick lookup in the phone-order dialog
 - User statistics (total spend, open amounts)
 - Red badge with the open amount next to your own name in the navbar
@@ -124,6 +125,8 @@ FoodOrder ──── 1:n ──► OrderNote ◄── n:1 ──── AppUse
 
 FoodOrder ──── n:1 ──► Restaurant ──── n:1 ──► Contact   (both optional: older orders have none; address and phone numbers live in the contact)
 
+ItemList ──── n:1 ──► Restaurant   (a restaurant can have several lists, e.g. a new one after a price change; lists from before have none until assigned)
+
 Song ──── n:1 ──► AppUser   (addedBy: who uploaded it; songs for the jukebox)
 ```
 
@@ -170,6 +173,7 @@ OPEN ──► ORDERED ──► CLOSED ──► ARCHIVED
 | `id`      | Long (PK)   |                                 |
 | `name`    | String      | Name of the menu list           |
 | `creator` | AppUser     | Creator of the list             |
+| `restaurant` | Restaurant (FK) | The restaurant whose menu this is. Required for new lists; `null` on lists from before lists had a restaurant, until someone assigns one on `/orders/itemlists`. A restaurant can have several lists |
 | `visible` | boolean     | Whether the list is offered when creating a new order (default `true`); hidden lists can be created by mistake and toggled off via the hidden item-list page |
 | `items`   | List\<Item\>| Menu items contained in the list|
 | `categories` | List\<ItemCategory\> | The list's categories (e.g. "Lunch menu", "Pizza"), sorted by `position` |
@@ -270,10 +274,12 @@ A place to order from (table `restaurant`). Picked in the order form instead of 
 |------------|---------------|-----------------------------------------------------|
 | `id`       | Long (PK)     |                                                     |
 | `name`     | String        | Name (required, at most 100 characters); unique per location, ignoring case and extra spaces |
-| `location` | Location      | KASSEL or FRANKFURT (required for new ones)          |
+| `location` | Location      | KASSEL or FRANKFURT (required for new ones). An order can only have a restaurant of its location (`isAt`); one without location fits everywhere |
 | `contact`  | Contact (FK)  | Contact book entry with address and phone numbers (optional) |
 
 `getAddress()` comes from the contact. `Restaurant.normalize` (trimmed, single spaces, lower case) is used to compare names.
+
+A restaurant has its menu lists (`ItemList.restaurant`), usually one, more after a price change (see *Copying a list*). A restaurant with orders or lists can't be deleted. `ItemList.fits(restaurant)`: the list is the restaurant's or has none yet; `ItemList.isOf(restaurant)`: it is the restaurant's. `FoodOrder.isListOfOtherRestaurant()`: the order was moved to another restaurant and its list stayed (see *Moving orders and their lists*).
 
 ### SelectionItem
 
@@ -448,15 +454,19 @@ Whoever adds a new hidden page or feature lists it in `links.html` too, so the o
 
 Creating and editing take the restaurant as `restaurantId` (id of a restaurant, or `new` together with `newRestaurantName`: an existing restaurant with that name at the order's location is reused, otherwise it is created) and the optional `orderName`. A name that is the same as the restaurant's is not stored. Without a restaurant the form comes back with `restaurantError`. On editing an order from before restaurants existed, the form suggests a matching restaurant, or fills in "New restaurant…" with the old place.
 
+The list (`itemListId`) has to fit the restaurant (`ItemList.fits`); otherwise the form comes back with `restaurantError` (the form only offers fitting ones, so this only catches stale or tampered forms). A new list (`itemListId=0` with `newListName`) becomes the restaurant's. With `copyFromListId` it starts as a copy of that list, which has to fit the restaurant as well (an empty name takes the old list's); `hideCopiedList=true` takes the old list off the form. On editing, an order moved to another restaurant takes its list along if no other restaurant's orders use it; otherwise the list stays and the order page says so (`listNotice`, `listWarning`; see *Moving orders and their lists*).
+
 ### Items & Menu Lists
 
 Lists are edited in two places (`ItemListAccess`): on the order page (the forms send the `orderId`) only by the list's creator, on the hidden page `/orders/itemlists/{listId}` (no `orderId`) by everyone. This applies to all actions of this and the next three sections; the item must also belong to the list in the URL. They go back to the order, or without an `orderId` to the list's page (`ItemListAccess.back`). On the order page, everyone who didn't make the list can also suggest a dish (see *Suggested dishes* and the routes under *Orders*).
 
 | Method | Path                                                    | Description                           |
 |--------|---------------------------------------------------------|---------------------------------------|
-| GET    | `/orders/itemlists`                                     | All menu lists with their use, a link to edit each, toggle visibility (hidden page, not linked elsewhere; `ItemListController`) |
-| GET    | `/orders/itemlists/{listId}`                            | Edit one menu list: name, visibility, items, categories, restaurant menu, orders using it (hidden page; everyone may edit every list) |
+| GET    | `/orders/itemlists`                                     | All menu lists by restaurant with their use, a link to edit each, toggle visibility; lists without restaurant first, with a form to assign one (hidden page, not in the menu; only "All Item Lists" on a list's page leads here; `ItemListController`) |
+| GET    | `/orders/itemlists/{listId}`                            | Edit one menu list: name, restaurant, visibility, copy, items, categories, restaurant menu, orders using it (not in the menu, but linked from `/restaurants`; everyone may edit every list) |
 | POST   | `/orders/itemlists/{listId}/visibility`                 | Show/hide a menu list (`detail=true`: back to the list's page instead of the overview) |
+| POST   | `/orders/itemlists/{listId}/restaurant`                 | Give the list a restaurant (`restaurantId`; `detail=true`: back to the list's page). Its orders stay where they are |
+| POST   | `/orders/itemlists/{listId}/copy`                       | Copy the list (`name`, empty = the same name; `hideSource=true` hides the old one) and open the copy (see *Copying a list*) |
 | POST   | `/orders/itemlist/{listId}/items/add`                   | Add item (`name`, `price` (empty = price comes from the option), optional `description`, `days` = weekdays, `categoryId`, image, options as parallel lists `optionId`/`optionName`/`optionPrice`) |
 | GET    | `/orders/itemlist/{listId}/items/{itemId}/edit`         | Edit item (form)                      |
 | POST   | `/orders/itemlist/{listId}/items/{itemId}/edit`         | Update item (same fields as adding; `optionId` of the existing options) |
@@ -512,18 +522,18 @@ Each of the four POST actions stores a `PaymentEvent` when it changes the status
 
 | Method | Path                        | Description                                             |
 |--------|-----------------------------|---------------------------------------------------------|
-| GET    | `/restaurants`              | List with order count, address and phone numbers, optionally filtered (`?location=KASSEL`) |
+| GET    | `/restaurants`              | List with order count, item lists (linked to their pages under `/orders/itemlists/{listId}`), address and phone numbers, optionally filtered (`?location=KASSEL`) |
 | GET    | `/restaurants/new`          | Form: new restaurant (`returnTo`, optional `location`)   |
 | POST   | `/restaurants/new`          | Create restaurant                                        |
 | GET    | `/restaurants/{id}/edit`    | Form: edit restaurant                                    |
 | POST   | `/restaurants/{id}/edit`    | Update restaurant                                        |
-| POST   | `/restaurants/{id}/delete`  | Delete restaurant (only if no order uses it; its contact stays) |
+| POST   | `/restaurants/{id}/delete`  | Delete restaurant (only without orders and item lists; its contact stays) |
 | GET    | `/restaurants/assign`       | Give older orders their restaurant (hidden page, not linked anywhere; logged-in users only) |
 | POST   | `/restaurants/assign`       | Assign the ticked orders (`orderIds`) to a restaurant (`restaurantId` or `new` with `newRestaurantName` and `newRestaurantLocation`); `keepOldText` keeps the old place as the order's name |
 
 The list is reachable via the "Restaurants" button on the dashboard. Create and edit take `name`, `location`, `contactChoice` (`new`, the id of a contact, or `none` to unlink), `detailsFor`, `address`, `phoneNumbers` and `returnTo`. Address and phone numbers are stored in the contact: in the one picked (changing it there as well), or in a new one, which is only created when an address or a number was entered. `detailsFor` names the entry whose details the form showed, so details are never written to another entry by mistake. A second restaurant with the same name at the same location is refused.
 
-**Hidden page `/restaurants/assign`:** lists all orders without a restaurant, grouped by the place typed in. Spellings that only differ in case, spaces, punctuation or umlauts ("Döner Bude", "Doener-Bude") land in one group (`RestaurantService.groupKey`). Each group suggests a matching restaurant, otherwise "New restaurant…" with the most common spelling and location. All orders of a group are ticked; single ones can be unticked. With "Keep the old text as the order's name" the typed-in place stays as the name, unless it is the same as the restaurant's. Below, "By restaurant" lists every restaurant's orders, to move wrongly assigned ones; restaurants without orders can be deleted there.
+**Hidden page `/restaurants/assign`:** lists all orders without a restaurant, grouped by the place typed in. Spellings that only differ in case, spaces, punctuation or umlauts ("Döner Bude", "Doener-Bude") land in one group (`RestaurantService.groupKey`). Each group suggests a matching restaurant, otherwise "New restaurant…" with the most common spelling and location. All orders of a group are ticked; single ones can be unticked. With "Keep the old text as the order's name" the typed-in place stays as the name, unless it is the same as the restaurant's. Below, "By restaurant" lists every restaurant's orders, to move wrongly assigned ones; restaurants without orders can be deleted there. Moved orders take their list along where no other restaurant's orders use it any more; the message names those lists.
 
 ### Contacts (`ContactController`, prefix `/contacts`)
 
@@ -585,12 +595,14 @@ ARCHIVED
 ### Detailed Flow
 
 1. **Create order** — Creator chooses a location, the restaurant, date and menu list.
-   - The restaurant is picked from a list (the location's restaurants first). "New restaurant…" creates one from the name typed in; if that name already exists at the location, a hint offers to pick it instead.
+   - The restaurant is picked from a list that holds only the chosen location's restaurants (and those without location). While no location is chosen, all of them are there, grouped by location, and picking one fills in its location. When the location changes, the restaurant only stays if it fits there; otherwise it's back to "Choose a restaurant…" (`js/restaurant-select.js`, on the edit form too). "New restaurant…" creates one from the name typed in at the location; if that name already exists there, a hint offers to pick it instead. The server refuses a restaurant of another location ("Burger Barn is in Frankfurt. …").
+   - On the edit form the order's own restaurant stays selectable while its location stays, even if the restaurant is at another location (older orders). The server only checks the location there when the restaurant or the location changes, and otherwise sends the user back to the form with the message.
    - Optionally the order gets a name ("Christmas order"), shown on the tile next to the restaurant.
    - "Paid By" as well as the PayPal and Wero links can optionally be entered right away if already known.
    - The PayPal and Wero links are pre-filled from the creator's most recent order and can be changed or cleared.
-   - Only **visible** menu lists are offered for selection.
-   - When creating a brand-new list inline, a "Use this item list next time" checkbox (preselected, but uncheckable) controls whether the list stays visible for future orders.
+   - Only **visible** menu lists are offered for selection, and only those of the chosen restaurant (plus lists nobody has given a restaurant yet, marked "no restaurant yet"). The script in `order-create.html` filters them when the restaurant changes: a restaurant with exactly one list gets it preselected, one without lists starts a new list. The script makes that choice again whenever the restaurant changes; a list picked by hand stays picked as long as it is shown. Before a restaurant is chosen, a hint asks for it.
+   - When creating a brand-new list inline, it becomes the restaurant's list, and a "Use this item list next time" checkbox (preselected, but uncheckable) controls whether the list stays visible for future orders.
+   - "Start with" makes the new list a copy of one of the restaurant's lists, hidden ones included (see *Copying a list*). "Don't offer "…" for new orders any more" (ticked) hides the old list. An empty name takes the old list's.
    - With "Fill it from a menu right away", creating the order leads straight to the menu import for the new list.
    - For lists with weekday items, a badge shows how many items there are on the chosen date ("4 on Monday").
 2. **Participants select dishes** — Each user picks menu items with quantities, from what is on the menu on the order's weekday (see *Weekday menus*), and for items with options the choice or extras per dish (see *Extras and choices*). The selection is saved as a `UserOrderSelection` with `SelectionItem` entries.
@@ -719,12 +731,25 @@ Every menu list can keep the restaurant's own menu, so everyone can look things 
 
 ### Managing menu lists (hidden pages)
 
-A menu list doesn't belong to any one order, yet for a long time it could only be maintained on the order page. Two hidden pages take care of that (not linked anywhere, login required, listed on `/links`):
+A menu list doesn't belong to any one order, yet for a long time it could only be maintained on the order page. Two pages that aren't in the menu take care of that (login required, listed on `/links`). A list's page is linked from the restaurants page `/restaurants`, the overview only through "All Item Lists" on a list's page:
 
-- **Overview `/orders/itemlists`:** all lists, newest first, with creator, number of items, categories and menu entries, use ("3 orders, last 05 Dec 2026" from `OrderService.getItemListUsage`) and the visibility switch. The name and the pencil open the list.
-- **A list's page `/orders/itemlists/{listId}`** (`itemlist-edit.html`): on the left all items of the list, not filtered by weekday, grouped by category as on the order (`MenuSection.group`), with price, description, options, days and buttons to edit and delete. Ordered items carry "ordered" and a lock instead of the bin (`OrderService.getOrderedItemIds`). Above them "Categories", "Import Menu" and "Add Item". On the right the name and visibility, the restaurant menu and the orders that use the list (the ten newest, linked, with their status).
+- **Overview `/orders/itemlists`:** all lists by restaurant (by location and name), newest first within a restaurant, with creator, number of items, categories and menu entries, use ("3 orders, last 05 Dec 2026" from `OrderService.getItemListUsage`) and the visibility switch. The name and the pencil open the list. Lists without restaurant come first under "No restaurant yet", each with a restaurant select and "Assign"; a yellow note counts them. The select already shows the restaurant all of the list's orders were at (`RestaurantService.suggestFor(ItemList)`; orders from before restaurants existed count by the place typed in), and nothing if that's unclear.
+- **A list's page `/orders/itemlists/{listId}`** (`itemlist-edit.html`): on the left all items of the list, not filtered by weekday, grouped by category as on the order (`MenuSection.group`), with price, description, options, days and buttons to edit and delete. Ordered items carry "ordered" and a lock instead of the bin (`OrderService.getOrderedItemIds`). Above them "Categories", "Import Menu" and "Add Item". The restaurant in the header leads back to the restaurants page, filtered by its location. On the right the name, the restaurant (select with "Save", or "Assign" with the suggestion for a list without one), visibility, "Copy", the restaurant menu and the orders that use the list (the ten newest, linked, with their status; "at another restaurant" for orders moved away from the list's restaurant).
 - **Who:** everyone may edit every list here, not only their own. A note at the top reminds that changes apply to every order with this list, closed ones included.
 - **Technical:** the forms are the order page's (`fragments/list-editor.html`: `addItemForm`, `categoryPanel`, `menuFiles`) and go to the same controllers, just without an `orderId`. That tells `ItemListAccess` not to check the creator, and `ItemListAccess.back` leads back to the list's page (categories with `#categories`, the menu with `#menu`). Editing an item and the menu import also come back here without an `orderId`.
+
+### Copying a list (new prices)
+
+Orders don't keep their own copy of the items: changing a price changes it for every order with the list, closed ones included (see *New prices for ordered items*). So when a restaurant changes its prices, the new prices go into a copy of the list, and new orders use the copy.
+
+- **Where:** in the order form ("Create new item list" → "Start with: A copy of …"), so whoever starts the next order can take over the new prices, or on the list's hidden page ("Copy").
+- **What** (`ItemListCopyService.copy`): the categories (name, note, position), every item with price, description, picture, weekdays, category and options (name, price, position), and the restaurant's menu. Menu files are copied as new files (`MenuAttachmentService.copyAll`), because deleting an entry deletes its file; links are copied as they are; who added an entry and when stays; files gone from the disk are left out. Pictures of items are shared, as deleting an item never deletes its picture. Suggested dishes stay suggestions, unless the one who suggested it is the copy's creator.
+- **Who:** whoever copies is the copy's creator and may change it on the order page right away; nothing in the copy is ordered yet, so new prices need no signature. The copy belongs to the old list's restaurant (in the order form: the order's).
+- **The old list** stays as it is. By default it is hidden for new orders (`hideCopiedList` / `hideSource`); the orders that use it keep it.
+
+### Moving orders and their lists
+
+A list belongs to one restaurant, and an order's list should be its restaurant's. When an order moves to another restaurant (order edit form, `/restaurants/assign`), `RestaurantService.moveListAlong` checks its list: if every order that uses the list (and has a restaurant) is now at one other restaurant, the list goes there too, e.g. a list made for an order whose restaurant was picked wrongly. A list other orders still use at its restaurant stays, and the order page warns about it ("The item list … stays with …"); the list's page marks the order with "at another restaurant". Lists without restaurant are never assigned automatically.
 
 ### Notes
 
@@ -962,7 +987,7 @@ java -DYATTA_YAM_YAM_PASSWORD=yourPassword -jar target/yatta-yam-yam-1.15.0.jar
 mvn test
 ```
 
-Unit tests for weekdays, categories (grouping, adding, moving, deleting, sorting items, import), who may edit menu lists where, price and text recognition, the address check of the web import, and `ClaudeMenuReader` against a local stand-in server (no network, no API key).
+Unit tests for weekdays, categories (grouping, adding, moving, deleting, sorting items, import), who may edit menu lists where, restaurants and their lists, copying a list, price and text recognition, the address check of the web import, and `ClaudeMenuReader` against a local stand-in server (no network, no API key).
 
 ---
 
@@ -977,10 +1002,14 @@ Yatta-Yam-Yam/
 │   ├── model/ItemOptionsTest.java          # Prices and names with extras and choices
 │   ├── model/WeekdaysTest.java
 │   ├── model/MenuSectionTest.java
+│   ├── model/ItemListRestaurantTest.java   # Which restaurant a list belongs to, orders moved away from it
+│   ├── model/RestaurantLocationTest.java   # Which restaurants fit an order's location
 │   ├── service/ItemCategoryServiceTest.java
+│   ├── service/ItemListCopyServiceTest.java # Copying a list: items, options, categories, menu files; the old one stays
 │   ├── service/MenuAttachmentServiceTest.java
 │   ├── service/OrderServiceOptionsTest.java # Saving selections and comments, phone order, item and price checks
 │   ├── service/OrderServiceSuggestionTest.java # Suggest a dish: checks, who may remove it, one into the order
+│   ├── service/RestaurantServiceTest.java  # Restaurants, assigning older orders, the restaurants' lists
 │   ├── service/SongServiceTest.java
 │   ├── service/WrappedVariantTest.java     # Wrapped: top dishes with the variant picked most
 │   └── service/menuimport/                 # Prices, text parser, address check, Claude request, categories in the import
@@ -999,7 +1028,7 @@ Yatta-Yam-Yam/
     │   │   ├── ContactController.java        # Contact book: list, create, edit, delete
     │   │   ├── ItemCategoryController.java   # Categories of a list: add, change, move, delete, sort items
     │   │   ├── ItemListAccess.java           # Who may change a menu list (order page: creator, hidden page: everyone) and the way back
-    │   │   ├── ItemListController.java       # Hidden pages /orders/itemlists: overview, visibility, edit one list
+    │   │   ├── ItemListController.java       # Hidden pages /orders/itemlists: overview by restaurant, visibility, restaurant, copy, edit one list
     │   │   ├── LoginController.java          # Cookie login, user flow, /users, /version, /themes, /links
     │   │   ├── MenuAttachmentController.java # Restaurant menu: upload files, links, remove
     │   │   ├── MenuImportController.java     # Menu import: upload/URL, review, add
@@ -1014,7 +1043,7 @@ Yatta-Yam-Yam/
     │   │   ├── FoodOrder.java                # Order entity (incl. status and location enums)
     │   │   ├── Item.java                     # Single menu item
     │   │   ├── ItemCategory.java             # Category of a list ("Lunch menu") with note and position
-    │   │   ├── ItemList.java                 # Menu list (collection of items)
+    │   │   ├── ItemList.java                 # Menu list (collection of items) of a restaurant
     │   │   ├── ItemOption.java               # Extra (with a base price) or choice (without one) of an item
     │   │   ├── MenuAttachment.java           # Kept restaurant menu: PDF, picture or link
     │   │   ├── MenuSection.java              # Items grouped by category (display, not an entity)
@@ -1045,11 +1074,12 @@ Yatta-Yam-Yam/
     │       ├── ChatService.java              # Chat: messages, limits, cleanup, who is online
     │       ├── ContactService.java           # Save contacts (incl. image upload), delete
     │       ├── ItemCategoryService.java      # Categories: add, rename, order, delete, sort items
-    │       ├── MenuAttachmentService.java    # Check and store menu files, links, duplicates
+    │       ├── ItemListCopyService.java      # Copy a list (e.g. for new prices), the old one stays
+    │       ├── MenuAttachmentService.java    # Check and store menu files, links, duplicates, copy them to another list
     │       ├── OrderNoteService.java         # Notes: save, delete, visibility
     │       ├── OrderService.java             # Order logic, cost calculation, payments
     │       ├── PaymentCalculatorService.java # Data for the payment calculator (read-only)
-    │       ├── RestaurantService.java        # Restaurants: save with contact, duplicates, assign older orders
+    │       ├── RestaurantService.java        # Restaurants: save with contact, duplicates, assign older orders, their item lists
     │       ├── SongService.java              # Songs: check and store files, playlist of a link, play count
     │       ├── TransactionService.java       # Data for "Last transactions" (read-only)
     │       ├── WrappedService.java           # Figures for the year-end review
@@ -1109,7 +1139,7 @@ Yatta-Yam-Yam/
         │       ├── pelmeni.js                # Pelmeni visitors: spoon surfer, dumpling parade, fork
         │       ├── pokemon.js                # Pokémon visitors: made-up pixel lunch monsters, roast chicken, cartridge
         │       ├── pizza.js                  # Pizza visitors: flying pizza, pizza slice, pizzaiolo
-        │       ├── restaurant-select.js      # Restaurant choice in the order form: "New restaurant…", duplicate hint, location first
+        │       ├── restaurant-select.js      # Restaurant choice in the order form: only the location's, "New restaurant…", duplicate hint
         │       ├── symbolics.js              # Symbolics mode: a working command line with Tab completion
         │       ├── symbolics-apps.js         # Programs of the command line: GREP, TOP, PS, NEOFETCH, VIM, SL, ...
         │       ├── symbolics-chat.js         # The #lunch chat (CHAT, WALL, WHO) and the kitchen bot (TALK)
@@ -1138,7 +1168,7 @@ Yatta-Yam-Yam/
             ├── restaurants.html              # Restaurants (list with location filter)
             ├── restaurant-edit.html          # Create / edit restaurant (with contact book entry)
             ├── restaurant-assign.html        # Hidden page: give older orders their restaurant
-            ├── itemlists.html                # Hidden page: all menu lists with their use + visibility toggle
+            ├── itemlists.html                # Hidden page: all menu lists by restaurant with their use + visibility toggle, assign a restaurant
             ├── itemlist-edit.html            # Hidden page: edit one menu list without an order
             ├── links.html                    # Hidden page: overview of all hidden pages and features
             ├── music.html                    # Hidden page: songs for the jukebox and the link generator
