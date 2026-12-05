@@ -7,7 +7,6 @@ import com.nameapp.model.ItemList;
 import com.nameapp.model.Weekdays;
 import com.nameapp.service.AppUserService;
 import com.nameapp.service.MenuAttachmentService;
-import com.nameapp.service.OrderService;
 import com.nameapp.service.menuimport.MenuImportException;
 import com.nameapp.service.menuimport.MenuImportForm;
 import com.nameapp.service.menuimport.MenuImportService;
@@ -34,14 +33,14 @@ public class MenuImportController {
 
     private final MenuImportService menuImportService;
     private final MenuAttachmentService attachmentService;
-    private final OrderService orderService;
+    private final ItemListAccess listAccess;
     private final AppUserService userService;
 
     public MenuImportController(MenuImportService menuImportService, MenuAttachmentService attachmentService,
-                                OrderService orderService, AppUserService userService) {
+                                ItemListAccess listAccess, AppUserService userService) {
         this.menuImportService = menuImportService;
         this.attachmentService = attachmentService;
-        this.orderService = orderService;
+        this.listAccess = listAccess;
         this.userService = userService;
     }
 
@@ -67,15 +66,7 @@ public class MenuImportController {
                 .findFirst();
     }
 
-    /** Only the list's creator may add items to it (same rule as for single items). */
-    private Optional<ItemList> ownList(Long listId, AppUser user) {
-        return orderService.findItemList(listId)
-                .filter(list -> list.getCreator() != null && list.getCreator().getId().equals(user.getId()));
-    }
-
-    private String back(Long orderId) {
-        return orderId != null ? "redirect:/orders/" + orderId : "redirect:/orders/dashboard";
-    }
+    // Who may add items to the list: same rule as for single items (see ItemListAccess)
 
     private void addPageModel(Model model, AppUser user, ItemList list, Long orderId) {
         model.addAttribute("user", user);
@@ -91,8 +82,8 @@ public class MenuImportController {
                              HttpServletRequest request, Model model) {
         Optional<AppUser> user = currentUser(request);
         if (user.isEmpty()) return "redirect:/";
-        Optional<ItemList> list = ownList(listId, user.get());
-        if (list.isEmpty()) return back(orderId);
+        Optional<ItemList> list = listAccess.editableList(listId, user.get(), orderId);
+        if (list.isEmpty()) return ItemListAccess.back(listId, orderId);
 
         addPageModel(model, user.get(), list.get(), orderId);
         return "menu-import";
@@ -107,8 +98,8 @@ public class MenuImportController {
                        HttpServletRequest request, Model model) {
         Optional<AppUser> user = currentUser(request);
         if (user.isEmpty()) return "redirect:/";
-        Optional<ItemList> list = ownList(listId, user.get());
-        if (list.isEmpty()) return back(orderId);
+        Optional<ItemList> list = listAccess.editableList(listId, user.get(), orderId);
+        if (list.isEmpty()) return ItemListAccess.back(listId, orderId);
 
         addPageModel(model, user.get(), list.get(), orderId);
         List<String> existingNames = list.get().getItems().stream().map(Item::getName).toList();
@@ -148,10 +139,10 @@ public class MenuImportController {
                        HttpServletRequest request, RedirectAttributes redirect) {
         Optional<AppUser> user = currentUser(request);
         if (user.isEmpty()) return "redirect:/";
-        if (ownList(listId, user.get()).isEmpty()) return back(orderId);
+        if (listAccess.editableList(listId, user.get(), orderId).isEmpty()) return ItemListAccess.back(listId, orderId);
 
         int added = menuImportService.save(listId, form);
         redirect.addFlashAttribute("menuImported", added);
-        return back(orderId);
+        return ItemListAccess.back(listId, orderId);
     }
 }

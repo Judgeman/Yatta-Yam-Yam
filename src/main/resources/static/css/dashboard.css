@@ -382,6 +382,41 @@
     font-size: 11px;
 }
 
+/* ── Suggested dishes: put on the list by someone who orders along, not by its creator.
+   The dashed frame says "not checked yet"; the dialog's phone order line says the same. ── */
+.item-suggested-badge {
+    background: color-mix(in srgb, var(--yy-accent-text) 10%, transparent);
+    color: var(--yy-accent-text);
+    border: 1px dashed color-mix(in srgb, var(--yy-accent-text) 55%, transparent);
+    font-weight: 500;
+    font-size: 11px;
+    white-space: normal;
+    text-align: left;
+}
+
+.phone-order-suggested {
+    margin-top: 2px;
+    font-size: 11px;
+    color: var(--yy-accent-text);
+}
+
+/* Right after suggesting (or keeping) a dish the page jumps to its card (#item-<id>) and flashes it */
+.item-col { scroll-margin-top: 80px; }
+
+.item-col:target .item-card {
+    animation: item-target-flash 2.4s ease-out;
+}
+
+@keyframes item-target-flash {
+    0%, 45% {
+        border-color: var(--yy-accent-text);
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--yy-accent-text) 45%, transparent);
+    }
+    100% {
+        box-shadow: 0 0 0 0 transparent;
+    }
+}
+
 /* Category management on the order page (#categories) */
 .category-row + .category-row {
     margin-top: 8px;
@@ -401,6 +436,16 @@
 }
 
 #categories {
+    scroll-margin-top: 72px;
+}
+
+/* ── Hidden list page (itemlist-edit.html): one row per item, grouped by category ── */
+.list-section-header {
+    background: var(--yy-surface-muted);
+}
+
+#items,
+#menu {
     scroll-margin-top: 72px;
 }
 

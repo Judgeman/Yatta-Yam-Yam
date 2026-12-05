@@ -11,6 +11,7 @@ An internal web app for ordering food together. Everyone picks their dishes from
 ## Features
 
 - **Group orders** from reusable menu lists, with options and extras per dish and a comment for the kitchen
+- **Suggest a dish**: anyone who orders along can put a dish the list is missing on it; the list's creator keeps or deletes it, the order's creator can take it off again
 - **Weekday menus**: an order only shows what the restaurant serves on its day (Monday schnitzel, Tuesday pizza …)
 - **Menu import** from a PDF, a photo or a website, with a review step before anything is saved (uses Claude if an API key is set, otherwise simple text recognition)
 - **Restaurant menu at hand**: keep the original menu (PDFs, photos, links) with a menu list to check items and prices

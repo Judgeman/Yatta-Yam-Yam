@@ -30,7 +30,7 @@ Yatta-Yam-Yam is an internal web application for collective food ordering. Users
 **Core features:**
 - Shared access password for the app, then name-based sign-in without a personal password (cookie)
 - Order management with a status lifecycle
-- Reusable menu lists with a visibility toggle (hidden lists are excluded from new orders)
+- Reusable menu lists with a visibility toggle (hidden lists are excluded from new orders) and a hidden page to edit any list without an order
 - Weekday menus: items can be limited to certain weekdays (Monday schnitzel and burgers, Tuesday pizza …); an order only shows what is on the menu on its weekday
 - Menu import: read a menu from a PDF, a photo or a website, check the result and add it to the menu list (with Claude; without an API key a simple text recognition)
 - Keep the restaurant's own menu with a menu list (PDFs, photos, links); everyone opens it with the book icon of an order to check items and prices
@@ -117,6 +117,8 @@ ItemList ──── 1:n ──────────────────
   └─── 1:n ──► MenuAttachment  (restaurant menu: PDF, picture or link)
 
 SelectionItem ──── n:m ──► ItemOption   (chosen option or extras)
+
+Item ──── n:1 ──► AppUser   (suggestedBy: who suggested the dish while ordering; null = from the list's creator)
 
 FoodOrder ──── 1:n ──► OrderNote ◄── n:1 ──── AppUser   (at most one note per user and order)
 
@@ -215,8 +217,9 @@ The restaurant's own menu kept with a menu list (table `menu_attachment`), shown
 | `itemList` | ItemList   | Parent menu list                                |
 | `options`  | List\<ItemOption\> | Extras or choices, sorted by `position`  |
 | `category` | ItemCategory | Category of the list the item is shown under; `null` = none (also for all items from before categories existed) |
+| `suggestedBy` | AppUser | Who put the dish on the list with "Suggest a dish" (see *Suggested dishes*); `null` = the list's creator's own item, or a suggestion they kept |
 
-Helpers: `isChoiceRequired()` (no base price, but options), `isWithExtras()` (base price and options), `getBasePrice()` (base price or 0), `getStartingPrice()` (base price or the cheapest option, shown as "from €…" when the options cost different amounts: `isStartingPriceOnly()`).
+Helpers: `isChoiceRequired()` (no base price, but options), `isWithExtras()` (base price and options), `getBasePrice()` (base price or 0), `getStartingPrice()` (base price or the cheapest option, shown as "from €…" when the options cost different amounts: `isStartingPriceOnly()`), `isSuggested()` / `isSuggestedBy(user)` (suggested dish, suggested by this user).
 
 ### ItemOption
 
@@ -436,6 +439,8 @@ Whoever adds a new hidden page or feature lists it in `links.html` too, so the o
 | POST   | `/orders/{id}/reopen`        | Reopen order (status → OPEN)                     |
 | POST   | `/orders/{id}/mark-ordered`  | Mark as called in (status → ORDERED)             |
 | POST   | `/orders/{id}/select`        | Save user's item selection                       |
+| POST   | `/orders/{id}/suggest`       | Suggest a dish (status OPEN only, see *Suggested dishes*): `suggestName`, `suggestPrice`, optional `suggestDescription`, `suggestCategoryId`; `suggestAddToOrder` puts one in the user's order; with `carrySelection` the fields of the selection form (`qty_…`, `opt_…`, `comment_…`) are saved first |
+| POST   | `/orders/{id}/suggestions/{itemId}/delete` | Take a suggested dish off the list again (order creator or whoever suggested it); their own picks of it in this order go with it, picked by anyone else it stays |
 | POST   | `/orders/{id}/join`          | Cost split: join (status OPEN only)              |
 | POST   | `/orders/{id}/leave`         | Cost split: leave again (status OPEN only)       |
 | POST   | `/orders/{id}/note`          | Save own note (`text`, checkbox `publicNote`); an empty text deletes it |
@@ -445,21 +450,23 @@ Creating and editing take the restaurant as `restaurantId` (id of a restaurant, 
 
 ### Items & Menu Lists
 
-Only the list's creator may add, edit or delete items and rename the list; the item must also belong to the list in the URL. Items are managed on the order page: without an `orderId` these actions lead back to the dashboard.
+Lists are edited in two places (`ItemListAccess`): on the order page (the forms send the `orderId`) only by the list's creator, on the hidden page `/orders/itemlists/{listId}` (no `orderId`) by everyone. This applies to all actions of this and the next three sections; the item must also belong to the list in the URL. They go back to the order, or without an `orderId` to the list's page (`ItemListAccess.back`). On the order page, everyone who didn't make the list can also suggest a dish (see *Suggested dishes* and the routes under *Orders*).
 
 | Method | Path                                                    | Description                           |
 |--------|---------------------------------------------------------|---------------------------------------|
-| GET    | `/orders/itemlists`                                     | List all menu lists + toggle visibility (hidden page, not linked elsewhere) |
-| POST   | `/orders/itemlists/{listId}/visibility`                 | Show/hide a menu list                 |
+| GET    | `/orders/itemlists`                                     | All menu lists with their use, a link to edit each, toggle visibility (hidden page, not linked elsewhere; `ItemListController`) |
+| GET    | `/orders/itemlists/{listId}`                            | Edit one menu list: name, visibility, items, categories, restaurant menu, orders using it (hidden page; everyone may edit every list) |
+| POST   | `/orders/itemlists/{listId}/visibility`                 | Show/hide a menu list (`detail=true`: back to the list's page instead of the overview) |
 | POST   | `/orders/itemlist/{listId}/items/add`                   | Add item (`name`, `price` (empty = price comes from the option), optional `description`, `days` = weekdays, `categoryId`, image, options as parallel lists `optionId`/`optionName`/`optionPrice`) |
 | GET    | `/orders/itemlist/{listId}/items/{itemId}/edit`         | Edit item (form)                      |
 | POST   | `/orders/itemlist/{listId}/items/{itemId}/edit`         | Update item (same fields as adding; `optionId` of the existing options) |
-| POST   | `/orders/itemlist/{listId}/items/{itemId}/delete`       | Delete item (only if not yet ordered) |
+| POST   | `/orders/itemlist/{listId}/items/{itemId}/delete`       | Delete item (only if not yet ordered; otherwise an error on the order page, or `itemError` on the list's page) |
+| POST   | `/orders/itemlist/{listId}/items/{itemId}/accept`       | Keep a suggested dish: it becomes one of the list's own items (`suggestedBy` → `null`) |
 | POST   | `/orders/itemlist/{listId}/rename`                      | Rename menu list                      |
 
-### Categories (`ItemCategoryController`, only for the list's creator)
+### Categories (`ItemCategoryController`)
 
-After each action the order page opens the categories panel again (flash attribute `openCategories`, jump to `#categories`); errors such as a duplicate name come as `categoryError`.
+After each action the order page or the list's page opens the categories panel again (flash attribute `openCategories`, jump to `#categories`); errors such as a duplicate name come as `categoryError`.
 
 | Method | Path                                                       | Description                           |
 |--------|------------------------------------------------------------|---------------------------------------|
@@ -469,19 +476,19 @@ After each action the order page opens the categories panel again (flash attribu
 | POST   | `/orders/itemlist/{listId}/categories/{categoryId}/delete` | Delete the category; its items stay, without a category |
 | POST   | `/orders/itemlist/{listId}/categories/assign`              | Sort many items at once (`cat_{itemId}` = category id or empty) |
 
-### Menu Import (`MenuImportController`, only for the list's creator)
+### Menu Import (`MenuImportController`)
 
 | Method | Path                                         | Description                           |
 |--------|----------------------------------------------|---------------------------------------|
 | GET    | `/orders/itemlist/{listId}/import`           | Import page: upload a PDF/photo or enter a web address (`orderId` for the way back) |
 | POST   | `/orders/itemlist/{listId}/import/scan`      | Read the menu (`file` or `url`) and show the result for review – saves nothing yet |
-| POST   | `/orders/itemlist/{listId}/import/save`      | Create items from the ticked rows (`rows[i].include/name/price/description/days/category`), add missing categories with the note from `sections[i].name/note`, back to the order |
+| POST   | `/orders/itemlist/{listId}/import/save`      | Create items from the ticked rows (`rows[i].include/name/price/description/days/category`), add missing categories with the note from `sections[i].name/note`, back to the order or the list's page |
 
 `/import/scan` also takes `keep=true` ("also keep the file / address as the menu", ticked by default): the file or link is then kept as a `MenuAttachment` before reading, so also when the recognition fails (e.g. a photo without an API key).
 
-### Restaurant Menu (`MenuAttachmentController`, only for the list's creator)
+### Restaurant Menu (`MenuAttachmentController`)
 
-Everyone can look; after each action the order page opens the menu dialog again (flash attribute `openMenuModal`).
+Everyone can look; after each action the order page opens the menu dialog again (flash attribute `openMenuModal`), the list's page jumps to `#menu`.
 
 | Method | Path                                                  | Description                           |
 |--------|-------------------------------------------------------|---------------------------------------|
@@ -639,6 +646,18 @@ A menu list can be divided into categories, e.g. "Lunch menu" and "Menu", or "Pi
 - **Phone order:** the lines follow the order of the categories, with the category under the name (e.g. "Lunch menu"), so it's clear on the phone which menu a dish is from.
 - Categories belong to the list: someone using another person's list for their order sees the grouping but can't change it. At most 50 categories per list.
 
+### Suggested dishes
+
+The restaurant has a dish the list is missing, and whoever made the list isn't around: anyone else who orders along can put it on the list while the order is **open** ("Suggest a dish" next to "Select Your Items"; the list's creator uses "Add Item" instead).
+
+- **Dialog:** name and price (both required), optionally a description and, if the list has categories, a category. "Put one in my order" (ticked by default) adds one dish of it to the user's order. The dish goes on the list for this and later orders, offered every day and without options; the list's creator can refine it in the item form.
+- **Nothing gets lost:** the page reloads after suggesting, so the dialog sends along what is picked on it right now (`carrySelection` plus the fields of the selection form) and `OrderController.suggestItem` saves that first. If a dish is still missing its choice, the dialog doesn't send and the selection form shows the missing choice instead.
+- **Checks** (`OrderService.suggestItem`): name trimmed and cut at 100 characters, price between €0 and €9,999.99 (`checkSuggestion`); a dish with the same name (case and spaces ignored) on the menu of the order's day is refused (`findOnMenu`), one only offered on other days may be suggested. Not on cost splits, orders without a list or once the order is ordered, closed or archived. Errors open the dialog again with what was entered.
+- **Display:** the card carries "Suggested by Anna" (or "Suggested by you", `.item-suggested-badge`, dashed frame in the theme's accent colour). The phone order adds "Suggested by Anna, check the price" under the line. After suggesting, the page jumps to the new card (`#item-<id>`), which flashes briefly.
+- **Taking it off again** (`OrderService.mayRemoveSuggestion`): the order's creator and whoever suggested it, via the bin on the card (`/orders/{id}/suggestions/{itemId}/delete`). While the order is open, their own picks of it in this order go with it (`removeSuggestion`), e.g. after a typo; if anyone else picked it, in this or another order, or the order has been placed with it, it stays. The list's creator deletes suggested dishes like any other item.
+- **Keeping it:** the list's creator keeps a suggestion with the ✓ button on the card (`acceptSuggestion`): the badge goes, and from then on only they can delete it on the order page. The hidden list page shows the badge and the ✓ button, too; the edit page shows who suggested an item.
+- **Database:** Hibernate adds the column `item.suggested_by_id`; existing items stay `null`, i.e. the list's creator's own.
+
 ### Extras and choices
 
 An item can have options (`ItemOption`, entered under "Options" in the item form as rows of name and price). Whether the item has a base price decides what they mean:
@@ -694,7 +713,18 @@ Every menu list can keep the restaurant's own menu, so everyone can look things 
 - **Links** http/https only (`javascript:` and the like are refused); `https://` is added if missing. The server never opens links; they open in the users' browsers.
 - **Menu import:** checkbox "Also keep the file as the menu" or "… the address as a link" (see above).
 
-**Who may do what:** only the list's creator changes a list's items and menu (`isListOwner`). Someone who reuses another person's list for their order therefore sees no buttons to add, edit, import or upload, but can still edit the order itself.
+**Who may do what:** on the order page only the list's creator changes a list's items and menu. Someone who reuses another person's list for their order therefore sees no buttons there to add, edit, import or upload, but can still edit the order itself. On the list's hidden page (see *Managing menu lists*) everyone may change every list; so the rule keeps the order page tidy, it is no protection.
+
+**When:** the list is edited while the order is `OPEN` or `ORDERED` (`canEditList` = the list's creator and an active order). A closed or archived order only shows "Your Order", not the list's items, so it offers no renaming, categories, import, "Add Item" or uploading and removing menu files either. The menu can still be viewed. The list is maintained from an active order that uses it, or on its hidden page.
+
+### Managing menu lists (hidden pages)
+
+A menu list doesn't belong to any one order, yet for a long time it could only be maintained on the order page. Two hidden pages take care of that (not linked anywhere, login required, listed on `/links`):
+
+- **Overview `/orders/itemlists`:** all lists, newest first, with creator, number of items, categories and menu entries, use ("3 orders, last 05 Dec 2026" from `OrderService.getItemListUsage`) and the visibility switch. The name and the pencil open the list.
+- **A list's page `/orders/itemlists/{listId}`** (`itemlist-edit.html`): on the left all items of the list, not filtered by weekday, grouped by category as on the order (`MenuSection.group`), with price, description, options, days and buttons to edit and delete. Ordered items carry "ordered" and a lock instead of the bin (`OrderService.getOrderedItemIds`). Above them "Categories", "Import Menu" and "Add Item". On the right the name and visibility, the restaurant menu and the orders that use the list (the ten newest, linked, with their status).
+- **Who:** everyone may edit every list here, not only their own. A note at the top reminds that changes apply to every order with this list, closed ones included.
+- **Technical:** the forms are the order page's (`fragments/list-editor.html`: `addItemForm`, `categoryPanel`, `menuFiles`) and go to the same controllers, just without an `orderId`. That tells `ItemListAccess` not to check the creator, and `ItemListAccess.back` leads back to the list's page (categories with `#categories`, the menu with `#menu`). Editing an item and the menu import also come back here without an `orderId`.
 
 ### Notes
 
@@ -932,7 +962,7 @@ java -DYATTA_YAM_YAM_PASSWORD=yourPassword -jar target/yatta-yam-yam-1.15.0.jar
 mvn test
 ```
 
-Unit tests for weekdays, categories (grouping, adding, moving, deleting, sorting items, import), price and text recognition, the address check of the web import, and `ClaudeMenuReader` against a local stand-in server (no network, no API key).
+Unit tests for weekdays, categories (grouping, adding, moving, deleting, sorting items, import), who may edit menu lists where, price and text recognition, the address check of the web import, and `ClaudeMenuReader` against a local stand-in server (no network, no API key).
 
 ---
 
@@ -943,12 +973,14 @@ Yatta-Yam-Yam/
 ├── pom.xml
 ├── src/test/java/com/nameapp/              # Unit tests (mvn test)
 │   ├── config/SecurityConfigRememberMeTest.java # Remember-me survives restarts
+│   ├── controller/ItemListAccessTest.java  # Who may edit menu lists where, the way back
 │   ├── model/ItemOptionsTest.java          # Prices and names with extras and choices
 │   ├── model/WeekdaysTest.java
 │   ├── model/MenuSectionTest.java
 │   ├── service/ItemCategoryServiceTest.java
 │   ├── service/MenuAttachmentServiceTest.java
 │   ├── service/OrderServiceOptionsTest.java # Saving selections and comments, phone order, item and price checks
+│   ├── service/OrderServiceSuggestionTest.java # Suggest a dish: checks, who may remove it, one into the order
 │   ├── service/SongServiceTest.java
 │   ├── service/WrappedVariantTest.java     # Wrapped: top dishes with the variant picked most
 │   └── service/menuimport/                 # Prices, text parser, address check, Claude request, categories in the import
@@ -966,6 +998,8 @@ Yatta-Yam-Yam/
     │   │   ├── ChatController.java           # Chat of the Symbolics command line (JSON)
     │   │   ├── ContactController.java        # Contact book: list, create, edit, delete
     │   │   ├── ItemCategoryController.java   # Categories of a list: add, change, move, delete, sort items
+    │   │   ├── ItemListAccess.java           # Who may change a menu list (order page: creator, hidden page: everyone) and the way back
+    │   │   ├── ItemListController.java       # Hidden pages /orders/itemlists: overview, visibility, edit one list
     │   │   ├── LoginController.java          # Cookie login, user flow, /users, /version, /themes, /links
     │   │   ├── MenuAttachmentController.java # Restaurant menu: upload files, links, remove
     │   │   ├── MenuImportController.java     # Menu import: upload/URL, review, add
@@ -1104,7 +1138,8 @@ Yatta-Yam-Yam/
             ├── restaurants.html              # Restaurants (list with location filter)
             ├── restaurant-edit.html          # Create / edit restaurant (with contact book entry)
             ├── restaurant-assign.html        # Hidden page: give older orders their restaurant
-            ├── itemlists.html                # Hidden page: all menu lists + visibility toggle
+            ├── itemlists.html                # Hidden page: all menu lists with their use + visibility toggle
+            ├── itemlist-edit.html            # Hidden page: edit one menu list without an order
             ├── links.html                    # Hidden page: overview of all hidden pages and features
             ├── music.html                    # Hidden page: songs for the jukebox and the link generator
             ├── last-transactions.html        # Hidden page: latest markings as paid and take-backs
@@ -1115,6 +1150,7 @@ Yatta-Yam-Yam/
             ├── wrapped-years.html            # Wrapped: overview of all past years
             └── fragments/
                 ├── item-options.html         # Edit an item's options (name + price per row)
+                ├── list-editor.html          # "Add Item", categories panel, restaurant menu: order page and list page
                 ├── open-debt-badge.html      # Red badge with the open amount next to the name
                 ├── payment-calculator.html   # "Payment calculator" dialog on the dashboard
                 ├── payment-method.html       # Badge for a payment method (PayPal, Wero, Cash)

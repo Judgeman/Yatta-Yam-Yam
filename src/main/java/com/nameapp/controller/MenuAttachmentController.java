@@ -5,7 +5,6 @@ import com.nameapp.model.ItemList;
 import com.nameapp.service.AppUserService;
 import com.nameapp.service.MenuAttachmentService;
 import com.nameapp.service.MenuAttachmentService.MenuAttachmentException;
-import com.nameapp.service.OrderService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.*;
@@ -19,22 +18,23 @@ import java.util.Objects;
 import java.util.Optional;
 
 /**
- * The restaurant's own menu behind the book icon of an order: upload PDFs and
- * pictures, add links, delete them. Everyone can look; only the list's creator
- * may change it. After each action the order page opens the menu dialog again.
+ * The restaurant's own menu behind the book icon of an order (and on the hidden list
+ * page): upload PDFs and pictures, add links, delete them. Everyone can look; on an
+ * order page only the list's creator may change it (see {@link ItemListAccess}).
+ * After each action the order page opens the menu dialog again.
  */
 @Controller
 @RequestMapping("/orders/itemlist/{listId}/menu")
 public class MenuAttachmentController {
 
     private final MenuAttachmentService attachmentService;
-    private final OrderService orderService;
+    private final ItemListAccess listAccess;
     private final AppUserService userService;
 
-    public MenuAttachmentController(MenuAttachmentService attachmentService, OrderService orderService,
+    public MenuAttachmentController(MenuAttachmentService attachmentService, ItemListAccess listAccess,
                                     AppUserService userService) {
         this.attachmentService = attachmentService;
-        this.orderService = orderService;
+        this.listAccess = listAccess;
         this.userService = userService;
     }
 
@@ -54,15 +54,9 @@ public class MenuAttachmentController {
                 .findFirst();
     }
 
-    private Optional<ItemList> ownList(Long listId, AppUser user) {
-        return orderService.findItemList(listId)
-                .filter(list -> list.getCreator() != null && list.getCreator().getId().equals(user.getId()));
-    }
-
-    private static String back(Long orderId, RedirectAttributes redirect) {
-        if (orderId == null) return "redirect:/orders/dashboard";
+    private static String back(Long listId, Long orderId, RedirectAttributes redirect) {
         redirect.addFlashAttribute("openMenuModal", true);
-        return "redirect:/orders/" + orderId;
+        return ItemListAccess.back(listId, orderId, orderId == null ? "menu" : null);
     }
 
     @PostMapping("/files")
@@ -72,8 +66,8 @@ public class MenuAttachmentController {
                               HttpServletRequest request, RedirectAttributes redirect) {
         Optional<AppUser> user = currentUser(request);
         if (user.isEmpty()) return "redirect:/";
-        Optional<ItemList> list = ownList(listId, user.get());
-        if (list.isEmpty()) return back(orderId, redirect);
+        Optional<ItemList> list = listAccess.editableList(listId, user.get(), orderId);
+        if (list.isEmpty()) return back(listId, orderId, redirect);
 
         MenuAttachmentService.UploadResult result = attachmentService.addFiles(list.get(), files, user.get());
         List<String> notes = new ArrayList<>();
@@ -84,7 +78,7 @@ public class MenuAttachmentController {
         if (notes.isEmpty() && result.getErrors().isEmpty()) notes.add("Please choose a file.");
         redirect.addFlashAttribute("menuNotice", String.join(" ", notes));
         redirect.addFlashAttribute("menuErrors", result.getErrors());
-        return back(orderId, redirect);
+        return back(listId, orderId, redirect);
     }
 
     @PostMapping("/link")
@@ -95,8 +89,8 @@ public class MenuAttachmentController {
                           HttpServletRequest request, RedirectAttributes redirect) {
         Optional<AppUser> user = currentUser(request);
         if (user.isEmpty()) return "redirect:/";
-        Optional<ItemList> list = ownList(listId, user.get());
-        if (list.isEmpty()) return back(orderId, redirect);
+        Optional<ItemList> list = listAccess.editableList(listId, user.get(), orderId);
+        if (list.isEmpty()) return back(listId, orderId, redirect);
 
         try {
             MenuAttachmentService.Added added = attachmentService.addLink(list.get(), url, title, user.get());
@@ -104,7 +98,7 @@ public class MenuAttachmentController {
         } catch (MenuAttachmentException e) {
             redirect.addFlashAttribute("menuErrors", List.of(e.getMessage()));
         }
-        return back(orderId, redirect);
+        return back(listId, orderId, redirect);
     }
 
     @PostMapping("/{attachmentId}/delete")
@@ -114,12 +108,12 @@ public class MenuAttachmentController {
                          HttpServletRequest request, RedirectAttributes redirect) {
         Optional<AppUser> user = currentUser(request);
         if (user.isEmpty()) return "redirect:/";
-        Optional<ItemList> list = ownList(listId, user.get());
-        if (list.isEmpty()) return back(orderId, redirect);
+        Optional<ItemList> list = listAccess.editableList(listId, user.get(), orderId);
+        if (list.isEmpty()) return back(listId, orderId, redirect);
 
         attachmentService.find(attachmentId)
                 .filter(a -> a.getItemList().getId().equals(list.get().getId()))
                 .ifPresent(attachmentService::delete);
-        return back(orderId, redirect);
+        return back(listId, orderId, redirect);
     }
 }

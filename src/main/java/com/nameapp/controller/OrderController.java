@@ -40,12 +40,14 @@ public class OrderController {
     private final OrderNoteService noteService;
     private final TransactionService transactionService;
     private final RestaurantService restaurantService;
+    private final ItemListAccess listAccess;
     private final ObjectMapper objectMapper;
 
     public OrderController(OrderService orderService, AppUserService userService,
                            ContactService contactService, PaymentCalculatorService paymentCalculatorService,
                            OrderNoteService noteService, TransactionService transactionService,
-                           RestaurantService restaurantService, ObjectMapper objectMapper) {
+                           RestaurantService restaurantService, ItemListAccess listAccess,
+                           ObjectMapper objectMapper) {
         this.orderService = orderService;
         this.userService = userService;
         this.contactService = contactService;
@@ -53,6 +55,7 @@ public class OrderController {
         this.noteService = noteService;
         this.transactionService = transactionService;
         this.restaurantService = restaurantService;
+        this.listAccess = listAccess;
         this.objectMapper = objectMapper;
     }
 
@@ -83,24 +86,6 @@ public class OrderController {
                 })
                 .filter(Objects::nonNull)
                 .findFirst();
-    }
-
-    // ── Helper: item lists and their items may only be changed by the list's creator ──
-
-    private Optional<ItemList> ownItemList(Long listId, AppUser user) {
-        return orderService.findItemList(listId)
-                .filter(list -> list.getCreator() != null && list.getCreator().getId().equals(user.getId()));
-    }
-
-    /** The item, if it belongs to the list named in the URL and that list is the user's own. */
-    private Optional<Item> ownItem(Long listId, Long itemId, AppUser user) {
-        return ownItemList(listId, user).flatMap(list -> orderService.findItem(itemId)
-                .filter(item -> item.getItemList() != null && item.getItemList().getId().equals(list.getId())));
-    }
-
-    // Items are managed on the order page; without an order there is no item page to return to
-    private static String backToOrder(Long orderId) {
-        return orderId != null ? "redirect:/orders/" + orderId : "redirect:/orders/dashboard";
     }
 
     // Value of the restaurant select's "New restaurant…" option (fragments/restaurant-select.html)
@@ -332,29 +317,6 @@ public class OrderController {
         model.addAttribute("locations", FoodOrder.Location.values());
         model.addAttribute("selectedLocation", location);
         return "archive";
-    }
-
-    // ── Item-list visibility admin (hidden page, not linked anywhere) ──────────
-
-    @GetMapping("/itemlists")
-    public String manageItemLists(HttpServletRequest request, Model model) {
-        Optional<AppUser> user = currentUser(request);
-        if (user.isEmpty()) return redirectToHome(request);
-
-        model.addAttribute("user", user.get());
-        model.addAttribute("itemLists", orderService.getAllItemListsNewestFirst());
-        return "itemlists";
-    }
-
-    @PostMapping("/itemlists/{listId}/visibility")
-    public String setItemListVisibility(@PathVariable Long listId,
-                                         @RequestParam(required = false, defaultValue = "false") boolean visible,
-                                         HttpServletRequest request) {
-        Optional<AppUser> user = currentUser(request);
-        if (user.isEmpty()) return "redirect:/";
-
-        orderService.setItemListVisible(listId, visible);
-        return "redirect:/orders/itemlists";
     }
 
     // ── Create order form ─────────────────────────────────────────────────────
@@ -625,7 +587,8 @@ public class OrderController {
         return "redirect:/orders/" + id;
     }
 
-    // ── Manage items in item list (on the order page) ─────────────────────────
+    // ── Manage items in item list (on the order page or the hidden list page) ──
+    // Who may change a list and where the edit goes back to: see ItemListAccess
 
     @PostMapping("/itemlist/{listId}/items/add")
     public String addItem(@PathVariable Long listId,
@@ -642,7 +605,7 @@ public class OrderController {
         Optional<AppUser> user = currentUser(request);
         if (user.isEmpty()) return "redirect:/";
 
-        if (ownItemList(listId, user.get()).isPresent()) {
+        if (listAccess.editableList(listId, user.get(), orderId).isPresent()) {
             try {
                 orderService.addItem(listId, name, price, description, days, categoryId, optionInputs(request),
                         imageUrl, imageFile);
@@ -650,7 +613,7 @@ public class OrderController {
                 redirect.addFlashAttribute("itemError", "\"" + name.trim() + "\" was not added: " + e.getMessage());
             }
         }
-        return backToOrder(orderId);
+        return ItemListAccess.back(listId, orderId);
     }
 
     @PostMapping("/itemlist/{listId}/items/{itemId}/delete")
@@ -658,14 +621,15 @@ public class OrderController {
                              @PathVariable Long itemId,
                              @RequestParam(required = false) Long orderId,
                              HttpServletRequest request,
-                             Model model) {
+                             Model model,
+                             RedirectAttributes redirect) {
         Optional<AppUser> user = currentUser(request);
         if (user.isEmpty()) return "redirect:/";
 
         boolean deleteFailed = false;
 
         try {
-            if (ownItem(listId, itemId, user.get()).isPresent()) {
+            if (listAccess.editableItem(listId, itemId, user.get(), orderId).isPresent()) {
                 orderService.deleteItem(itemId);
             }
         } catch (IllegalStateException e) {
@@ -676,8 +640,11 @@ public class OrderController {
             model.addAttribute("deleteError", true);
             return buildOrderDetailModel(orderId, user.get(), model, false);
         }
+        if (deleteFailed) {
+            redirect.addFlashAttribute("itemError", "The item was not deleted: someone has already ordered it.");
+        }
 
-        return backToOrder(orderId);
+        return ItemListAccess.back(listId, orderId);
     }
 
     // ── Save user selection ───────────────────────────────────────────────────
@@ -704,8 +671,20 @@ public class OrderController {
             return buildOrderDetailModel(id, user.get(), model, true);
         }
 
-        // qty_<item> = number of dishes; for dish n (0-based) opt_<item>_<n> = option(s)
-        // picked for it and comment_<item>_<n> = its comment, e.g. "no onions"
+        try {
+            orderService.saveSelection(id, user.get(), dishesOf(params));
+        } catch (OrderService.InvalidSelectionException e) {
+            model.addAttribute("selectionError", e.getMessage());
+            return buildOrderDetailModel(id, user.get(), model, false);
+        }
+        return "redirect:/orders/" + id;
+    }
+
+    /**
+     * The dishes of the selection form: qty_<item> = number of dishes; for dish n (0-based)
+     * opt_<item>_<n> = option(s) picked for it and comment_<item>_<n> = its comment, e.g. "no onions".
+     */
+    private static Map<Long, List<OrderService.Dish>> dishesOf(MultiValueMap<String, String> params) {
         Map<Long, List<OrderService.Dish>> units = new LinkedHashMap<>();
         for (String key : params.keySet()) {
             if (!key.startsWith("qty_")) continue;
@@ -727,13 +706,116 @@ public class OrderController {
             }
             if (!dishes.isEmpty()) units.put(itemId, dishes);
         }
+        return units;
+    }
+
+    // ── Suggest a dish: anyone puts a dish the list is missing on it ──────────
+
+    /**
+     * "Suggest a dish" while the order is open. The dialog sends along what is picked on
+     * the page right now (carrySelection), which is saved first, so picks not saved yet
+     * aren't lost when the page reloads. With addToOrder one of the new dish goes into
+     * the user's order.
+     */
+    @PostMapping("/{id}/suggest")
+    public String suggestItem(@PathVariable Long id,
+                              @RequestParam MultiValueMap<String, String> params,
+                              HttpServletRequest request,
+                              RedirectAttributes redirect) {
+        Optional<AppUser> user = currentUser(request);
+        if (user.isEmpty()) return "redirect:/";
+        Optional<FoodOrder> orderOpt = orderService.findOrder(id);
+        if (orderOpt.isEmpty()) return "redirect:/orders/dashboard";
+        FoodOrder order = orderOpt.get();
+        if (order.isSplitOrder() || order.getItemList() == null) return "redirect:/orders/" + id;
+        if (order.getStatus() != FoodOrder.OrderStatus.OPEN) {
+            redirect.addFlashAttribute("itemError", "The order is no longer open, so no dishes can be suggested.");
+            return "redirect:/orders/" + id;
+        }
+
+        if (params.containsKey("carrySelection")) {
+            try {
+                orderService.saveSelection(id, user.get(), dishesOf(params));
+            } catch (OrderService.InvalidSelectionException e) {
+                // The dialog checks this before sending; keep what was saved before
+                redirect.addFlashAttribute("selectionWarning", e.getMessage());
+            }
+        }
+
+        String name = params.getFirst("suggestName");
+        boolean addToOrder = params.containsKey("suggestAddToOrder");
+        Item item;
         try {
-            orderService.saveSelection(id, user.get(), units);
-        } catch (OrderService.InvalidSelectionException e) {
-            model.addAttribute("selectionError", e.getMessage());
-            return buildOrderDetailModel(id, user.get(), model, false);
+            item = orderService.suggestItem(order, user.get(), name,
+                    MenuPrices.parse(params.getFirst("suggestPrice")),
+                    params.getFirst("suggestDescription"), parseId(params.getFirst("suggestCategoryId")));
+        } catch (OrderService.InvalidItemException e) {
+            // Open the dialog again with what was entered
+            Map<String, String> entered = new HashMap<>();
+            entered.put("name", name);
+            entered.put("price", params.getFirst("suggestPrice"));
+            entered.put("description", params.getFirst("suggestDescription"));
+            entered.put("categoryId", params.getFirst("suggestCategoryId"));
+            entered.put("addToOrder", String.valueOf(addToOrder));
+            redirect.addFlashAttribute("suggestionError", e.getMessage());
+            redirect.addFlashAttribute("suggestionForm", entered);
+            return "redirect:/orders/" + id;
+        }
+
+        if (addToOrder) orderService.addDish(order, user.get(), item);
+        redirect.addFlashAttribute("suggestionNotice", "\"" + item.getName() + "\" is on the menu now."
+                + (addToOrder ? " One is in your order." : " Pick it like any other dish."));
+        return "redirect:/orders/" + id + "#item-" + item.getId();
+    }
+
+    /**
+     * Takes a suggested dish off the list again: the order's creator or whoever suggested it.
+     * Their own picks of it in this order go with it; picked by anyone else, it stays.
+     */
+    @PostMapping("/{id}/suggestions/{itemId}/delete")
+    public String removeSuggestion(@PathVariable Long id,
+                                   @PathVariable Long itemId,
+                                   HttpServletRequest request,
+                                   RedirectAttributes redirect) {
+        Optional<AppUser> user = currentUser(request);
+        if (user.isEmpty()) return "redirect:/";
+        Optional<FoodOrder> order = orderService.findOrder(id);
+        if (order.isEmpty()) return "redirect:/orders/dashboard";
+
+        Optional<Item> item = orderService.findItem(itemId);
+        if (item.isPresent() && OrderService.mayRemoveSuggestion(item.get(), order.get(), user.get())) {
+            String name = item.get().getName();
+            try {
+                orderService.removeSuggestion(item.get(), order.get(), user.get());
+                redirect.addFlashAttribute("suggestionNotice", "\"" + name + "\" was taken off the menu.");
+            } catch (IllegalStateException e) {
+                redirect.addFlashAttribute("itemError", "\"" + name + "\" can't be taken off the menu: "
+                        + e.getMessage());
+            }
         }
         return "redirect:/orders/" + id;
+    }
+
+    /** The list's creator keeps a suggested dish as one of the list's own items. */
+    @PostMapping("/itemlist/{listId}/items/{itemId}/accept")
+    public String acceptSuggestion(@PathVariable Long listId,
+                                   @PathVariable Long itemId,
+                                   @RequestParam(required = false) Long orderId,
+                                   HttpServletRequest request) {
+        Optional<AppUser> user = currentUser(request);
+        if (user.isEmpty()) return "redirect:/";
+        listAccess.editableItem(listId, itemId, user.get(), orderId)
+                .ifPresent(item -> orderService.acceptSuggestion(item.getId()));
+        return ItemListAccess.back(listId, orderId, "item-" + itemId);
+    }
+
+    private static Long parseId(String value) {
+        if (value == null || value.isBlank()) return null;
+        try {
+            return Long.parseLong(value.trim());
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     // ── Split orders: join / leave ────────────────────────────────────────────
@@ -930,9 +1012,22 @@ public class OrderController {
         // of the categories, so the list on the phone follows the menu
         model.addAttribute("phoneOrderLines", OrderService.getOrderLines(listItems, selections));
         model.addAttribute("isOwner", order.getCreator().getId().equals(currentUser.getId()));
-        // Items and the menu files belong to the list, which can be someone else's (lists are reused)
-        model.addAttribute("isListOwner", order.getItemList() != null && order.getItemList().getCreator() != null
-                && order.getItemList().getCreator().getId().equals(currentUser.getId()));
+        // Items and the menu files belong to the list, which can be someone else's (lists are reused).
+        // They are edited while the order is being put together; a closed or archived order only
+        // shows what was ordered (its day's menu is gone), so the list is maintained on an active order.
+        boolean listOwner = order.getItemList() != null && ItemListAccess.isCreator(order.getItemList(), currentUser);
+        boolean orderActive = order.getStatus() == FoodOrder.OrderStatus.OPEN
+                || order.getStatus() == FoodOrder.OrderStatus.ORDERED;
+        model.addAttribute("canEditList", listOwner && orderActive);
+        // Everyone else may put a dish the list is missing on it while the order is open
+        model.addAttribute("canSuggest", !order.isSplitOrder() && order.getItemList() != null && !listOwner
+                && order.getStatus() == FoodOrder.OrderStatus.OPEN);
+        model.addAttribute("suggestionMaxName", OrderService.SUGGESTION_MAX_NAME_LENGTH);
+        // Suggested dishes the current user may take off the list again (the list's creator may delete any item)
+        model.addAttribute("removableSuggestionIds", listItems.stream()
+                .filter(item -> OrderService.mayRemoveSuggestion(item, order, currentUser))
+                .map(Item::getId)
+                .collect(Collectors.toSet()));
         model.addAttribute("unpaidCount", unpaidCount);
         model.addAttribute("unpaidAmount", unpaidAmount);
         model.addAttribute("paymentMethods", UserOrderSelection.PaymentMethod.values());
@@ -1008,8 +1103,8 @@ public class OrderController {
         Optional<AppUser> user = currentUser(request);
         if (user.isEmpty()) return "redirect:/";
 
-        Optional<Item> itemOpt = ownItem(listId, itemId, user.get());
-        if (itemOpt.isEmpty()) return backToOrder(orderId);
+        Optional<Item> itemOpt = listAccess.editableItem(listId, itemId, user.get(), orderId);
+        if (itemOpt.isEmpty()) return ItemListAccess.back(listId, orderId);
 
         Item item = itemOpt.get();
         model.addAttribute("user", user.get());
@@ -1044,7 +1139,7 @@ public class OrderController {
         Optional<AppUser> user = currentUser(request);
         if (user.isEmpty()) return "redirect:/";
 
-        if (ownItem(listId, itemId, user.get()).isPresent()) {
+        if (listAccess.editableItem(listId, itemId, user.get(), orderId).isPresent()) {
             try {
                 orderService.updateItem(itemId, name, price, description, days, categoryId, optionInputs(request),
                         imageUrl, imageFile, priceChangeConfirmed);
@@ -1054,7 +1149,7 @@ public class OrderController {
                         + (orderId != null ? "?orderId=" + orderId : "");
             }
         }
-        return backToOrder(orderId);
+        return ItemListAccess.back(listId, orderId);
     }
 
     @PostMapping("/itemlist/{listId}/rename")
@@ -1065,8 +1160,8 @@ public class OrderController {
         Optional<AppUser> user = currentUser(request);
         if (user.isEmpty()) return "redirect:/";
 
-        ownItemList(listId, user.get()).ifPresent(list -> orderService.renameItemList(listId, name));
-        return backToOrder(orderId);
+        listAccess.editableList(listId, user.get(), orderId).ifPresent(list -> orderService.renameItemList(listId, name));
+        return ItemListAccess.back(listId, orderId);
     }
 
     @PostMapping("/{id}/mark-ordered")
