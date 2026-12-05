@@ -405,6 +405,153 @@ public class OrderService {
         itemRepo.deleteById(itemId);
     }
 
+    // ── Suggested dishes: put on the list by someone who orders along ────────
+
+    /** Longest name of a suggested dish (the form allows as much). */
+    public static final int SUGGESTION_MAX_NAME_LENGTH = 100;
+
+    // Prices must fit the column (10 digits, 2 of them decimals); nothing on a menu costs this much
+    private static final BigDecimal SUGGESTION_MAX_PRICE = new BigDecimal("10000");
+
+    /**
+     * Puts a dish the restaurant offers, but the list is missing, on the order's list. Anyone
+     * may do that while the order is open; the dish is marked as suggested by them (unless
+     * they made the list). They and the order's creator can take it off again; the list's
+     * creator keeps it (acceptSuggestion) or deletes it. It is offered on every day, without options.
+     */
+    public Item suggestItem(FoodOrder order, AppUser user, String name, BigDecimal price,
+                            String description, Long categoryId) {
+        ItemList list = order.getItemList();
+        if (list == null || order.isSplitOrder()) throw new InvalidItemException("This order has no menu list.");
+        if (order.getStatus() != FoodOrder.OrderStatus.OPEN)
+            throw new InvalidItemException("The order is no longer open.");
+
+        String cleanName = cleanSuggestionName(name);
+        String error = checkSuggestion(cleanName, price);
+        if (error != null) throw new InvalidItemException(error);
+        Optional<Item> onMenu = findOnMenu(list.getItems(), cleanName, order.getOrderDate());
+        if (onMenu.isPresent()) {
+            throw new InvalidItemException("\"" + onMenu.get().getName() + "\" is already on the menu, pick it there.");
+        }
+
+        Item item = new Item();
+        item.setName(cleanName);
+        item.setPrice(price.setScale(2, RoundingMode.HALF_UP));
+        item.setDescription(blankToNull(description));
+        item.setItemList(list);
+        item.setCategory(categoryOf(list, categoryId));
+        boolean listCreator = list.getCreator() != null && list.getCreator().getId().equals(user.getId());
+        item.setSuggestedBy(listCreator ? null : user);
+        list.getItems().add(item);
+        return itemRepo.save(item);
+    }
+
+    /** The name as it is saved: trimmed, single spaces, at most SUGGESTION_MAX_NAME_LENGTH characters. */
+    static String cleanSuggestionName(String name) {
+        String clean = name == null ? "" : name.trim().replaceAll("\\s+", " ");
+        return truncate(clean, SUGGESTION_MAX_NAME_LENGTH);
+    }
+
+    /** Why a dish can't be suggested with this (cleaned) name and price, or null if it can. */
+    static String checkSuggestion(String cleanName, BigDecimal price) {
+        if (cleanName.isEmpty()) return "Please enter the name of the dish.";
+        if (price == null) return "Please enter the price from the restaurant's menu.";
+        if (price.signum() < 0) return "The price can't be negative.";
+        if (price.compareTo(SUGGESTION_MAX_PRICE) >= 0) return "Please check the price.";
+        return null;
+    }
+
+    /**
+     * An item of the list with this name (case and spaces ignored) that is on the menu of
+     * the order's day. Items of other days don't count: the restaurant may well serve them
+     * today, and the menu doesn't show them.
+     */
+    static Optional<Item> findOnMenu(Collection<Item> items, String cleanName, LocalDate date) {
+        String wanted = cleanSuggestionName(cleanName).toLowerCase(Locale.ROOT);
+        return items.stream()
+                .filter(item -> item.isAvailableOn(date))
+                .filter(item -> item.getName() != null
+                        && cleanSuggestionName(item.getName()).toLowerCase(Locale.ROOT).equals(wanted))
+                .findFirst();
+    }
+
+    /**
+     * Whether the user may take a suggested dish off the order's list: the order's creator,
+     * and whoever suggested it. (The list's creator may delete any of its items.)
+     */
+    public static boolean mayRemoveSuggestion(Item item, FoodOrder order, AppUser user) {
+        if (item == null || order == null || user == null || !item.isSuggested()) return false;
+        if (order.getItemList() == null || item.getItemList() == null
+                || !order.getItemList().getId().equals(item.getItemList().getId())) return false;
+        return order.getCreator().getId().equals(user.getId()) || item.isSuggestedBy(user);
+    }
+
+    /**
+     * Takes a suggested dish off the list (check mayRemoveSuggestion first). While the order
+     * is open, what the user picked of it in this order goes with it, e.g. right after
+     * suggesting it with a typo. Picked by anyone else, in this or another order, or once
+     * the order was placed, it stays: an IllegalStateException whose message says why.
+     */
+    public void removeSuggestion(Item item, FoodOrder order, AppUser user) {
+        List<SelectionItem> picks = selectionItemRepo.findByItem_Id(item.getId());
+        boolean pickedByOthers = picks.stream().anyMatch(si ->
+                !si.getSelection().getOrder().getId().equals(order.getId())
+                        || !si.getSelection().getUser().getId().equals(user.getId()));
+        if (pickedByOthers) {
+            throw new IllegalStateException("someone else has already ordered it, so it stays on the list.");
+        }
+        if (!picks.isEmpty() && order.getStatus() != FoodOrder.OrderStatus.OPEN) {
+            throw new IllegalStateException("it's in your order, and the order has been placed already.");
+        }
+
+        for (SelectionItem pick : picks) {
+            UserOrderSelection selection = pick.getSelection();
+            selection.getItems().remove(pick);
+            // Nothing else picked: out of the order, like saving an empty selection
+            if (selection.getItems().isEmpty()) {
+                selectionRepo.delete(selection);
+            } else {
+                selectionRepo.save(selection);
+            }
+        }
+        // Removed picks are only deleted on flush (orphan removal); without this the item would
+        // be deleted first, and Hibernate would find the picks still pointing at it
+        selectionRepo.flush();
+        if (item.getItemList() != null) item.getItemList().getItems().remove(item);
+        itemRepo.delete(item);
+    }
+
+    /** The list's creator keeps a suggested dish: it becomes one of the list's own items. */
+    public void acceptSuggestion(Long itemId) {
+        itemRepo.findById(itemId).ifPresent(item -> {
+            item.setSuggestedBy(null);
+            itemRepo.save(item);
+        });
+    }
+
+    /**
+     * Adds one dish of the item, without options or comment, to what the user picked so
+     * far, e.g. right after suggesting it. Items where an option has to be chosen are
+     * skipped: there is nothing to pick from here.
+     */
+    public void addDish(FoodOrder order, AppUser user, Item item) {
+        if (item.isChoiceRequired()) return;
+        UserOrderSelection selection = getOrCreateSelection(order, user);
+        SelectionItem line = selection.getItems().stream()
+                .filter(si -> si.getItem().getId().equals(item.getId())
+                        && si.getOptions().isEmpty() && si.getComment() == null)
+                .findFirst().orElse(null);
+        if (line == null) {
+            line = new SelectionItem();
+            line.setItem(item);
+            line.setQuantity(0);
+            line.setSelection(selection);
+            selection.getItems().add(line);
+        }
+        line.setQuantity(line.getQuantity() + 1);
+        selectionRepo.save(selection);
+    }
+
     // ── Selections ────────────────────────────────────────────────────────────
 
     public UserOrderSelection getOrCreateSelection(FoodOrder order, AppUser user) {

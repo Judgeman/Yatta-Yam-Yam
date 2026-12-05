@@ -117,6 +117,8 @@ ItemList ──── 1:n ──────────────────
 
 SelectionItem ──── n:m ──► ItemOption   (chosen option or extras)
 
+Item ──── n:1 ──► AppUser   (suggestedBy: who suggested the dish while ordering; null = from the list's creator)
+
 FoodOrder ──── 1:n ──► OrderNote ◄── n:1 ──── AppUser   (at most one note per user and order)
 
 Song ──── n:1 ──► AppUser   (addedBy: who uploaded it; songs for the jukebox)
@@ -211,8 +213,9 @@ The restaurant's own menu kept with a menu list (table `menu_attachment`), shown
 | `itemList` | ItemList   | Parent menu list                                |
 | `options`  | List\<ItemOption\> | Extras or choices, sorted by `position`  |
 | `category` | ItemCategory | Category of the list the item is shown under; `null` = none (also for all items from before categories existed) |
+| `suggestedBy` | AppUser | Who put the dish on the list with "Suggest a dish" (see *Suggested dishes*); `null` = the list's creator's own item, or a suggestion they kept |
 
-Helpers: `isChoiceRequired()` (no base price, but options), `isWithExtras()` (base price and options), `getBasePrice()` (base price or 0), `getStartingPrice()` (base price or the cheapest option, shown as "from €…" when the options cost different amounts: `isStartingPriceOnly()`).
+Helpers: `isChoiceRequired()` (no base price, but options), `isWithExtras()` (base price and options), `getBasePrice()` (base price or 0), `getStartingPrice()` (base price or the cheapest option, shown as "from €…" when the options cost different amounts: `isStartingPriceOnly()`), `isSuggested()` / `isSuggestedBy(user)` (suggested dish, suggested by this user).
 
 ### ItemOption
 
@@ -419,6 +422,8 @@ Whoever adds a new hidden page or feature lists it in `links.html` too, so the o
 | POST   | `/orders/{id}/reopen`        | Reopen order (status → OPEN)                     |
 | POST   | `/orders/{id}/mark-ordered`  | Mark as called in (status → ORDERED)             |
 | POST   | `/orders/{id}/select`        | Save user's item selection                       |
+| POST   | `/orders/{id}/suggest`       | Suggest a dish (status OPEN only, see *Suggested dishes*): `suggestName`, `suggestPrice`, optional `suggestDescription`, `suggestCategoryId`; `suggestAddToOrder` puts one in the user's order; with `carrySelection` the fields of the selection form (`qty_…`, `opt_…`, `comment_…`) are saved first |
+| POST   | `/orders/{id}/suggestions/{itemId}/delete` | Take a suggested dish off the list again (order creator or whoever suggested it); their own picks of it in this order go with it, picked by anyone else it stays |
 | POST   | `/orders/{id}/join`          | Cost split: join (status OPEN only)              |
 | POST   | `/orders/{id}/leave`         | Cost split: leave again (status OPEN only)       |
 | POST   | `/orders/{id}/note`          | Save own note (`text`, checkbox `publicNote`); an empty text deletes it |
@@ -426,7 +431,7 @@ Whoever adds a new hidden page or feature lists it in `links.html` too, so the o
 
 ### Items & Menu Lists
 
-Only the list's creator may add, edit or delete items and rename the list; the item must also belong to the list in the URL. Items are managed on the order page: without an `orderId` these actions lead back to the dashboard.
+Only the list's creator may add, edit or delete items and rename the list; the item must also belong to the list in the URL. Everyone else can suggest a dish on the order page (see *Suggested dishes* and the routes under *Orders*). Items are managed on the order page: without an `orderId` these actions lead back to the dashboard.
 
 | Method | Path                                                    | Description                           |
 |--------|---------------------------------------------------------|---------------------------------------|
@@ -436,6 +441,7 @@ Only the list's creator may add, edit or delete items and rename the list; the i
 | GET    | `/orders/itemlist/{listId}/items/{itemId}/edit`         | Edit item (form)                      |
 | POST   | `/orders/itemlist/{listId}/items/{itemId}/edit`         | Update item (same fields as adding; `optionId` of the existing options) |
 | POST   | `/orders/itemlist/{listId}/items/{itemId}/delete`       | Delete item (only if not yet ordered) |
+| POST   | `/orders/itemlist/{listId}/items/{itemId}/accept`       | Keep a suggested dish: it becomes one of the list's own items (`suggestedBy` → `null`) |
 | POST   | `/orders/itemlist/{listId}/rename`                      | Rename menu list                      |
 
 ### Categories (`ItemCategoryController`, only for the list's creator)
@@ -600,6 +606,18 @@ A menu list can be divided into categories, e.g. "Lunch menu" and "Menu", or "Pi
 - **Items:** "Add Item" and the edit page get a "Category" select as soon as the list has categories.
 - **Phone order:** the lines follow the order of the categories, with the category under the name (e.g. "Lunch menu"), so it's clear on the phone which menu a dish is from.
 - Categories belong to the list: someone using another person's list for their order sees the grouping but can't change it. At most 50 categories per list.
+
+### Suggested dishes
+
+The restaurant has a dish the list is missing, and whoever made the list isn't around: anyone else who orders along can put it on the list while the order is **open** ("Suggest a dish" next to "Select Your Items"; the list's creator uses "Add Item" instead).
+
+- **Dialog:** name and price (both required), optionally a description and, if the list has categories, a category. "Put one in my order" (ticked by default) adds one dish of it to the user's order. The dish goes on the list for this and later orders, offered every day and without options; the list's creator can refine it in the item form.
+- **Nothing gets lost:** the page reloads after suggesting, so the dialog sends along what is picked on it right now (`carrySelection` plus the fields of the selection form) and `OrderController.suggestItem` saves that first. If a dish is still missing its choice, the dialog doesn't send and the selection form shows the missing choice instead.
+- **Checks** (`OrderService.suggestItem`): name trimmed and cut at 100 characters, price between €0 and €9,999.99 (`checkSuggestion`); a dish with the same name (case and spaces ignored) on the menu of the order's day is refused (`findOnMenu`), one only offered on other days may be suggested. Not on cost splits, orders without a list or once the order is ordered, closed or archived. Errors open the dialog again with what was entered.
+- **Display:** the card carries "Suggested by Anna" (or "Suggested by you", `.item-suggested-badge`, dashed frame in the theme's accent colour). The phone order adds "Suggested by Anna, check the price" under the line. After suggesting, the page jumps to the new card (`#item-<id>`), which flashes briefly.
+- **Taking it off again** (`OrderService.mayRemoveSuggestion`): the order's creator and whoever suggested it, via the bin on the card (`/orders/{id}/suggestions/{itemId}/delete`). While the order is open, their own picks of it in this order go with it (`removeSuggestion`), e.g. after a typo; if anyone else picked it, in this or another order, or the order has been placed with it, it stays. The list's creator deletes suggested dishes like any other item.
+- **Keeping it:** the list's creator keeps a suggestion with the ✓ button on the card (`acceptSuggestion`): the badge goes, and from then on only they can delete it. The edit page shows who suggested an item.
+- **Database:** Hibernate adds the column `item.suggested_by_id`; existing items stay `null`, i.e. the list's creator's own.
 
 ### Extras and choices
 
@@ -911,6 +929,7 @@ Yatta-Yam-Yam/
 │   ├── service/ItemCategoryServiceTest.java
 │   ├── service/MenuAttachmentServiceTest.java
 │   ├── service/OrderServiceOptionsTest.java # Saving selections and comments, phone order, item and price checks
+│   ├── service/OrderServiceSuggestionTest.java # Suggest a dish: checks, who may remove it, one into the order
 │   ├── service/SongServiceTest.java
 │   ├── service/WrappedVariantTest.java     # Wrapped: top dishes with the variant picked most
 │   └── service/menuimport/                 # Prices, text parser, address check, Claude request, categories in the import

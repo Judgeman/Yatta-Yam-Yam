@@ -29,6 +29,13 @@
         <h3 class="fw-bold mb-1">✏️ Edit Item</h3>
         <p class="text-muted mb-4" th:text="'In list: ' + ${itemList.name}">List</p>
 
+        <div th:if="${item.suggested}" class="alert alert-info py-2 small">
+            <i class="bi bi-lightbulb"></i>
+            Suggested by <strong th:text="${item.suggestedBy.name}">Anna</strong> while ordering.
+            Check the name and price. To keep it on the list for good, use the
+            <i class="bi bi-check2-circle" aria-label="keep"></i> button next to it on the order.
+        </div>
+
         <div th:if="${itemError != null}" class="alert alert-danger py-2 small">
             <i class="bi bi-exclamation-triangle"></i>
             <span th:text="${itemError}">Error</span> Nothing was changed.

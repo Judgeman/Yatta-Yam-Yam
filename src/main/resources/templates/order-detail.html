@@ -238,6 +238,19 @@
                 <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
             </div>
 
+            <div th:if="${suggestionNotice != null}" class="alert alert-success alert-dismissible fade show" role="status">
+                <i class="bi bi-lightbulb"></i>
+                <span th:text="${suggestionNotice}">"Pizza Diavolo" is on the menu now.</span>
+                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+            </div>
+
+            <div th:if="${selectionWarning != null}" class="alert alert-warning alert-dismissible fade show" role="alert">
+                <i class="bi bi-exclamation-triangle"></i>
+                <span th:text="${selectionWarning}">Please choose one option for every "Red curry".</span>
+                Your other changes to your picks were not saved.
+                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+            </div>
+
             <!-- No item list warning -->
             <div th:if="${!order.splitOrder and order.itemList == null}" class="alert alert-warning">
                 <i class="bi bi-exclamation-triangle"></i>
@@ -479,13 +492,21 @@
 
                 <!-- Item selection form (only when order is OPEN) -->
                 <div th:if="${order.status.name() == 'OPEN' or order.status.name() == 'ORDERED'}" >
-                    <h5 class="fw-bold mb-3">
-                        <i class="bi bi-basket"></i> Select Your Items
-                        <span th:if="${listHasDayItems}" class="badge item-days-badge align-middle ms-1"
-                              th:title="'The list has items for certain days only; this is the menu for ' + ${orderDayName}">
-                            <i class="bi bi-calendar-week"></i> <span th:text="${orderDayName} + ' menu'">Monday menu</span>
-                        </span>
-                    </h5>
+                    <div class="d-flex justify-content-between align-items-start gap-2 flex-wrap mb-3">
+                        <h5 class="fw-bold mb-0">
+                            <i class="bi bi-basket"></i> Select Your Items
+                            <span th:if="${listHasDayItems}" class="badge item-days-badge align-middle ms-1"
+                                  th:title="'The list has items for certain days only; this is the menu for ' + ${orderDayName}">
+                                <i class="bi bi-calendar-week"></i> <span th:text="${orderDayName} + ' menu'">Monday menu</span>
+                            </span>
+                        </h5>
+                        <!-- Not the list's creator: put a dish the list is missing on it -->
+                        <button th:if="${canSuggest}" type="button" class="btn btn-outline-primary btn-sm"
+                                data-bs-toggle="modal" data-bs-target="#suggestModal"
+                                title="The restaurant has a dish that's not on the list? Put it on the menu">
+                            <i class="bi bi-lightbulb"></i> Suggest a dish
+                        </button>
+                    </div>
                     <div th:if="${selectionError != null}" class="alert alert-danger" role="alert">
                         <i class="bi bi-exclamation-triangle"></i>
                         <span th:text="${selectionError}">Error</span> Your selection was not saved.
@@ -515,7 +536,8 @@
                                 </div>
                             </div>
                             <div class="row g-3 mb-3">
-                                <div class="col-sm-6 col-lg-6" th:each="item : ${section.items}"
+                                <div class="col-sm-6 col-lg-6 item-col" th:each="item : ${section.items}"
+                                     th:id="'item-' + ${item.id}"
                                      th:with="offDay=${offDayItemIds.contains(item.id)}">
                                     <!-- offDay: picked earlier, but not on the menu of the order's weekday -->
                                     <div class="item-card" th:classappend="${offDay} ? 'item-card-offday'">
@@ -558,6 +580,12 @@
                                                 <i class="bi bi-calendar-week"></i>
                                                 <span th:text="${item.availableDaysLabel}">Mon</span>
                                             </span>
+                                            <!-- Put on the list by someone who orders along, not by the list's creator -->
+                                            <span th:if="${item.suggested}" class="badge item-suggested-badge"
+                                                  title="Not from the list's creator: check name and price with the restaurant">
+                                                <i class="bi bi-lightbulb"></i>
+                                                <span th:text="${item.isSuggestedBy(user)} ? 'Suggested by you' : 'Suggested by ' + ${item.suggestedBy.name}">Suggested by Anna</span>
+                                            </span>
                                             <div th:if="${offDay}" class="offday-note">
                                                 Normally only offered on <strong th:text="${item.availableDaysLabel}">Tue</strong>.
                                                 You picked it earlier; set it to 0 to remove it.
@@ -586,6 +614,26 @@
                                                     class="btn btn-outline-danger btn-sm py-0 ms-2"
                                                     th:attr="data-list-id=${order.itemList.id}, data-item-id=${item.id}, data-order-id=${order.id}, data-item-name=${item.name}"
                                                     onclick="deleteItem(this)">
+                                                <i class="bi bi-trash"></i>
+                                            </button>
+                                            <!-- Suggested dishes: the list's creator keeps them; the order's creator
+                                                 and whoever suggested one can take it off again. The buttons send
+                                                 #itemActionForm, as forms can't be nested in the selection form. -->
+                                            <button th:if="${isListOwner and item.suggested}"
+                                                    type="submit" form="itemActionForm"
+                                                    th:formaction="@{'/orders/itemlist/' + ${order.itemList.id} + '/items/' + ${item.id} + '/accept'}"
+                                                    class="btn btn-outline-success btn-sm py-0 ms-2"
+                                                    th:title="'Keep on the list (suggested by ' + ${item.suggestedBy.name} + ')'"
+                                                    th:attr="aria-label=${'Keep ' + item.name + ' on the list'}">
+                                                <i class="bi bi-check2-circle"></i>
+                                            </button>
+                                            <button th:if="${!isListOwner and removableSuggestionIds.contains(item.id)}"
+                                                    type="submit" form="itemActionForm"
+                                                    th:formaction="@{'/orders/' + ${order.id} + '/suggestions/' + ${item.id} + '/delete'}"
+                                                    class="btn btn-outline-danger btn-sm py-0 ms-2"
+                                                    title="Take this suggestion off the menu"
+                                                    th:attr="data-item-name=${item.name}, aria-label=${'Take ' + item.name + ' off the menu'}"
+                                                    onclick="return confirm('Take &quot;' + this.dataset.itemName + '&quot; off the menu again? If you picked it, it comes out of your order, too.')">
                                                 <i class="bi bi-trash"></i>
                                             </button>
                                         </div>
@@ -637,11 +685,13 @@
                         <div th:if="${order.itemList.items.empty}" class="text-muted text-center py-3">
                             <i class="bi bi-basket2"></i> No items yet.
                             <span th:if="${isListOwner}"> Use "Add Item" or "Import Menu" above to get started.</span>
+                            <span th:if="${canSuggest}"> Know what the restaurant has? Put it on the menu with "Suggest a dish".</span>
                         </div>
                         <div th:if="${menuItems.empty and !order.itemList.items.empty}" class="text-muted text-center py-3">
                             <i class="bi bi-calendar-x"></i>
                             Nothing on the menu for <span th:text="${orderDayName}">Monday</span>.
                             <span th:if="${isListOwner}"> Add items for this day or change the order date.</span>
+                            <span th:if="${canSuggest}"> The restaurant has something after all? Use "Suggest a dish".</span>
                         </div>
 
                         <button th:if="${!menuItems.empty and order.status.name() != 'ORDERED'}"
@@ -1100,6 +1150,12 @@
         <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}"/>
     </form>
 
+    <!-- Sent by buttons inside the selection form (form="itemActionForm"), each with its own formaction -->
+    <form id="itemActionForm" method="post" style="display:none">
+        <input type="hidden" name="orderId" th:value="${order.id}"/>
+        <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}"/>
+    </form>
+
     <div class="version-footer"><a th:href="@{/version}" th:text="'v' + ${@environment.getProperty('spring.application.version')}">v?</a></div>
 </div>
 
@@ -1327,6 +1383,11 @@
                             </span>
                             <div th:if="${offDayPickers.containsKey(line.item.id)}" class="offday-pickers"
                                  th:text="'Picked by ' + ${offDayPickers[line.item.id]}">Picked by Anna</div>
+                            <!-- Not from the list's creator: name and price may not match the restaurant's -->
+                            <div th:if="${line.item.suggested}" class="phone-order-suggested">
+                                <i class="bi bi-lightbulb" aria-hidden="true"></i>
+                                <span th:text="'Suggested by ' + ${line.item.suggestedBy.name} + ', check the price'">Suggested by Anna, check the price</span>
+                            </div>
                         </td>
                         <td class="text-center fw-bold text-primary"
                             th:text="${line.quantity}">0</td>
@@ -1495,6 +1556,85 @@
                 <span class="text-muted small" id="itemImageModalCounter"></span>
                 <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Close</button>
             </div>
+        </div>
+    </div>
+</div>
+
+<!-- Suggest a dish: anyone but the list's creator puts a dish the list is missing on it -->
+<div th:if="${canSuggest}" class="modal fade" id="suggestModal" tabindex="-1" aria-labelledby="suggestModalTitle"
+     th:with="entered=${suggestionForm != null ? suggestionForm : {:}}">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <form th:action="@{'/orders/' + ${order.id} + '/suggest'}" method="post" id="suggestForm">
+                <div class="modal-header">
+                    <h5 class="modal-title fw-bold" id="suggestModalTitle">
+                        <i class="bi bi-lightbulb"></i> Suggest a dish
+                    </h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="text-muted small mb-3">
+                        The restaurant has something that's not on the list? Put it on the menu, for this
+                        order and later ones. It's marked as suggested by you. As long as nobody has ordered
+                        it, you and the order's creator can take it off again<th:block
+                            th:if="${order.itemList.creator != null}">; <strong th:text="${order.itemList.creator.name}">Anna</strong>,
+                        who made the list, decides whether it stays</th:block>.
+                    </p>
+                    <div th:if="${suggestionError != null}" class="alert alert-danger small py-2" role="alert">
+                        <i class="bi bi-exclamation-triangle"></i> <span th:text="${suggestionError}">Error</span>
+                    </div>
+                    <div class="row g-2">
+                        <div class="col-sm-8">
+                            <label for="suggestName" class="form-label small fw-semibold mb-1">Dish</label>
+                            <input type="text" id="suggestName" name="suggestName" class="form-control" required
+                                   th:maxlength="${suggestionMaxName}" placeholder="e.g. Pizza Diavolo"
+                                   th:value="${entered['name']}" autocomplete="off"/>
+                        </div>
+                        <div class="col-sm-4">
+                            <label for="suggestPrice" class="form-label small fw-semibold mb-1">Price</label>
+                            <div class="input-group">
+                                <span class="input-group-text">€</span>
+                                <input type="number" id="suggestPrice" name="suggestPrice" class="form-control"
+                                       required step="0.01" min="0" max="9999.99" placeholder="0.00"
+                                       th:value="${entered['price']}"/>
+                            </div>
+                        </div>
+                        <div class="col-12">
+                            <label for="suggestDescription" class="form-label small text-muted mb-1">
+                                Description <span class="fw-normal">(optional)</span>
+                            </label>
+                            <input type="text" id="suggestDescription" name="suggestDescription"
+                                   class="form-control form-control-sm" maxlength="500"
+                                   placeholder="e.g. salami, chili, olives"
+                                   th:value="${entered['description']}" autocomplete="off"/>
+                        </div>
+                        <div class="col-12" th:unless="${categories.empty}">
+                            <label for="suggestCategory" class="form-label small text-muted mb-1">Category</label>
+                            <select id="suggestCategory" name="suggestCategoryId" class="form-select form-select-sm">
+                                <option value="">No category</option>
+                                <option th:each="cat : ${categories}" th:value="${cat.id}" th:text="${cat.name}"
+                                        th:selected="${entered['categoryId'] == #strings.toString(cat.id)}">Lunch menu</option>
+                            </select>
+                        </div>
+                        <div class="col-12">
+                            <div class="form-check mt-1">
+                                <input class="form-check-input" type="checkbox" id="suggestAddToOrder"
+                                       name="suggestAddToOrder" value="true"
+                                       th:checked="${suggestionForm == null or entered['addToOrder'] == 'true'}"/>
+                                <label class="form-check-label small" for="suggestAddToOrder">
+                                    Put one in my order
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary">
+                        <i class="bi bi-plus-lg"></i> Put it on the menu
+                    </button>
+                </div>
+            </form>
         </div>
     </div>
 </div>
@@ -1744,7 +1884,51 @@
         });
     });
 
+    // Suggest a dish: the page reloads afterwards, so what is picked on it right now is sent
+    // along and saved first (carrySelection); picks not saved yet would be lost otherwise
+    const suggestModalEl = document.getElementById('suggestModal');
+    const suggestForm = document.getElementById('suggestForm');
+    if (suggestModalEl && suggestForm) {
+        suggestModalEl.addEventListener('shown.bs.modal', function () {
+            document.getElementById('suggestName').focus();
+        });
+        suggestForm.addEventListener('submit', function (event) {
+            suggestForm.querySelectorAll('.carried-pick').forEach(function (input) { input.remove(); });
+            if (selectionFormEl) {
+                // A dish still missing its choice: show it first, like "Save My Selection" does
+                if (!selectionFormEl.checkValidity()) {
+                    event.preventDefault();
+                    suggestModalEl.addEventListener('hidden.bs.modal', function () {
+                        selectionFormEl.reportValidity();
+                    }, { once: true });
+                    bootstrap.Modal.getOrCreateInstance(suggestModalEl).hide();
+                    return;
+                }
+                // (No double square brackets here: Thymeleaf would read them as an expression)
+                const carry = function (name, value) {
+                    const input = document.createElement('input');
+                    input.type = 'hidden';
+                    input.name = name;
+                    input.value = value;
+                    input.className = 'carried-pick';
+                    suggestForm.appendChild(input);
+                };
+                carry('carrySelection', '1');
+                new FormData(selectionFormEl).forEach(function (value, key) {
+                    if (/^(qty|opt|comment)_/.test(key)) carry(key, value);
+                });
+            }
+            const button = suggestForm.querySelector('button[type="submit"]');
+            button.disabled = true;
+            button.innerHTML = '<span class="spinner-border spinner-border-sm" aria-hidden="true"></span> Saving…';
+        });
+    }
+
     window.addEventListener('load', function() {
+        // The suggestion couldn't be saved: open the dialog again, with the error and what was entered
+        if ([[${suggestionError != null}]] && suggestModalEl) {
+            bootstrap.Modal.getOrCreateInstance(suggestModalEl).show();
+        }
         const menuModal = document.getElementById('menuModal');
         if ([[${openMenuModal == true}]] && menuModal) {
             bootstrap.Modal.getOrCreateInstance(menuModal).show();

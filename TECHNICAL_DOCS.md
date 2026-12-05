@@ -117,6 +117,8 @@ ItemList ──── 1:n ──────────────────
 
 SelectionItem ──── n:m ──► ItemOption   (gewählte Option bzw. Extras)
 
+Item ──── n:1 ──► AppUser   (suggestedBy: wer das Gericht beim Bestellen vorgeschlagen hat; null = vom Ersteller der Liste)
+
 FoodOrder ──── 1:n ──► OrderNote ◄── n:1 ──── AppUser   (höchstens eine Notiz pro Nutzer und Bestellung)
 
 Song ──── n:1 ──► AppUser   (addedBy: wer ihn hochgeladen hat; Songs für die Jukebox)
@@ -211,8 +213,9 @@ Die Original-Speisekarte des Restaurants zu einer Menüliste (Tabelle `menu_atta
 | `itemList` | ItemList  | Zugehörige Menüliste                       |
 | `options`  | List<ItemOption> | Extras oder Auswahlmöglichkeiten, sortiert nach `position` |
 | `category` | ItemCategory | Kategorie der Liste, unter der der Artikel steht; `null` = keine (auch für alle Artikel von vor der Einführung) |
+| `suggestedBy` | AppUser | Wer das Gericht mit „Suggest a dish“ auf die Liste gesetzt hat (siehe *Vorgeschlagene Gerichte*); `null` = eigener Artikel des Listen-Erstellers oder ein von ihm übernommener Vorschlag |
 
-Hilfsmethoden: `isChoiceRequired()` (kein Grundpreis, aber Optionen), `isWithExtras()` (Grundpreis und Optionen), `getBasePrice()` (Grundpreis oder 0), `getStartingPrice()` (Grundpreis bzw. günstigste Option, angezeigt als „from €…“, wenn die Optionen unterschiedlich kosten: `isStartingPriceOnly()`).
+Hilfsmethoden: `isChoiceRequired()` (kein Grundpreis, aber Optionen), `isWithExtras()` (Grundpreis und Optionen), `getBasePrice()` (Grundpreis oder 0), `getStartingPrice()` (Grundpreis bzw. günstigste Option, angezeigt als „from €…“, wenn die Optionen unterschiedlich kosten: `isStartingPriceOnly()`), `isSuggested()` / `isSuggestedBy(user)` (vorgeschlagenes Gericht, von diesem Nutzer vorgeschlagen).
 
 ### ItemOption
 
@@ -419,6 +422,8 @@ Wer eine neue versteckte Seite oder Funktion einbaut, trägt sie auch in `links.
 | POST    | `/orders/{id}/reopen`                       | Bestellung wiedereröffnen (Status → OPEN) |
 | POST    | `/orders/{id}/mark-ordered`                 | Als telefonisch bestellt markieren (Status → ORDERED) |
 | POST    | `/orders/{id}/select`                       | Artikelauswahl des Nutzers speichern      |
+| POST    | `/orders/{id}/suggest`                      | Gericht vorschlagen (nur Status OPEN, siehe *Vorgeschlagene Gerichte*): `suggestName`, `suggestPrice`, optional `suggestDescription`, `suggestCategoryId`; `suggestAddToOrder` legt eins in die eigene Bestellung; mit `carrySelection` werden zuerst die Felder des Auswahlformulars (`qty_…`, `opt_…`, `comment_…`) gespeichert |
+| POST    | `/orders/{id}/suggestions/{itemId}/delete`  | Vorgeschlagenes Gericht wieder von der Liste nehmen (Ersteller der Bestellung oder wer es vorgeschlagen hat); die eigene Auswahl davon in dieser Bestellung fliegt mit raus, hat es jemand anderes gewählt, bleibt es |
 | POST    | `/orders/{id}/join`                         | Cost split: teilnehmen (nur Status OPEN)  |
 | POST    | `/orders/{id}/leave`                        | Cost split: wieder abmelden (nur Status OPEN) |
 | POST    | `/orders/{id}/note`                         | Eigene Notiz speichern (`text`, Checkbox `publicNote`); leerer Text löscht sie |
@@ -426,7 +431,7 @@ Wer eine neue versteckte Seite oder Funktion einbaut, trägt sie auch in `links.
 
 ### Artikel & Menülisten
 
-Artikel hinzufügen, bearbeiten, löschen und Listen umbenennen darf nur der Ersteller der Liste; der Artikel muss außerdem zur Liste in der URL gehören. Artikel werden auf der Bestellseite verwaltet: Ohne `orderId` führen diese Aktionen zurück zum Dashboard.
+Artikel hinzufügen, bearbeiten, löschen und Listen umbenennen darf nur der Ersteller der Liste; der Artikel muss außerdem zur Liste in der URL gehören. Alle anderen können auf der Bestellseite ein Gericht vorschlagen (siehe *Vorgeschlagene Gerichte* und die Routen unter *Bestellungen*). Artikel werden auf der Bestellseite verwaltet: Ohne `orderId` führen diese Aktionen zurück zum Dashboard.
 
 | Methode | Pfad                                                    | Beschreibung                        |
 |---------|---------------------------------------------------------|-------------------------------------|
@@ -436,6 +441,7 @@ Artikel hinzufügen, bearbeiten, löschen und Listen umbenennen darf nur der Ers
 | GET     | `/orders/itemlist/{listId}/items/{itemId}/edit`         | Artikel bearbeiten (Formular)       |
 | POST    | `/orders/itemlist/{listId}/items/{itemId}/edit`         | Artikel aktualisieren (Felder wie beim Hinzufügen; `optionId` der bestehenden Optionen) |
 | POST    | `/orders/itemlist/{listId}/items/{itemId}/delete`       | Artikel löschen (nur wenn unbestellt)|
+| POST    | `/orders/itemlist/{listId}/items/{itemId}/accept`       | Vorgeschlagenes Gericht übernehmen: wird ein eigener Artikel der Liste (`suggestedBy` → `null`) |
 | POST    | `/orders/itemlist/{listId}/rename`                      | Menüliste umbenennen                |
 
 ### Kategorien (`ItemCategoryController`, nur für den Ersteller der Liste)
@@ -600,6 +606,18 @@ Eine Menüliste lässt sich in Kategorien gliedern, etwa „Mittagsmenü“ und 
 - **Artikel:** „Add Item“ und die Bearbeiten-Seite haben eine Auswahl „Category“, sobald die Liste Kategorien hat.
 - **Telefonbestellung:** Die Zeilen stehen in Kategorie-Reihenfolge, unter dem Namen steht die Kategorie (z. B. „Mittagsmenü“), damit am Telefon klar ist, von welcher Karte ein Gericht ist.
 - Kategorien gehören zur Liste: Wer die Liste eines anderen für seine Bestellung nutzt, sieht die Gruppierung, kann sie aber nicht ändern. Höchstens 50 Kategorien pro Liste.
+
+### Vorgeschlagene Gerichte
+
+Das Restaurant hat ein Gericht, das auf der Liste fehlt, und wer die Liste angelegt hat, ist gerade nicht da: Alle anderen, die mitbestellen, können es auf die Liste setzen, solange die Bestellung **offen** ist („Suggest a dish“ neben „Select Your Items“; der Ersteller der Liste nimmt stattdessen „Add Item“).
+
+- **Dialog:** Name und Preis (beide Pflicht), optional eine Beschreibung und, wenn die Liste Kategorien hat, eine Kategorie. „Put one in my order“ (vorausgewählt) legt eins davon in die eigene Bestellung. Das Gericht kommt für diese und spätere Bestellungen auf die Liste, an allen Tagen und ohne Optionen; der Ersteller der Liste kann es im Artikelformular verfeinern.
+- **Nichts geht verloren:** Nach dem Vorschlagen lädt die Seite neu. Deshalb schickt der Dialog mit, was gerade auf der Seite ausgewählt ist (`carrySelection` plus die Felder des Auswahlformulars), und `OrderController.suggestItem` speichert das zuerst. Fehlt einem Gericht noch die Auswahl, schickt der Dialog nichts ab und das Auswahlformular zeigt die fehlende Auswahl an.
+- **Prüfungen** (`OrderService.suggestItem`): Name getrimmt und auf 100 Zeichen gekürzt, Preis zwischen 0 € und 9.999,99 € (`checkSuggestion`); ein Gericht mit gleichem Namen (Groß-/Kleinschreibung und Leerzeichen egal) auf dem Menü des Bestelltags wird abgelehnt (`findOnMenu`), eins, das nur an anderen Tagen angeboten wird, darf vorgeschlagen werden. Nicht bei Cost splits, Bestellungen ohne Liste und sobald die Bestellung bestellt, geschlossen oder archiviert ist. Bei Fehlern öffnet sich der Dialog wieder mit dem Eingegebenen.
+- **Anzeige:** Die Karte trägt „Suggested by Anna“ (bzw. „Suggested by you“, `.item-suggested-badge`, gestrichelter Rahmen in der Akzentfarbe des Themes). In der Telefonbestellung steht unter der Zeile „Suggested by Anna, check the price“. Nach dem Vorschlagen springt die Seite zur neuen Karte (`#item-<id>`), die kurz aufleuchtet.
+- **Wieder entfernen** (`OrderService.mayRemoveSuggestion`): der Ersteller der Bestellung und wer es vorgeschlagen hat, über den Mülleimer auf der Karte (`/orders/{id}/suggestions/{itemId}/delete`). Solange die Bestellung offen ist, fliegt die eigene Auswahl davon in dieser Bestellung mit raus (`removeSuggestion`), etwa nach einem Tippfehler; hat es jemand anderes gewählt, in dieser oder einer anderen Bestellung, oder ist die Bestellung damit schon aufgegeben, bleibt es. Der Ersteller der Liste löscht vorgeschlagene Gerichte wie jeden anderen Artikel.
+- **Übernehmen:** Der Ersteller der Liste übernimmt einen Vorschlag mit dem ✓-Button auf der Karte (`acceptSuggestion`): Das Badge verschwindet, und löschen kann es danach nur noch er. Die Bearbeiten-Seite zeigt, wer einen Artikel vorgeschlagen hat.
+- **Datenbank:** Hibernate legt die Spalte `item.suggested_by_id` an; bestehende Artikel bleiben `null`, also eigene Artikel des Listen-Erstellers.
 
 ### Extras und Auswahl
 
@@ -911,6 +929,7 @@ Yatta-Yam-Yam/
 │   ├── service/ItemCategoryServiceTest.java
 │   ├── service/MenuAttachmentServiceTest.java
 │   ├── service/OrderServiceOptionsTest.java # Auswahl und Kommentare speichern, Telefonbestellung, Artikel- und Preisprüfung
+│   ├── service/OrderServiceSuggestionTest.java # Gericht vorschlagen: Prüfungen, wer entfernen darf, eins in die Bestellung
 │   ├── service/SongServiceTest.java
 │   ├── service/WrappedVariantTest.java     # Wrapped: Top-Gerichte mit häufigster Variante
 │   └── service/menuimport/                 # Preise, Textparser, Adressprüfung, Claude-Anfrage, Kategorien im Import
