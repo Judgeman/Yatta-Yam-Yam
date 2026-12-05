@@ -1,6 +1,6 @@
 # Yatta-Yam-Yam – Technical Documentation
 
-**Version:** 1.14.0  
+**Version:** 1.15.0  
 **Date:** December 2026
 
 ---
@@ -109,7 +109,8 @@ FoodOrder ──── 1:n ──► UserOrderSelection ──── 1:n ──�
   │ n:1                                               n:1 │
   ▼                                                       ▼
 ItemList ──── 1:n ──────────────────────────────────► Item
-  │
+  │                                                   │
+  ├─── 1:n ──► ItemCategory ◄─────────────────────────┘   (category, optional: "Lunch menu", "Pizza")
   └─── 1:n ──► MenuAttachment  (restaurant menu: PDF, picture or link)
 
 FoodOrder ──── 1:n ──► OrderNote ◄── n:1 ──── AppUser   (at most one note per user and order)
@@ -159,7 +160,20 @@ OPEN ──► ORDERED ──► CLOSED ──► ARCHIVED
 | `creator` | AppUser     | Creator of the list             |
 | `visible` | boolean     | Whether the list is offered when creating a new order (default `true`); hidden lists can be created by mistake and toggled off via the hidden item-list page |
 | `items`   | List\<Item\>| Menu items contained in the list|
+| `categories` | List\<ItemCategory\> | The list's categories (e.g. "Lunch menu", "Pizza"), sorted by `position` |
 | `attachments` | List\<MenuAttachment\> | The restaurant's own menu (files and links), in the order they were added |
+
+### ItemCategory
+
+A category (section) of a menu list (table `item_category`), e.g. "Lunch menu" or "Pizza". The order page groups the items by it.
+
+| Field      | Type      | Description                                     |
+|------------|-----------|-------------------------------------------------|
+| `id`       | Long (PK) |                                                 |
+| `itemList` | ItemList  | Parent menu list                                |
+| `name`     | String    | Name, unique within the list (ignoring case), max. 100 characters |
+| `note`     | String    | Optional note under the heading, e.g. "Mon–Fri 11:30–14:30 only" (max. 200 characters) |
+| `position` | int       | Order on the order page (lowest first)          |
 
 ### MenuAttachment
 
@@ -189,6 +203,7 @@ The restaurant's own menu kept with a menu list (table `menu_attachment`), shown
 | `imageUrl` | String     | Image URL or path to an uploaded file           |
 | `availableDays` | String | Weekdays the item is offered on, e.g. `MONDAY,TUESDAY`; `null` = every day (also for all items from before 1.14.0). Read/written via `getAvailableDaySet()` / `setAvailableDaySet()`, helper class `Weekdays` |
 | `itemList` | ItemList   | Parent menu list                                |
+| `category` | ItemCategory | Category of the list the item is shown under; `null` = none (also for all items from before categories existed) |
 
 ### UserOrderSelection
 
@@ -370,11 +385,23 @@ Only the list's creator may add, edit or delete items and rename the list; the i
 |--------|---------------------------------------------------------|---------------------------------------|
 | GET    | `/orders/itemlists`                                     | List all menu lists + toggle visibility (hidden page, not linked elsewhere) |
 | POST   | `/orders/itemlists/{listId}/visibility`                 | Show/hide a menu list                 |
-| POST   | `/orders/itemlist/{listId}/items/add`                   | Add item (`name`, `price`, optional `description`, `days` = weekdays, image) |
+| POST   | `/orders/itemlist/{listId}/items/add`                   | Add item (`name`, `price`, optional `description`, `days` = weekdays, `categoryId`, image) |
 | GET    | `/orders/itemlist/{listId}/items/{itemId}/edit`         | Edit item (form)                      |
 | POST   | `/orders/itemlist/{listId}/items/{itemId}/edit`         | Update item (same fields as adding)   |
 | POST   | `/orders/itemlist/{listId}/items/{itemId}/delete`       | Delete item (only if not yet ordered) |
 | POST   | `/orders/itemlist/{listId}/rename`                      | Rename menu list                      |
+
+### Categories (`ItemCategoryController`, only for the list's creator)
+
+After each action the order page opens the categories panel again (flash attribute `openCategories`, jump to `#categories`); errors such as a duplicate name come as `categoryError`.
+
+| Method | Path                                                       | Description                           |
+|--------|------------------------------------------------------------|---------------------------------------|
+| POST   | `/orders/itemlist/{listId}/categories/add`                 | Add a category at the end (`name`, optional `note`; `orderId`) |
+| POST   | `/orders/itemlist/{listId}/categories/{categoryId}/edit`   | Rename, change the note (`name`, `note`) |
+| POST   | `/orders/itemlist/{listId}/categories/{categoryId}/move`   | One place up/down (`direction=up|down`) |
+| POST   | `/orders/itemlist/{listId}/categories/{categoryId}/delete` | Delete the category; its items stay, without a category |
+| POST   | `/orders/itemlist/{listId}/categories/assign`              | Sort many items at once (`cat_{itemId}` = category id or empty) |
 
 ### Menu Import (`MenuImportController`, only for the list's creator)
 
@@ -382,7 +409,7 @@ Only the list's creator may add, edit or delete items and rename the list; the i
 |--------|----------------------------------------------|---------------------------------------|
 | GET    | `/orders/itemlist/{listId}/import`           | Import page: upload a PDF/photo or enter a web address (`orderId` for the way back) |
 | POST   | `/orders/itemlist/{listId}/import/scan`      | Read the menu (`file` or `url`) and show the result for review – saves nothing yet |
-| POST   | `/orders/itemlist/{listId}/import/save`      | Create items from the ticked rows (`rows[i].include/name/price/description/days`), back to the order |
+| POST   | `/orders/itemlist/{listId}/import/save`      | Create items from the ticked rows (`rows[i].include/name/price/description/days/category`), add missing categories with the note from `sections[i].name/note`, back to the order |
 
 `/import/scan` also takes `keep=true` ("also keep the file / address as the menu", ticked by default): the file or link is then kept as a `MenuAttachment` before reading, so also when the recognition fails (e.g. a photo without an API key).
 
@@ -461,7 +488,7 @@ ARCHIVED
 2. **Participants select dishes** — Each user picks menu items with quantities, from what is on the menu on the order's weekday (see *Weekday menus*). The selection is saved as a `UserOrderSelection` with `SelectionItem` entries.
 3. **Mark as ordered** (ORDERED) — Creator records who called in the order. Users see a warning if they try to change their selection afterwards.
 4. **Close order** (CLOSED) — Creator optionally enters the total tip **or** the total amount paid (the other field is calculated: tip = total paid − order sum) and can fill in or correct "Paid By" as well as the PayPal and Wero links. The tip is split evenly among all participants who have at least one item.
-5. **Manage payments** — Users mark themselves as paid; the creator can confirm or revoke payments.
+5. **Manage payments** — Users mark themselves as paid; the creator can confirm or revoke payments. In "All Participants", everyone who still has to pay on a closed or archived order stands out: light red row with a red bar on the left, amount in red and a red "UNPAID" badge (`.participant-unpaid` in `dashboard.css`). Rows without items on a regular order owe nothing and keep the grey badge, as do all rows while the order is still open or ordered.
 6. **Archive** (ARCHIVED) — Order disappears from the dashboard and moves to the archive.
 
 ### Tip Calculation
@@ -492,9 +519,24 @@ splitShare = splitTotal / numberOfParticipants
 A menu list can contain items that are only offered on certain weekdays – for example a lunch menu with schnitzel and burgers on Monday and pizza on Tuesday. The weekdays are chosen per item with the Mon–Sun buttons when adding, editing or importing it; with none ticked, the item is offered every day.
 
 - The order page only shows items offered on the **weekday of the order date** (`OrderController.buildOrderDetailModel` → `menuItems`), with a "Tuesday menu" badge next to the heading as soon as the list has weekday items.
-- When the date changes, the menu changes with it. Items the user already picked stay visible to them (with an amber days badge), so they don't silently disappear on the next save.
+- When the date changes, the menu changes with it. Items the user already picked stay visible to them, so they don't silently disappear on the next save: first in the grid, as a card with an amber frame, the flag "Not on Wednesday's menu" and "Normally only offered on Tue".
 - Below, the creator can expand "Not on Tuesday" with the list's other items to edit or delete them.
 - Phone order, totals and payments still count every picked item.
+- **Picks from another day's menu** (picked before the date or the item's days changed; `offDayItemIds`, `offDayPicks`, `offDayPickers` in the model):
+  - While the order is open or ordered, an amber "Not on Wednesday's menu" banner above the summary lists every such pick (who, how many, what, which days; your own first). The creator is told to check with the restaurant before calling.
+  - The phone order dialog shows the same banner; the affected rows are highlighted, with a days badge and "Picked by …". The date there includes the weekday.
+  - In "My Summary", "All Participants" and "Your Order" every such line carries an amber badge such as "Tue only" (fragment `fragments/weekdays :: offDayTag`, look `daysTag`).
+  - **Already while changing the date** (`order-edit.html`, open or ordered order) a "Not on Thursday's menu" warning below the date field lists every pick that isn't offered on the chosen date's weekday. It updates in the browser whenever the date changes (the picks with days come as `dayPicks` from `OrderController.editForm`, their days are in `data-days`) and disappears when everything fits. Saving still works; the warning doesn't block anything.
+
+### Categories
+
+A menu list can be divided into categories, e.g. "Lunch menu" and "Menu", or "Pizza", "Pasta", "Drinks". Each category can have a note that the order shows right under its heading – typically when it is offered ("Mon–Fri 11:30–14:30 only"). The note is plain text; the order date or time is not checked against it.
+
+- **Order page:** if the list has categories, the day's items are grouped under them (`MenuSection.group`): heading with the number of items, the note on a tinted background, categories in their order, items without a category last under "Other items". Categories without items that day are left out. Your own picks from another day's menu come first, before the first heading (`MenuSection.dayMenu`, a section with `offDay`); without categories they lead the grid as before. From three headed sections on there are jump links at the top. Without categories the page looks as before.
+- **Managing** (list creator only): the "Categories" button in the list's header opens a panel to add, rename, change the note, move (↑/↓) and delete. Deleting removes only the category; its items stay in the list. "Sort the items into categories" shows every item of the list (other weekdays too) with a select each, to sort many at once.
+- **Items:** "Add Item" and the edit page get a "Category" select as soon as the list has categories.
+- **Phone order:** the lines follow the order of the categories, with the category under the name (e.g. "Lunch menu"), so it's clear on the phone which menu a dish is from.
+- Categories belong to the list: someone using another person's list for their order sees the grouping but can't change it. At most 50 categories per list.
 
 ### Menu import
 
@@ -502,10 +544,10 @@ With "Import Menu" on the order (or the checkbox when creating a new list), the 
 
 1. **Choose the source** — upload a PDF or a photo (on a phone straight from the camera) or enter a web address. `WebPageFetcher` loads web pages on the server; only public http(s) addresses, also after redirects (localhost, private and link-local networks are refused), at most 20 MB. If the address leads to a PDF or an image, that is read; PDF links on the page are offered for reading directly.
 2. **Recognise** (`MenuImportService`):
-   - **With an API key (`ANTHROPIC_API_KEY`)** `ClaudeMenuReader` reads the menu with Claude (default model `claude-opus-5-5`, effort `medium`): PDFs are sent as a document (scanned ones too), photos scaled down as JPEG, web pages as text. The answer is bound to the `ScannedMenu` schema with structured output (name with menu number, description, price, weekdays; sizes as separate entries). The request is streamed so long menus can't run into a timeout. If a safety classifier declines the request, the API retries it on the recommended fallback model thanks to `fallbacks: "default"` (beta `server-side-fallback-2026-07-01`); switch off with `yatta.menu-import.fallbacks=false`.
-   - **Without an API key** (or if Claude can't be reached) `MenuTextParser` does the work: lines ending in a price ("Pizza ...... 8,50 €"), name and price on separate lines, description lines and weekday headings ("Montag, 30.11.", "Mo - Fr:"). Opening hours don't count as headings, and a single day heading doesn't make a weekly menu. Scanned PDFs and photos need the API key.
-3. **Check** — every hit appears as an editable row (tick, name, price, description, weekdays). Rows without a price and items already in the list are left unticked; extra rows can be added.
-4. **Add** — only ticked rows with a name and a valid price are created via `OrderService.addItems`; the order then shows how many items were added.
+   - **With an API key (`ANTHROPIC_API_KEY`)** `ClaudeMenuReader` reads the menu with Claude (default model `claude-opus-5-5`, effort `medium`): PDFs are sent as a document (scanned ones too), photos scaled down as JPEG, web pages as text. The answer is bound to the `ScannedMenu` schema with structured output (name with menu number, description, price, weekdays, the menu's section as category; sizes as separate entries). Sections come with a short name without dates ("Mittagskarte KW 49" → "Mittagskarte"), so next week's menu lands in the same category, and with the note printed on the menu ("Mo–Fr 11:30–14:30"). The request is streamed so long menus can't run into a timeout. If a safety classifier declines the request, the API retries it on the recommended fallback model thanks to `fallbacks: "default"` (beta `server-side-fallback-2026-07-01`); switch off with `yatta.menu-import.fallbacks=false`.
+   - **Without an API key** (or if Claude can't be reached) `MenuTextParser` does the work: lines ending in a price ("Pizza ...... 8,50 €"), name and price on separate lines, description lines and weekday headings ("Montag, 30.11.", "Mo - Fr:"). Opening hours don't count as headings, and a single day heading doesn't make a weekly menu. Scanned PDFs and photos need the API key. Only Claude recognises categories.
+3. **Check** — every hit appears as an editable row (tick, name, price, description, category, weekdays). Rows without a price and items already in the list are left unticked; extra rows can be added. The category field suggests the list's categories and the recognised sections; "Category for all ticked" + "Set" puts every ticked row into one category (empty = none), e.g. "Lunch menu" for this week's lunch menu. Recognised sections are listed at the top with their note, which can still be changed there.
+4. **Add** — only ticked rows with a name and a valid price are created via `OrderService.addItems`; the order then shows how many items were added. A row's category is the list's category of that name (ignoring case) or is created with the section's note (`ItemCategoryService.findOrCreate`); an existing category without a note gets it, an existing note is kept.
 
 ### Restaurant menu (book icon)
 
@@ -742,7 +784,7 @@ Application available at: `http://localhost:38443`
 
 ```bash
 mvn package
-java -DYATTA_YAM_YAM_PASSWORD=yourPassword -jar target/yatta-yam-yam-1.14.0.jar
+java -DYATTA_YAM_YAM_PASSWORD=yourPassword -jar target/yatta-yam-yam-1.15.0.jar
 ```
 
 ### Tests
@@ -751,7 +793,7 @@ java -DYATTA_YAM_YAM_PASSWORD=yourPassword -jar target/yatta-yam-yam-1.14.0.jar
 mvn test
 ```
 
-Unit tests for weekdays, price and text recognition, the address check of the web import, and `ClaudeMenuReader` against a local stand-in server (no network, no API key).
+Unit tests for weekdays, categories (grouping, adding, moving, deleting, sorting items, import), price and text recognition, the address check of the web import, and `ClaudeMenuReader` against a local stand-in server (no network, no API key).
 
 ---
 
@@ -762,8 +804,10 @@ Yatta-Yam-Yam/
 ├── pom.xml
 ├── src/test/java/com/nameapp/              # Unit tests (mvn test)
 │   ├── model/WeekdaysTest.java
+│   ├── model/MenuSectionTest.java
+│   ├── service/ItemCategoryServiceTest.java
 │   ├── service/MenuAttachmentServiceTest.java
-│   └── service/menuimport/                 # Prices, text parser, address check, Claude request
+│   └── service/menuimport/                 # Prices, text parser, address check, Claude request, categories in the import
 └── src/main/
     ├── java/com/nameapp/
     │   ├── YattaYamYamApplication.java       # Spring Boot entry point
@@ -777,6 +821,7 @@ Yatta-Yam-Yam/
     │   ├── controller/
     │   │   ├── ChatController.java           # Chat of the Symbolics command line (JSON)
     │   │   ├── ContactController.java        # Contact book: list, create, edit, delete
+    │   │   ├── ItemCategoryController.java   # Categories of a list: add, change, move, delete, sort items
     │   │   ├── LoginController.java          # Cookie login, user flow, /users, /version, /themes, /links
     │   │   ├── MenuAttachmentController.java # Restaurant menu: upload files, links, remove
     │   │   ├── MenuImportController.java     # Menu import: upload/URL, review, add
@@ -788,8 +833,10 @@ Yatta-Yam-Yam/
     │   │   ├── Contact.java                  # Contact (name, location, address, phone numbers, image)
     │   │   ├── FoodOrder.java                # Order entity (incl. status and location enums)
     │   │   ├── Item.java                     # Single menu item
+    │   │   ├── ItemCategory.java             # Category of a list ("Lunch menu") with note and position
     │   │   ├── ItemList.java                 # Menu list (collection of items)
     │   │   ├── MenuAttachment.java           # Kept restaurant menu: PDF, picture or link
+    │   │   ├── MenuSection.java              # Items grouped by category (display, not an entity)
     │   │   ├── OrderNote.java                # A user's note on an order (private or public)
     │   │   ├── PaymentEvent.java             # Change of a payment status (for "Last transactions")
     │   │   ├── SelectionItem.java            # Links UserOrderSelection to Item + quantity
@@ -800,6 +847,7 @@ Yatta-Yam-Yam/
     │   │   ├── ChatMessageRepository.java
     │   │   ├── ContactRepository.java
     │   │   ├── FoodOrderRepository.java
+    │   │   ├── ItemCategoryRepository.java
     │   │   ├── ItemListRepository.java
     │   │   ├── ItemRepository.java
     │   │   ├── MenuAttachmentRepository.java
@@ -811,6 +859,7 @@ Yatta-Yam-Yam/
     │       ├── AppUserService.java           # Create/rename users, statistics
     │       ├── ChatService.java              # Chat: messages, limits, cleanup, who is online
     │       ├── ContactService.java           # Save contacts (incl. image upload), delete
+    │       ├── ItemCategoryService.java      # Categories: add, rename, order, delete, sort items
     │       ├── MenuAttachmentService.java    # Check and store menu files, links, duplicates
     │       ├── OrderNoteService.java         # Notes: save, delete, visibility
     │       ├── OrderService.java             # Order logic, cost calculation, payments
@@ -906,7 +955,7 @@ Yatta-Yam-Yam/
                 ├── payment-calculator.html   # "Payment calculator" dialog on the dashboard
                 ├── payment-method.html       # Badge for a payment method (PayPal, Wero, Cash)
                 ├── theme.html                # <head> include: theme scripts and styles, in January the Wrapped hint
-                └── weekdays.html             # Mon–Sun weekday buttons for items
+                └── weekdays.html             # Mon–Sun weekday buttons for items, "Tue only" badge
 ```
 
 ---

@@ -241,10 +241,173 @@
     font-size: 11px;
 }
 
-/* Picked before the order date changed, not on the menu that day */
-.item-days-badge.item-days-off {
-    background: var(--yy-badge-closed-bg);
-    color: var(--yy-badge-closed-fg);
+/* ── Picks from another day's menu: picked before the order date (or the item's days)
+   changed, so not on the menu of the order's weekday. Flagged on the item card, in the
+   summary (#offDayAlert + tags) and in the phone dialog. ── */
+.item-card.item-card-offday {
+    border: 2px solid var(--bs-warning);
+    background: var(--yy-warn-bg);
+}
+
+.offday-flag {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    margin-bottom: 4px;
+    padding: 2px 8px;
+    border-radius: 6px;
+    background: var(--bs-warning);
+    color: #000;
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 1.4;
+}
+
+.offday-note {
+    margin-top: 2px;
+    font-size: 12px;
+    line-height: 1.35;
+    color: var(--bs-warning-text-emphasis);
+}
+
+/* Inline tag next to an item name, e.g. "Mon only" */
+.offday-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 0 6px;
+    border-radius: 4px;
+    background: var(--bs-warning);
+    color: #000;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1.5;
+    white-space: nowrap;
+    vertical-align: 1px;
+}
+
+.offday-alert-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 4px;
+    font-weight: 700;
+}
+
+.offday-alert-list {
+    margin: 0 0 6px;
+    padding-left: 18px;
+}
+
+.offday-alert-list li + li {
+    margin-top: 3px;
+}
+
+/* Phone dialog: row of an item from another day's menu */
+.table tr.offday-row > * {
+    --bs-table-bg-type: var(--yy-warn-bg);
+}
+
+.offday-pickers {
+    margin-top: 2px;
+    font-size: 11px;
+    color: var(--bs-warning-text-emphasis);
+}
+
+/* ── Categories: the order page groups the items under headings ── */
+.menu-section-nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.menu-section-link {
+    font-size: 12px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--bs-border-color);
+    background: var(--yy-surface);
+    color: var(--bs-body-color);
+    text-decoration: none;
+}
+
+.menu-section-link:hover,
+.menu-section-link:focus-visible {
+    border-color: var(--yy-accent);
+    color: var(--yy-accent-text);
+}
+
+.menu-section-header {
+    margin-bottom: 12px;
+    padding-bottom: 6px;
+    border-bottom: 2px solid var(--yy-border-soft);
+    scroll-margin-top: 72px;    /* below the sticky navbar when jumped to */
+}
+
+.menu-section-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    font-weight: 700;
+}
+
+.menu-section-count {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: var(--yy-surface-muted);
+    color: var(--bs-secondary-color);
+}
+
+/* The category's note, e.g. "Mon–Fri 11:30–14:30 only": meant to be noticed */
+.menu-section-note {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 6px;
+    margin-top: 6px;
+    padding: 2px 10px;
+    font-size: 13px;
+    border-radius: 6px;
+    background: var(--yy-warn-bg);
+    border: 1px solid var(--yy-warn-border);
+}
+
+.item-category-badge {
+    background: var(--yy-surface-muted);
+    color: var(--bs-secondary-color);
+    border: 1px solid var(--yy-border-soft);
+    font-weight: 500;
+    font-size: 11px;
+}
+
+/* Category management on the order page (#categories) */
+.category-row + .category-row {
+    margin-top: 8px;
+}
+
+/* One box per category, so its buttons clearly belong to it when they wrap */
+.category-box {
+    border: 1px solid var(--yy-border-soft);
+    border-radius: 10px;
+    padding: 8px;
+}
+
+/* Separated from the existing categories above it */
+.category-row + .category-add {
+    padding-top: 8px;
+    border-top: 1px dashed var(--bs-border-color);
+}
+
+#categories {
+    scroll-margin-top: 72px;
+}
+
+.category-assign-select {
+    width: auto;
+    max-width: 45%;
+    flex-shrink: 0;
 }
 
 .weekday-toggles {
@@ -320,6 +483,19 @@
 
 .import-price {
     max-width: 130px;
+}
+
+.import-sections {
+    border: 1px solid var(--yy-border-soft);
+    border-radius: 10px;
+    padding: 10px 12px;
+    background: var(--yy-surface-muted);
+}
+
+.import-bulk-category {
+    width: auto;
+    flex: 1 1 220px;
+    max-width: 320px;
 }
 
 .import-busy {
@@ -423,6 +599,17 @@
 
 .participant-row:last-of-type {
     border-bottom: none;
+}
+
+/* Still owes money on a closed order: light red block with a red bar on the
+   left, so the open amounts stand out when scrolling through the list */
+.participant-row.participant-unpaid {
+    margin: 4px -10px;
+    padding: 10px 10px 10px 13px;
+    border-radius: 10px;
+    border-bottom-color: transparent;
+    background: var(--bs-danger-bg-subtle);
+    box-shadow: inset 3px 0 0 var(--bs-danger);
 }
 
 /* ── Order notes ── */

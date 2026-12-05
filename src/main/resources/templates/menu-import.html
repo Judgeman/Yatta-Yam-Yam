@@ -180,15 +180,52 @@
 
         <p class="text-muted small mb-3" th:unless="${result.form.rows.empty}">
             Check the items before adding them: untick what you don't want and correct names and prices.
-            Weekdays: none ticked means the item is offered every day.
+            Weekdays: none ticked means the item is offered every day. Category: leave it empty for none;
+            a new name adds the category to the list.
         </p>
 
         <form th:action="@{'/orders/itemlist/' + ${itemList.id} + '/import/save'}" method="post" id="importForm">
             <input type="hidden" name="orderId" th:value="${orderId}"/>
 
-            <div th:unless="${result.form.rows.empty}" class="d-flex gap-2 flex-wrap mb-2">
+            <!-- Suggestions for the category fields -->
+            <datalist id="importCategories">
+                <option th:each="name : ${result.categoryOptions}" th:value="${name}"></option>
+            </datalist>
+
+            <!-- Sections found on the menu: their note becomes the category's note -->
+            <div th:unless="${result.form.sections.empty}" class="import-sections mb-3">
+                <div class="small fw-semibold mb-1"><i class="bi bi-tags"></i> Categories on the menu</div>
+                <p class="text-muted small mb-2">
+                    The note is shown under the category's heading on the order, e.g. when it is offered.
+                </p>
+                <div th:each="section, st : ${result.form.sections}" class="row g-2 align-items-center mb-1">
+                    <input type="hidden" th:name="'sections[' + ${st.index} + '].name'" th:value="${section.name}"/>
+                    <div class="col-sm-4 small">
+                        <span class="fw-semibold" th:text="${section.name}">Lunch menu</span>
+                        <span th:if="${section.existing}" class="badge text-bg-secondary ms-1">in the list</span>
+                    </div>
+                    <div class="col-sm-8">
+                        <input type="text" class="form-control form-control-sm" maxlength="200"
+                               placeholder="Note (optional), e.g. Mon–Fri 11:30–14:30 only"
+                               th:attr="aria-label=${'Note for ' + section.name}"
+                               th:name="'sections[' + ${st.index} + '].note'" th:value="${section.note}"/>
+                    </div>
+                </div>
+                <p th:if="${#lists.contains(result.form.sections.![existing], true)}" class="text-muted small mt-1 mb-0">
+                    Categories already in the list keep their note, unless they have none.
+                </p>
+            </div>
+
+            <div th:unless="${result.form.rows.empty}" class="d-flex gap-2 flex-wrap align-items-center mb-2">
                 <button type="button" class="btn btn-outline-secondary btn-sm" id="tickAll">Tick all</button>
                 <button type="button" class="btn btn-outline-secondary btn-sm" id="untickAll">Untick all</button>
+                <div class="input-group input-group-sm import-bulk-category">
+                    <span class="input-group-text"><i class="bi bi-tag"></i></span>
+                    <input type="text" class="form-control" id="bulkCategory" list="importCategories"
+                           maxlength="100" placeholder="Category for all ticked"
+                           aria-label="Category for all ticked items (empty = none)"/>
+                    <button type="button" class="btn btn-outline-secondary" id="applyCategory">Set</button>
+                </div>
             </div>
 
             <div class="d-flex flex-column gap-2" id="importRows">
@@ -212,11 +249,16 @@
                                                th:name="'rows[' + ${st.index} + '].price'" th:value="${row.price}"/>
                                     </div>
                                 </div>
-                                <div class="col-12">
+                                <div class="col-sm-7">
                                     <input type="text" class="form-control form-control-sm" maxlength="500"
                                            placeholder="Description (optional)" aria-label="Description"
                                            th:name="'rows[' + ${st.index} + '].description'"
                                            th:value="${row.description}"/>
+                                </div>
+                                <div class="col-sm-5">
+                                    <input type="text" class="form-control form-control-sm row-category" maxlength="100"
+                                           list="importCategories" placeholder="Category (optional)" aria-label="Category"
+                                           th:name="'rows[' + ${st.index} + '].category'" th:value="${row.category}"/>
                                 </div>
                                 <div class="col-12 d-flex align-items-center gap-2 flex-wrap">
                                     <div th:replace="~{fragments/weekdays :: toggles(${'rows[' + st.index + '].days'}, ${'r' + st.index}, ${row.days})}"></div>
@@ -248,10 +290,15 @@
                                                placeholder="Price" aria-label="Price" name="rows[%i%].price"/>
                                     </div>
                                 </div>
-                                <div class="col-12">
+                                <div class="col-sm-7">
                                     <input type="text" class="form-control form-control-sm" maxlength="500"
                                            placeholder="Description (optional)" aria-label="Description"
                                            name="rows[%i%].description"/>
+                                </div>
+                                <div class="col-sm-5">
+                                    <input type="text" class="form-control form-control-sm row-category" maxlength="100"
+                                           list="importCategories" placeholder="Category (optional)" aria-label="Category"
+                                           name="rows[%i%].category"/>
                                 </div>
                                 <div class="col-12">
                                     <div th:replace="~{fragments/weekdays :: toggles('rows[%i%].days', 'r%i%', null)}"></div>
@@ -338,6 +385,24 @@
         if (tickAll) tickAll.addEventListener('click', () => setAll(true));
         const untickAll = document.getElementById('untickAll');
         if (untickAll) untickAll.addEventListener('click', () => setAll(false));
+
+        // One category for every ticked row, e.g. "Lunch menu" for this week's lunch menu (empty = none)
+        const applyCategory = document.getElementById('applyCategory');
+        if (applyCategory) {
+            applyCategory.addEventListener('click', function () {
+                const value = document.getElementById('bulkCategory').value.trim();
+                rows.querySelectorAll('.import-row').forEach(function (row) {
+                    if (row.querySelector('.row-include').checked) row.querySelector('.row-category').value = value;
+                });
+            });
+            document.getElementById('bulkCategory').addEventListener('keydown', function (e) {
+                // Enter sets the category instead of sending the form
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    applyCategory.click();
+                }
+            });
+        }
 
         let nextIndex = rows.querySelectorAll('.import-row').length;
         document.getElementById('addRow').addEventListener('click', function () {

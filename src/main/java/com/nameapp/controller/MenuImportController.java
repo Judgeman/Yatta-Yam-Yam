@@ -2,6 +2,7 @@ package com.nameapp.controller;
 
 import com.nameapp.model.AppUser;
 import com.nameapp.model.Item;
+import com.nameapp.model.ItemCategory;
 import com.nameapp.model.ItemList;
 import com.nameapp.model.Weekdays;
 import com.nameapp.service.AppUserService;
@@ -111,6 +112,7 @@ public class MenuImportController {
 
         addPageModel(model, user.get(), list.get(), orderId);
         List<String> existingNames = list.get().getItems().stream().map(Item::getName).toList();
+        List<String> existingCategories = list.get().getCategories().stream().map(ItemCategory::getName).toList();
         boolean fromFile = file != null && !file.isEmpty();
 
         // "Also keep it as the menu": before reading, so the file stays even if reading fails
@@ -129,8 +131,8 @@ public class MenuImportController {
 
         try {
             model.addAttribute("result", fromFile
-                    ? menuImportService.scanUpload(file, existingNames)
-                    : menuImportService.scanUrl(url, existingNames));
+                    ? menuImportService.scanUpload(file, existingNames, existingCategories)
+                    : menuImportService.scanUrl(url, existingNames, existingCategories));
         } catch (MenuImportException e) {
             model.addAttribute("error", e.getMessage());
         }
