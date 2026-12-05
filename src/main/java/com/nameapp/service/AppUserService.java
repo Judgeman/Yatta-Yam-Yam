@@ -19,13 +19,16 @@ public class AppUserService {
     private final AppUserRepository repository;
     private final UserOrderSelectionRepository selectionRepository;
     private final OrderService orderService;
+    private final ThanksService thanksService;
 
     public AppUserService(AppUserRepository repository,
                           UserOrderSelectionRepository selectionRepository,
-                          OrderService orderService) {
+                          OrderService orderService,
+                          ThanksService thanksService) {
         this.repository = repository;
         this.selectionRepository = selectionRepository;
         this.orderService = orderService;
+        this.thanksService = thanksService;
     }
 
     /**
@@ -66,6 +69,8 @@ public class AppUserService {
         stats.put("participated", participated);
         stats.put("openPayments", openPayments);
         stats.put("openAmount", openAmount);
+        // Thanks other people said for the orders the user organised or advanced the money for
+        stats.put("thanksReceived", thanksService.countReceived(user));
         return stats;
     }
 

@@ -89,6 +89,13 @@
                 <div class="stat-label">Amount due</div>
             </div>
         </div>
+        <!-- Thanks said for the orders this person organised or advanced the money for (ThanksService) -->
+        <div class="col-12" th:if="${stats.thanksReceived gt 0}">
+            <div class="stat-card">
+                <div class="stat-value" th:text="'💛 ' + ${stats.thanksReceived}">💛 0</div>
+                <div class="stat-label" th:text="${stats.thanksReceived == 1} ? 'Thank-you received' : 'Thank-yous received'">Thank-yous received</div>
+            </div>
+        </div>
     </div>
 
     <!-- What the user still owes, one row per closed order; the red badge in the navbar links here -->

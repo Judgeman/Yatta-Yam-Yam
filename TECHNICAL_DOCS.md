@@ -20,6 +20,7 @@
 11. [Projektstruktur](#11-projektstruktur)
 12. [Farbschema (Dark Mode)](#12-farbschema-dark-mode)
 13. [Jukebox](#13-jukebox)
+14. [Kleine Momente](#14-kleine-momente)
 
 ---
 
@@ -49,6 +50,7 @@ Yatta-Yam-Yam ist eine interne Web-App zur kollektiven Essensbestellung. Nutzer 
 - Saisonale Looks mit gelegentlichen Besuchern: Pizza (6.–12. Februar), Ostern (zwei Wochen vor Ostern bis Ostermontag), Knoblauch (19. April und 6. Oktober), Halloween (18.–31. Oktober), Día de los Muertos (1.–7. November), Weihnachten (Montag nach Totensonntag bis 26. Dezember)
 - Jahresrückblick „Wrapped“ mit Statistik pro Standort und pro Person (`/wrapped`)
 - Jukebox: Songs, die auf einer versteckten Seite hochgeladen werden, laufen in einem kleinen Player unten rechts, den ein Link (`?music=1,2,3`) auf jeder Seite öffnet; zählt, wie oft jeder Song lief
+- Kleine Momente: „Say thanks“ an Ersteller und wer das Geld ausgelegt hat, „The usual?“ (das übliche Gericht mit einem Klick), Meilensteine (1., 10., 25., 50. … Bestellung), ein Jahrestag auf dem Dashboard und eine kleine Feier, wenn alle zurückgezahlt haben; in Wrapped der Mittagspartner und ein Dankeschön an alle, die das Geld ausgelegt haben
 
 ---
 
@@ -123,6 +125,8 @@ Item ──── n:1 ──► AppUser   (suggestedBy: wer das Gericht beim Bes
 
 FoodOrder ──── 1:n ──► OrderNote ◄── n:1 ──── AppUser   (höchstens eine Notiz pro Nutzer und Bestellung)
 
+FoodOrder ──── 1:n ──► OrderThanks ◄── n:1 ──── AppUser   („Say thanks“: höchstens ein Danke pro Nutzer und Bestellung)
+
 FoodOrder ──── n:1 ──► Restaurant ──── n:1 ──► Contact   (beides optional: ältere Bestellungen haben keins; Adresse und Telefonnummern stehen im Kontakt)
 
 ItemList ──── n:1 ──► Restaurant   (ein Restaurant kann mehrere Listen haben, z. B. eine neue nach einer Preisänderung; Listen von vorher haben keins, bis es zugeordnet wird)
@@ -136,7 +140,9 @@ Song ──── n:1 ──► AppUser   (addedBy: wer ihn hochgeladen hat; Son
 |----------------|------------|---------------------------------------|
 | `id`           | Long (PK)  | Auto-generierter Primärschlüssel      |
 | `name`         | String     | Einzigartiger Benutzername (case-insensitive) |
-| `registeredAt` | LocalDate  | Automatisch gesetzt via `@PrePersist` |
+| `registeredAt` | LocalDate  | Automatisch gesetzt via `@PrePersist`; Start für den [Jahrestag](#jahrestag) |
+| `thanksSeenAt` | LocalDateTime | Wann der Nutzer die Danke-Karte auf dem Dashboard zuletzt geschlossen hat; `null` = nie |
+| `milestoneCelebrated` | Integer | Höchster schon gefeierter [Meilenstein](#meilensteine) (Anzahl Teilnahmen); `null` = noch keiner |
 
 ### FoodOrder
 
@@ -335,6 +341,17 @@ Eine Änderung des Zahlungsstatus einer Teilnahme, für die versteckte Seite [Le
 | `method`      | PaymentMethod  | Zahlungsart; bei einer Rücknahme die zurückgenommene            |
 | `action`      | Action         | `PAID` (selbst markiert), `PAID_BY_OWNER` (vom Ersteller markiert), `UNDONE` (selbst zurückgenommen), `UNDONE_BY_OWNER` (vom Ersteller zurückgenommen) |
 
+### OrderThanks
+
+Ein Danke für eine Bestellung (Tabelle `order_thanks`, eindeutig pro `order_id` und `user_id`), siehe [Danke sagen](#danke-sagen). Wem es gilt, wird nicht gespeichert, sondern aus der Bestellung abgeleitet (`ThanksService.recipientsOf`: der Ersteller und, falls jemand anderes, der Empfänger nach `OrderService.getPayee`). Ändert sich „Paid by“, gilt es also dem neuen Empfänger.
+
+| Feld        | Typ            | Beschreibung                          |
+|-------------|----------------|---------------------------------------|
+| `id`        | Long (PK)      |                                       |
+| `order`     | FoodOrder (FK) | Die Bestellung                        |
+| `user`      | AppUser (FK)   | Wer Danke gesagt hat                  |
+| `createdAt` | LocalDateTime  | Automatisch gesetzt via `@PrePersist` |
+
 ### Song
 
 Ein Song für die [Jukebox](#13-jukebox) (Tabelle `song`), hochgeladen auf der versteckten Seite `/music`.
@@ -451,6 +468,10 @@ Wer eine neue versteckte Seite oder Funktion einbaut, trägt sie auch in `links.
 | POST    | `/orders/{id}/leave`                        | Cost split: wieder abmelden (nur Status OPEN) |
 | POST    | `/orders/{id}/note`                         | Eigene Notiz speichern (`text`, Checkbox `publicNote`); leerer Text löscht sie |
 | POST    | `/orders/{id}/note/delete`                  | Eigene Notiz löschen                      |
+| POST    | `/orders/{id}/thanks`                       | Danke sagen (siehe *Danke sagen*); zurück zur Bestellung (`#my-summary`) mit `thanksSent` |
+| POST    | `/orders/thanks/seen`                       | Danke-Karte auf dem Dashboard schließen (`AppUser.thanksSeenAt` = jetzt) |
+
+Zum Ausprobieren der [kleinen Momente](#14-kleine-momente): `GET /orders/dashboard?moment=anniversary` zeigt die Jahrestag-Karte, `GET /orders/{id}?moment=milestone` die Meilenstein-Feier und `GET /orders/{id}?moment=paid-back` „Alle haben zurückgezahlt“, jeweils sofort und nur für den, der den Link öffnet.
 
 Anlegen und Bearbeiten nehmen das Restaurant als `restaurantId` (ID eines Restaurants oder `new` zusammen mit `newRestaurantName`: ein vorhandenes Restaurant mit diesem Namen am Standort der Bestellung wird wiederverwendet, sonst angelegt) und den optionalen `orderName`. Ein Name, der dem Restaurantnamen gleicht, wird nicht gespeichert. Ohne Restaurant kommt das Formular mit `restaurantError` zurück. Beim Bearbeiten einer Bestellung aus der Zeit vor den Restaurants schlägt das Formular ein passendes Restaurant vor oder füllt „New restaurant…“ mit dem alten Ort.
 
@@ -846,6 +867,7 @@ Die Übersicht (`/`, `AppUserService.getStatsForUser`) und die Seite `/users` (`
 - **Orders joined:** Anzahl dieser Teilnahmen
 - **Total spent** (nur `/users`): Summe der bezahlten Teilnahmen, je eigene Artikel + `getPerPersonCharge` (Trinkgeldanteil bzw. Kostenanteil)
 - **Open payments / Amount due:** aus `getOpenDebts`, also dieselben Werte wie das Badge in der Menüleiste
+- **Thank-yous received** (nur `/`, ab dem ersten): wie oft andere für die Arbeit des Nutzers Danke gesagt haben (`ThanksService.countReceived`, siehe [Danke sagen](#danke-sagen))
 
 ### Jahresrückblick „Wrapped“
 
@@ -886,8 +908,11 @@ Haben mindestens zwei Standorte Bestellungen, vergleicht eine Folie sie direkt (
 | Organisiert | gezählte Bestellungen, die der Nutzer angelegt hat |
 | Geld ausgelegt | gezählte Bestellungen, deren Empfänger der Nutzer ist (`paidByName`, sonst der Ersteller – wie bei den offenen Beträgen), mit Gesamtbetrag |
 | Platzierung | Platz nach Anzahl Bestellungen unter allen, die im Jahr bestellt haben (gleiche Anzahl = gleicher Platz); nur angezeigt für die Top 3 oder die obere Hälfte |
+| Mittagspartner („Your lunch buddy“) | wer am häufigsten in denselben gezählten Bestellungen war, mindestens zweimal (bei Gleichstand wer zuerst vorkam), mit dem Restaurant, in dem das am häufigsten war; dazu das Gericht, das beide am häufigsten hatten (die größte der beiden kleineren Mengen, bei Gleichstand das, das der Nutzer öfter hatte), und mit wie vielen verschiedenen Leuten der Nutzer insgesamt gegessen hat |
+| Dankeschön („A little thank you“) | bis zu drei Personen, die für den Nutzer das Geld ausgelegt haben (Empfänger nach `getPayee`, nie der Nutzer selbst), nach Anzahl, dann nach den Beträgen des Nutzers in diesen Bestellungen |
+| Erhaltene Danke | `OrderThanks` anderer zu gezählten Bestellungen, für die der Nutzer Empfänger ist (`ThanksService.isRecipient`); nur angezeigt, wenn es welche gibt |
 
-Bei Gleichstand gewinnt der Eintrag, der im Jahr zuerst vorkam. Der Standort, an dem der Nutzer am häufigsten bestellt hat, kommt zuerst. Wer im Jahr an keiner Bestellung teilgenommen hat, sieht statt der persönlichen Folien eine Hinweisfolie.
+Bei Gleichstand gewinnt der Eintrag, der im Jahr zuerst vorkam. Der Standort, an dem der Nutzer am häufigsten bestellt hat, kommt zuerst. Wer im Jahr an keiner Bestellung teilgenommen hat, sieht statt der persönlichen Folien eine Hinweisfolie. Die Folien „Your lunch buddy“ und „A little thank you“ erscheinen nur, wenn es einen Mittagspartner bzw. jemanden gibt, der Geld ausgelegt hat; die Zusammenfassung nennt den Mittagspartner.
 
 **Hinweis vom 15. Dezember bis 31. Januar:** In dieser Zeit zeigt jede Seite mit angemeldetem Nutzer (Übersicht `/` und alle Unterseiten, nicht `/wrapped` selbst und nicht die öffentliche `/version`) unten rechts einen kleinen Hinweis „🎁 Your 2026 Wrapped“ mit Link direkt auf die Story (`/wrapped?year=2026`): im Dezember die des laufenden Jahres (bisherige Zahlen), im Januar die des Vorjahres (endgültige Zahlen). Dafür legt `WrappedHintAdvice` (`@ControllerAdvice`) `wrappedYear` (`WrappedService.defaultYear`) in jedes Model, sofern dieses Jahr Bestellungen hat; außerhalb dieser Zeit (`WrappedService.isSeason`) oder ohne Bestellungen ist es `null`. Dazu kommt `wrappedSoFar` (das Jahr läuft noch). Das Fragment `fragments/theme.html` rendert den Hinweis dann als `<template>` im `<head>`, `static/js/wrapped-hint.js` setzt ihn in den `<body>`. Das × verkleinert ihn auf das Geschenk-Symbol; das merkt sich der Browser in `localStorage` (`yy-wrapped-hint-min`) pro Jahr, im Dezember mit dem Zusatz `-so-far` (z. B. `2026-so-far`): Wer ihn im Dezember verkleinert, sieht ihn im Januar mit den endgültigen Zahlen wieder groß. Außerhalb dieser Zeit ist `/wrapped` weiter erreichbar, wird aber nirgends verlinkt.
 
@@ -987,7 +1012,7 @@ java -DYATTA_YAM_YAM_PASSWORD=deinPasswort -jar target/yatta-yam-yam-1.15.0.jar
 mvn test
 ```
 
-Unit-Tests für Wochentage, Kategorien (Gruppierung, Anlegen, Verschieben, Löschen, Einsortieren, Import), wer Menülisten wo bearbeiten darf, Restaurants und ihre Listen, Listen kopieren, Preis- und Texterkennung, die Adressprüfung des Web-Imports sowie `ClaudeMenuReader` gegen einen lokalen Ersatz-Server (ohne Netz und ohne API-Key).
+Unit-Tests für Wochentage, Kategorien (Gruppierung, Anlegen, Verschieben, Löschen, Einsortieren, Import), wer Menülisten wo bearbeiten darf, Restaurants und ihre Listen, Listen kopieren, Preis- und Texterkennung, die Adressprüfung des Web-Imports sowie `ClaudeMenuReader` gegen einen lokalen Ersatz-Server (ohne Netz und ohne API-Key). Dazu die kleinen Momente: Danke sagen (wer wem, die Dashboard-Karte), Meilensteine, Jahrestag, „Alle haben zurückgezahlt“, „The usual?“ und die Wrapped-Folien Mittagspartner und Dankeschön.
 
 ---
 
@@ -1007,10 +1032,14 @@ Yatta-Yam-Yam/
 │   ├── service/ItemCategoryServiceTest.java
 │   ├── service/ItemListCopyServiceTest.java # Liste kopieren: Artikel, Optionen, Kategorien, Speisekarten-Dateien; die alte bleibt
 │   ├── service/MenuAttachmentServiceTest.java
+│   ├── service/MomentServiceTest.java      # Meilensteine, Jahrestag (auch 29. Februar), „Alle haben zurückgezahlt“
 │   ├── service/OrderServiceOptionsTest.java # Auswahl und Kommentare speichern, Telefonbestellung, Artikel- und Preisprüfung
 │   ├── service/OrderServiceSuggestionTest.java # Gericht vorschlagen: Prüfungen, wer entfernen darf, eins in die Bestellung
 │   ├── service/RestaurantServiceTest.java  # Restaurants, ältere Bestellungen zuordnen, die Listen der Restaurants
 │   ├── service/SongServiceTest.java
+│   ├── service/ThanksServiceTest.java      # Danke sagen: wer wem, einmal pro Bestellung, die Karte auf dem Dashboard
+│   ├── service/UsualDishServiceTest.java   # „The usual?“: häufigstes Gericht, Optionen, Kommentar, heutige Karte, kopierte Listen
+│   ├── service/WrappedBuddyTest.java       # Wrapped: Mittagspartner, gemeinsames Gericht, wer Geld ausgelegt hat, erhaltene Danke
 │   ├── service/WrappedVariantTest.java     # Wrapped: Top-Gerichte mit häufigster Variante
 │   └── service/menuimport/                 # Preise, Textparser, Adressprüfung, Claude-Anfrage, Kategorien im Import
 └── src/main/
@@ -1048,6 +1077,7 @@ Yatta-Yam-Yam/
     │   │   ├── MenuAttachment.java           # Hinterlegte Speisekarte: PDF, Bild oder Link
     │   │   ├── MenuSection.java              # Artikel nach Kategorie gruppiert (Anzeige, keine Entität)
     │   │   ├── OrderNote.java                # Notiz eines Nutzers zu einer Bestellung (privat oder öffentlich)
+    │   │   ├── OrderThanks.java              # „Say thanks“: wer sich für eine Bestellung bedankt hat
     │   │   ├── PaymentEvent.java             # Änderung des Zahlungsstatus (für „Last transactions“)
     │   │   ├── Restaurant.java               # Restaurant (Name, Standort, Kontaktbuch-Eintrag)
     │   │   ├── SelectionItem.java            # Verbindet UserOrderSelection mit Item + gewählten Optionen + Kommentar + Menge
@@ -1064,6 +1094,7 @@ Yatta-Yam-Yam/
     │   │   ├── ItemRepository.java
     │   │   ├── MenuAttachmentRepository.java
     │   │   ├── OrderNoteRepository.java
+    │   │   ├── OrderThanksRepository.java
     │   │   ├── PaymentEventRepository.java
     │   │   ├── RestaurantRepository.java
     │   │   ├── SelectionItemRepository.java
@@ -1076,12 +1107,15 @@ Yatta-Yam-Yam/
     │       ├── ItemCategoryService.java      # Kategorien: anlegen, umbenennen, Reihenfolge, löschen, einsortieren
     │       ├── ItemListCopyService.java      # Liste kopieren (z. B. für neue Preise), die alte bleibt
     │       ├── MenuAttachmentService.java    # Speisekarten-Dateien prüfen und speichern, Links, Duplikate, in eine andere Liste kopieren
+    │       ├── MomentService.java            # Meilensteine, Jahrestag, „Alle haben zurückgezahlt“
     │       ├── OrderNoteService.java         # Notizen: speichern, löschen, Sichtbarkeit
     │       ├── OrderService.java             # Bestelllogik, Kostenberechnung, Zahlungen
     │       ├── PaymentCalculatorService.java # Daten für den Zahlungsrechner (nur lesend)
     │       ├── RestaurantService.java        # Restaurants: speichern mit Kontakt, Duplikate, ältere Bestellungen zuordnen, ihre Menülisten
     │       ├── SongService.java              # Songs: Dateien prüfen und speichern, Playlist eines Links, Zähler
+    │       ├── ThanksService.java            # Danke sagen: wer wem, die Karte auf dem Dashboard, Zähler
     │       ├── TransactionService.java       # Daten für „Last transactions“ (nur lesend)
+    │       ├── UsualDishService.java         # „The usual?“: das übliche Gericht für eine offene Bestellung
     │       ├── WrappedService.java           # Zahlen für den Jahresrückblick
     │       └── menuimport/                   # Menü-Import
     │           ├── MenuImportService.java    # Ablauf: Quelle → Claude oder Textparser → Prüfformular → Artikel
@@ -1107,6 +1141,7 @@ Yatta-Yam-Yam/
         │   │   ├── jukebox.css               # Jukebox unten rechts (?music=…)
         │   │   ├── kaching.css               # Ka-ching!-Show beim Bestätigen einer Zahlung (nur Bestellseite)
         │   │   ├── mario.css                 # Super-Mario-Hommage (MAR10-Tag, 10. März)
+        │   │   ├── moments.css               # Kleine Momente: Danke-Knopf, Karten, „The usual?“, Feier-Dialog, Konfetti
         │   │   ├── money.css                 # Money-Look (nur per Link; außerdem über die Bezahldialoge)
         │   │   ├── muertos.css               # Día-de-los-Muertos-Look (ohne Wirkung außerhalb der Saison)
         │   │   ├── pasta.css                 # Pasta-Look (nur per Link, ohne Saison)
@@ -1131,6 +1166,7 @@ Yatta-Yam-Yam/
         │       ├── jukebox.js                # Jukebox: Playlist aus ?music=…, bleibt im Tab, zählt Wiedergaben
         │       ├── kaching.js                # Ka-ching! beim Bestätigen einer Zahlung: Münzregen, Münzhaufen bei Bar, PAID-Stempel
         │       ├── mario.js                  # Mario-Besucher: Pixel-Koch, Brokkoli, Vogel mit Pizza, Ziegelblock
+        │       ├── moments.js                # Kleine Momente: Feiern nacheinander, schließbare Karten, Konfetti und Herzen
         │       ├── money.js                  # Money-Besucher: geflügelte Scheine, Sparschwein, rollende Münze, Münze an der Schnur, leeres Portemonnaie
         │       ├── muertos.js                # Día-de-los-Muertos-Besucher: Monarchfalter, Catrina, Skelett mit Gitarre
         │       ├── music-links.js            # /music: Link-Generator, immer nur ein Song gleichzeitig
@@ -1346,3 +1382,48 @@ Eine Wiedergabe zählt einmal pro Song-Start nach 30 Sekunden Zuhören, bei kür
 ### Dateien
 
 Songs liegen als `<uuid>.<endung>` unter `music/` im Arbeitsverzeichnis (siehe [Datei-Uploads](#datei-uploads)), der Originalname lebt nur als Titel weiter. `/music/{id}/audio` und `/music/{id}/download` liefern sie mit dem beim Hochladen erkannten Typ aus, mit Range-Requests (206) zum Spulen, ETag (SHA-256) und `Cache-Control: private, max-age=30 Tage`; ein Dateiname, der aus dem Ordner herauszeigt, wird nie ausgeliefert.
+
+---
+
+## 14. Kleine Momente
+
+Kleine Überraschungen, die sich gut anfühlen sollen: selten, verdient und ohne jemanden mit anderen zu vergleichen oder bloßzustellen. Meilensteine und Jahrestag nennen keine Beträge. Jeder Moment lässt sich über einen Link ausprobieren (siehe [Ausprobieren](#ausprobieren)).
+
+### Danke sagen
+
+`ThanksService`. Wer bei einer Bestellung mitgegessen hat (`OrderService.isParticipant`), kann ab dem Bestellen (Status ORDERED, CLOSED oder ARCHIVED) unter „My Summary“ einmal „🙏 Say thanks to …“ klicken (`POST /orders/{id}/thanks`). Bedankt werden der Ersteller, der telefoniert hat, und, wenn jemand anderes das Geld ausgelegt hat (`OrderService.getPayee`), auch diese Person; man selbst nie. Wer alles selbst gemacht hat, sieht den Knopf nicht. Direkt nach dem eigenen „Paid“ leuchtet der Knopf kurz auf („Paid and done. Make their day:“). Beim Klick steigen ein paar Herzen auf, dann geht das Formular ab; danach steht dort „You said thanks to …“. Unter „All Participants“ steht ein 🙏 neben den Namen derer, die Danke gesagt haben.
+
+Die Bedankten sehen auf dem Dashboard eine Karte „A little thank you“: pro Bestellung, wer Danke gesagt hat („Paula, Lea and 3 others say thank you for Pizzeria Roma“), neueste zuerst. „💛 Aww, thanks!“ schließt sie (`POST /orders/thanks/seen` setzt `AppUser.thanksSeenAt`); spätere Danke bringen sie zurück. Ohne Schließen fallen Danke nach 14 Tagen heraus (`ThanksService.CARD_DAYS`). Die Übersicht (`/`) zählt alle erhaltenen Danke („Thank-yous received“), Wrapped die des Jahres.
+
+### The usual?
+
+`UsualDishService`. Öffnet jemand eine offene Artikelbestellung (kein Cost split), in der er noch nichts gewählt hat, schlägt eine Karte über der Auswahl das Gericht vor, das er bei diesem Restaurant am häufigsten hatte (bei Bestellungen aus der Zeit vor den Restaurants: bei dieser Liste), genau so wie damals, mit Optionen und Kommentar. Ein Gericht zählt einmal pro Bestellung; bei Gleichstand gewinnt das zuletzt bestellte. Hatte er jedes nur einmal, fragt die Karte „Same as last time?“ statt „The usual?“.
+
+Vorgeschlagen wird nur, was am Wochentag der Bestellung auf der Karte steht: dasselbe Item, sonst eines mit gleichem Namen (z. B. nach dem Kopieren der Liste für neue Preise), mit jeder Option von damals (per ID oder Name); bei Pflichtauswahl genau eine. Passt das häufigste Gericht nicht mehr, kommt das nächste. „Yes, please“ setzt Menge, Optionen und Kommentar im Auswahlformular und speichert es auf dem normalen Weg (`/orders/{id}/select`, mit allen Prüfungen). Das × schließt die Karte für diese Bestellung (im Browser gemerkt: `localStorage` `yy-card-usual-<id>`).
+
+### Meilensteine
+
+`MomentService.celebrateMilestone`. Kommt jemand zu einer Bestellung dazu (erstes Gericht gespeichert, ein vorgeschlagenes Gericht in die eigene Bestellung gelegt oder einem Cost split beigetreten), zählt der Server, an wie vielen Bestellungen er jetzt teilnimmt (`isParticipant`, jeder Status). Ist das die 1., 10., 25., 50., 100., 150., 200., 250., 300., 400., 500., 750. oder 1000. (danach jede 250.) und noch nicht gefeiert (`AppUser.milestoneCelebrated`), zeigt die Bestellseite eine Feier mit Konfetti: „Your 10th order!“, wann, womit und wo alles anfing, das Lieblingsgericht (wenn öfter als einmal) und wie viele verschiedene Restaurants es bisher waren. Die erste Bestellung begrüßt nur („Welcome to the table“). Eine Auswahl zu ändern löst nichts aus, und alles herauszunehmen und wieder hineinzulegen feiert nicht noch einmal.
+
+### Jahrestag
+
+`MomentService.anniversary`. Ein Jahr (zwei, drei …) nach dem Tag, an dem jemand zu Yatta-Yam-Yam kam (`AppUser.registeredAt`; bei Nutzern aus der Zeit vor dieser Spalte das Datum der ersten Bestellung), zeigt das Dashboard am Tag selbst und an den sechs Tagen danach eine Karte „One year of Yatta-Yam-Yam!“ mit Konfetti und der Geschichte bisher: Bestellungen, Restaurants, Lieblingsgericht und womit alles anfing. Wer an einem 29. Februar kam, feiert in den anderen Jahren am 28. Wer noch nie bestellt hat, bekommt keine Karte. Das × schließt sie für dieses Jubiläum (`localStorage` `yy-card-anniversary-<userId>-<Datum>+<Jahre>`).
+
+### Alle haben zurückgezahlt
+
+`MomentService.paidBack`. Ist eine Bestellung geschlossen (CLOSED) und haben alle Teilnehmer außer dem Empfänger bezahlt (selbst markiert oder vom Ersteller), sehen der Empfänger und der Ersteller auf der Bestellseite eine Feier: „Everyone has paid you back!“ (für einen Ersteller, der nicht ausgelegt hat: „Everyone has paid Nik back!“) mit Betrag und Anzahl Personen; der Ersteller kann die Bestellung gleich dort archivieren. Das gilt nur, wenn die letzte Zahlung (`PaymentEvent` `PAID` oder `PAID_BY_OWNER`, `PaymentEventRepository.findLatestAt`) höchstens 14 Tage her ist, damit alte Bestellungen nicht plötzlich feiern, und nur einmal pro Browser (`localStorage` `yy-moment-paid-back-<id>`).
+
+### Ausprobieren
+
+Auf `/links` unter „Little moments“: `/orders/dashboard?moment=anniversary` zeigt die Jahrestag-Karte heute (mindestens ein Jahr), `/orders/{id}?moment=milestone` die Meilenstein-Feier mit der aktuellen Bestellzahl und `/orders/{id}?moment=paid-back` „Alle haben zurückgezahlt“ mit den Zahlen dieser Bestellung, auch wenn noch nicht alle bezahlt haben. Nichts davon wird gespeichert oder im Browser gemerkt, der echte Moment kommt also trotzdem.
+
+### Technik
+
+`static/js/moments.js` und `static/css/moments.css`, eingebunden auf Bestellseite und Dashboard:
+
+- **Feiern** (`[data-yy-moment]`) erscheinen nach dem Laden nacheinander als Dialog mit Konfetti; der Fokus bleibt im Dialog, Esc, ein Klick daneben oder der Knopf schließt ihn. `data-yy-moment-once="<key>"` zeigt eine Feier nur einmal pro Browser (`localStorage` `yy-moment-<key>`).
+- **Karten** (`[data-yy-card="<key>"]`) werden versteckt gerendert und nur gezeigt, wenn sie in diesem Browser nicht geschlossen wurden (`localStorage` `yy-card-<key>`); `always` zeigt sie immer (Vorschau).
+- **Herzen** steigen beim Danke-Knopf auf (`form[data-yy-thanks]` wartet 900 ms) und einmal nach dem Senden (`[data-yy-hearts]`); `[data-yy-confetti]` lässt Konfetti aus einer Karte platzen.
+- Konfetti und Herzen laufen über die Web Animations API in Ebenen, die keine Klicks abfangen. Bei `prefers-reduced-motion` fliegt nichts, Karten und Dialoge erscheinen trotzdem.
+
+**Release Notes:** Danke sagen und „The usual?“ werden offen beschrieben, Meilensteine, Jahrestag, „Alle haben zurückgezahlt“ und die neuen Wrapped-Folien nur angedeutet.

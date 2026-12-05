@@ -6,11 +6,14 @@ import com.nameapp.model.*;
 import com.nameapp.service.AppUserService;
 import com.nameapp.service.ContactService;
 import com.nameapp.service.ItemListCopyService;
+import com.nameapp.service.MomentService;
 import com.nameapp.service.OrderNoteService;
 import com.nameapp.service.OrderService;
 import com.nameapp.service.PaymentCalculatorService;
 import com.nameapp.service.RestaurantService;
+import com.nameapp.service.ThanksService;
 import com.nameapp.service.TransactionService;
+import com.nameapp.service.UsualDishService;
 import com.nameapp.service.menuimport.MenuPrices;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -27,6 +30,7 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import java.math.BigDecimal;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -44,12 +48,16 @@ public class OrderController {
     private final ItemListCopyService copyService;
     private final ItemListAccess listAccess;
     private final ObjectMapper objectMapper;
+    private final ThanksService thanksService;
+    private final MomentService momentService;
+    private final UsualDishService usualDishService;
 
     public OrderController(OrderService orderService, AppUserService userService,
                            ContactService contactService, PaymentCalculatorService paymentCalculatorService,
                            OrderNoteService noteService, TransactionService transactionService,
                            RestaurantService restaurantService, ItemListCopyService copyService,
-                           ItemListAccess listAccess, ObjectMapper objectMapper) {
+                           ItemListAccess listAccess, ObjectMapper objectMapper, ThanksService thanksService,
+                           MomentService momentService, UsualDishService usualDishService) {
         this.orderService = orderService;
         this.userService = userService;
         this.contactService = contactService;
@@ -60,6 +68,9 @@ public class OrderController {
         this.copyService = copyService;
         this.listAccess = listAccess;
         this.objectMapper = objectMapper;
+        this.thanksService = thanksService;
+        this.momentService = momentService;
+        this.usualDishService = usualDishService;
     }
 
     // ── Helper: redirect to home, preserving the intended URL in session ────────
@@ -144,7 +155,8 @@ public class OrderController {
 
     @GetMapping("/dashboard")
     public String dashboard(HttpServletRequest request, Model model,
-                            @RequestParam(required = false) String location) {
+                            @RequestParam(required = false) String location,
+                            @RequestParam(required = false) String moment) {
         Optional<AppUser> user = currentUser(request);
         if (user.isEmpty()) return redirectToHome(request);
 
@@ -227,7 +239,21 @@ public class OrderController {
         model.addAttribute("noteCounts", noteService.countVisibleNotes(orders, currentUser));
         model.addAttribute("locations", FoodOrder.Location.values());
         model.addAttribute("selectedLocation", location);
+        // Thanks for the user's work they haven't seen yet, and the card on their anniversary
+        // (?moment=anniversary shows it today, to try it out; see /links)
+        model.addAttribute("thanksCard", thanksService.unseenFor(currentUser, LocalDateTime.now()));
+        model.addAttribute("anniversary", "anniversary".equals(moment)
+                ? momentService.anniversaryPreview(currentUser, LocalDate.now())
+                : momentService.anniversary(currentUser, LocalDate.now()));
+        model.addAttribute("anniversaryPreview", "anniversary".equals(moment));
         return "dashboard";
+    }
+
+    /** Closes the thanks card on the dashboard: everything said until now counts as seen. */
+    @PostMapping("/thanks/seen")
+    public String thanksSeen(HttpServletRequest request) {
+        currentUser(request).ifPresent(user -> thanksService.markSeen(user, LocalDateTime.now()));
+        return "redirect:/orders/dashboard";
     }
 
     // ── Payment calculator (dialog on the dashboard, loads its data when opened) ──
@@ -451,9 +477,12 @@ public class OrderController {
     // ── View order ────────────────────────────────────────────────────────────
 
     @GetMapping("/{id}")
-    public String viewOrder(@PathVariable Long id, HttpServletRequest request, Model model) {
+    public String viewOrder(@PathVariable Long id, HttpServletRequest request, Model model,
+                            @RequestParam(required = false) String moment) {
         Optional<AppUser> user = currentUser(request);
         if (user.isEmpty()) return redirectToHome(request);
+        // ?moment=milestone or ?moment=paid-back: show that celebration now, to try it out (see /links)
+        if (moment != null) model.addAttribute("momentPreview", moment);
         return buildOrderDetailModel(id, user.get(), model, false);
     }
 
@@ -718,7 +747,8 @@ public class OrderController {
                                 @RequestParam MultiValueMap<String, String> params,
                                 @RequestParam(required = false) String confirmedOrdered,
                                 HttpServletRequest request,
-                                Model model) {
+                                Model model,
+                                RedirectAttributes redirect) {
         Optional<AppUser> user = currentUser(request);
         if (user.isEmpty()) return "redirect:/";
 
@@ -735,13 +765,26 @@ public class OrderController {
             return buildOrderDetailModel(id, user.get(), model, true);
         }
 
+        boolean wasParticipant = orderService.takesPart(order, user.get());
         try {
             orderService.saveSelection(id, user.get(), dishesOf(params));
         } catch (OrderService.InvalidSelectionException e) {
             model.addAttribute("selectionError", e.getMessage());
             return buildOrderDetailModel(id, user.get(), model, false);
         }
+        celebrateIfJoined(order, user.get(), wasParticipant, redirect);
         return "redirect:/orders/" + id;
+    }
+
+    /**
+     * After someone joined an order (their first dish in it, or a cost split): if that
+     * is their 10th (25th, 50th, …) order, the next page celebrates it.
+     */
+    private void celebrateIfJoined(FoodOrder order, AppUser user, boolean wasParticipant,
+                                   RedirectAttributes redirect) {
+        if (wasParticipant || !orderService.takesPart(order, user)) return;
+        int milestone = momentService.celebrateMilestone(user);
+        if (milestone > 0) redirect.addFlashAttribute("milestone", milestone);
     }
 
     /**
@@ -797,6 +840,7 @@ public class OrderController {
             return "redirect:/orders/" + id;
         }
 
+        boolean wasParticipant = orderService.takesPart(order, user.get());
         if (params.containsKey("carrySelection")) {
             try {
                 orderService.saveSelection(id, user.get(), dishesOf(params));
@@ -827,6 +871,7 @@ public class OrderController {
         }
 
         if (addToOrder) orderService.addDish(order, user.get(), item);
+        celebrateIfJoined(order, user.get(), wasParticipant, redirect);
         redirect.addFlashAttribute("suggestionNotice", "\"" + item.getName() + "\" is on the menu now."
                 + (addToOrder ? " One is in your order." : " Pick it like any other dish."));
         return "redirect:/orders/" + id + "#item-" + item.getId();
@@ -885,11 +930,27 @@ public class OrderController {
     // ── Split orders: join / leave ────────────────────────────────────────────
 
     @PostMapping("/{id}/join")
-    public String joinSplitOrder(@PathVariable Long id, HttpServletRequest request) {
+    public String joinSplitOrder(@PathVariable Long id, HttpServletRequest request, RedirectAttributes redirect) {
         Optional<AppUser> user = currentUser(request);
         if (user.isEmpty()) return "redirect:/";
+        Optional<FoodOrder> order = orderService.findOrder(id);
+        if (order.isEmpty()) return "redirect:/orders/dashboard";
+        boolean wasParticipant = orderService.takesPart(order.get(), user.get());
         orderService.joinSplitOrder(id, user.get());
+        celebrateIfJoined(order.get(), user.get(), wasParticipant, redirect);
         return "redirect:/orders/" + id;
+    }
+
+    // ── Say thanks to the people who did the work ─────────────────────────────
+
+    @PostMapping("/{id}/thanks")
+    public String sayThanks(@PathVariable Long id, HttpServletRequest request, RedirectAttributes redirect) {
+        Optional<AppUser> user = currentUser(request);
+        if (user.isEmpty()) return "redirect:/";
+        Optional<FoodOrder> order = orderService.findOrder(id);
+        if (order.isEmpty()) return "redirect:/orders/dashboard";
+        if (thanksService.thank(order.get(), user.get())) redirect.addFlashAttribute("thanksSent", true);
+        return "redirect:/orders/" + id + "#my-summary";
     }
 
     @PostMapping("/{id}/leave")
@@ -1100,6 +1161,33 @@ public class OrderController {
         model.addAttribute("notes", noteService.getVisibleNotes(order, currentUser));
         model.addAttribute("myNote", noteService.findNote(order, currentUser).orElse(null));
         model.addAttribute("noteMaxLength", OrderNote.MAX_LENGTH);
+
+        // Saying thanks to the creator (and whoever advanced the money); 🙏 next to everyone who did
+        boolean mayThank = thanksService.mayThank(order, mySelection.orElse(null), currentUser);
+        model.addAttribute("mayThank", mayThank);
+        model.addAttribute("hasThanked", mayThank && thanksService.hasThanked(order, currentUser));
+        model.addAttribute("thankRecipients", ThanksService.namesLabel(ThanksService.recipientsFor(order, currentUser)));
+        model.addAttribute("thankerIds", thanksService.thankerIds(order));
+
+        // Little celebrations: a milestone right after joining (flash attribute from saving),
+        // and everyone having paid back the creator or whoever advanced the money
+        Object preview = model.getAttribute("momentPreview");
+        Object milestone = model.getAttribute("milestone");
+        if ("milestone".equals(preview)) {
+            milestone = Math.max(1, momentService.journey(currentUser).getOrderCount());
+        }
+        if (milestone instanceof Integer count) {
+            model.addAttribute("milestoneMoment", momentService.milestone(currentUser, count));
+        }
+        model.addAttribute("paidBack", "paid-back".equals(preview)
+                ? momentService.paidBackPreview(order, selections, currentUser)
+                : momentService.paidBack(order, selections, currentUser, LocalDateTime.now()));
+        model.addAttribute("momentPreviewOn", preview != null);
+
+        // "The usual?" for someone who hasn't picked anything yet
+        boolean nothingPicked = mySelection.map(sel -> sel.getItems().isEmpty()).orElse(true);
+        model.addAttribute("usual", nothingPicked && !order.isSplitOrder()
+                ? usualDishService.findUsual(order, currentUser, menuItems) : null);
         return "order-detail";
     }
 
@@ -1109,13 +1197,16 @@ public class OrderController {
     public String markPaid(@PathVariable Long selId,
                            @RequestParam String method,
                            @RequestParam Long orderId,
-                           HttpServletRequest request) {
+                           HttpServletRequest request,
+                           RedirectAttributes redirect) {
         Optional<AppUser> user = currentUser(request);
         if (user.isEmpty()) return "redirect:/";
 
         orderService.findSelection(selId).ifPresent(sel -> {
             if (sel.getUser().getId().equals(user.get().getId())) {
                 orderService.markSelfPaid(selId, UserOrderSelection.PaymentMethod.valueOf(method));
+                // Right after paying is the moment to say thanks: the button lights up
+                redirect.addFlashAttribute("justPaid", true);
             }
         });
         return "redirect:/orders/" + orderId;

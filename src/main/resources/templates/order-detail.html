@@ -11,6 +11,8 @@
     <link rel="stylesheet" th:href="@{/css/dashboard.css}"/>
     <!-- Ka-ching! show on confirming a payment (js/kaching.js, forms marked data-yy-kaching) -->
     <link rel="stylesheet" th:href="@{/css/kaching.css}"/>
+    <!-- Little moments: thanks, milestones, "everyone has paid you back", the usual (js/moments.js) -->
+    <link rel="stylesheet" th:href="@{/css/moments.css}"/>
     <th:block th:replace="~{fragments/theme :: head}"></th:block>
 </head>
 <body>
@@ -353,6 +355,32 @@
                         <i class="bi bi-exclamation-triangle"></i>
                         <span th:text="${selectionError}">Error</span> Your selection was not saved.
                     </div>
+                    <!-- "The usual?": the dish this person had most often from this place, exactly as they had
+                         it (UsualDishService); only while they haven't picked anything. "Yes, please" picks it
+                         on the page and saves, × hides it for this order (moments.js, data-yy-card) -->
+                    <div th:if="${usual != null}" class="usual-card" id="usualCard" hidden
+                         th:attr="data-yy-card=${'usual-' + order.id}, data-item-id=${usual.item.id},
+                                  data-option-ids=${usual.optionIds}, data-comment=${usual.comment}">
+                        <div class="usual-icon" aria-hidden="true">🍽️</div>
+                        <div class="usual-body">
+                            <div class="usual-title" th:text="${usual.usual} ? 'The usual?' : 'Same as last time?'">The usual?</div>
+                            <div class="usual-dish">
+                                <strong th:text="${usual.displayName}">Schnitzel</strong>
+                                <span th:if="${usual.comment != null}" class="dish-comment">
+                                    <i class="bi bi-chat-left-text"></i> <span th:text="${usual.comment}">no onions</span>
+                                </span>
+                                <span class="text-nowrap" th:text="'· €' + ${#numbers.formatDecimal(usual.unitPrice,1,2)}">· €12.50</span>
+                            </div>
+                            <div class="usual-note"
+                                 th:text="${usual.usual} ? 'You had it ' + ${usual.orders} + ' times here.'
+                                          : 'You had it on ' + ${#temporals.format(usual.lastDate,'dd MMM yyyy')} + '.'">You had it 5 times here.</div>
+                        </div>
+                        <div class="usual-actions">
+                            <button type="button" class="btn btn-primary btn-sm" data-usual-take>Yes, please</button>
+                            <button type="button" class="btn-close" data-yy-card-close
+                                    aria-label="Not today" title="Not today"></button>
+                        </div>
+                    </div>
                     <form th:action="@{'/orders/' + ${order.id} + '/select'}" method="post" id="selectionForm">
                         <input type="hidden" name="confirmedOrdered" id="confirmedOrderedInput" value=""/>
                         <!-- Jump to a category on long menus -->
@@ -651,7 +679,7 @@
             </div>
 
             <!-- My cost summary -->
-            <div class="summary-card mb-3"
+            <div class="summary-card mb-3" id="my-summary"
                  th:with="closed=${order.status.name() == 'CLOSED' or order.status.name() == 'ARCHIVED'}">
                 <h6 class="fw-bold mb-3"><i class="bi bi-receipt"></i> My Summary</h6>
 
@@ -765,6 +793,24 @@
 
                             </div>
                         </div>
+                    </div>
+                </div>
+
+                <!-- Say thanks to whoever did the work: the creator, and whoever advanced the money
+                     (ThanksService). Once per person, from the moment the order is placed. Right after
+                     paying (justPaid) it lights up; moments.js lets a few hearts fly before sending. -->
+                <div th:if="${mayThank}" class="thanks-box"
+                     th:classappend="${justPaid == true and !hasThanked} ? 'thanks-box-glow'">
+                    <p th:if="${justPaid == true and !hasThanked}" class="thanks-hint">Paid and done. Make their day:</p>
+                    <form th:unless="${hasThanked}" th:action="@{'/orders/' + ${order.id} + '/thanks'}" method="post"
+                          class="mb-0" data-yy-thanks>
+                        <button type="submit" class="btn btn-sm thanks-btn">
+                            <span aria-hidden="true">🙏</span> Say thanks to <span th:text="${thankRecipients}">Otto</span>
+                        </button>
+                    </form>
+                    <div th:if="${hasThanked}" class="thanks-done" th:attr="data-yy-hearts=${thanksSent == true} ? 'on' : null">
+                        <span aria-hidden="true">💛</span>
+                        <span th:text="(${thanksSent == true} ? 'Thanks sent to ' : 'You said thanks to ') + ${thankRecipients}">You said thanks to Otto</span>
                     </div>
                 </div>
             </div>
@@ -893,7 +939,9 @@
                             <div class="mini-avatar"
                                  th:text="${#strings.toUpperCase(#strings.substring(sel.user.name,0,1))}">A</div>
                             <div>
-                                <div class="fw-semibold small" th:text="${sel.user.name}">Name</div>
+                                <div class="fw-semibold small"><span th:text="${sel.user.name}">Name</span>
+                                    <span th:if="${thankerIds.contains(sel.user.id)}" class="thanked-mark"
+                                          title="Said thanks" aria-label="said thanks">🙏</span></div>
                                 <div th:each="si : ${sel.items}" style="font-size:11px" class="text-muted">
                                     <span th:text="${si.quantity} + 'x ' + ${si.displayName}">item</span>
                                     <span th:text="'– €' + ${#numbers.formatDecimal(si.lineTotal,1,2)}">€0</span>
@@ -1465,8 +1513,75 @@
     </div>
 </div>
 
+<!-- ── Little celebrations (MomentService), shown one after another by moments.js ── -->
+
+<!-- A milestone: the 1st, 10th, 25th, 50th … order, right after joining it -->
+<div th:if="${milestoneMoment != null}" class="yy-moment" hidden role="dialog" aria-modal="true"
+     aria-labelledby="milestoneTitle" data-yy-moment th:with="j=${milestoneMoment.journey}">
+    <div class="yy-moment-card">
+        <div class="yy-moment-emoji" aria-hidden="true" th:text="${milestoneMoment.first} ? '🍽️' : '🎉'">🎉</div>
+        <div class="yy-moment-kicker" th:text="${milestoneMoment.first} ? 'Welcome to the table' : 'Milestone'">Milestone</div>
+        <h2 class="yy-moment-title" id="milestoneTitle"
+            th:text="${milestoneMoment.first} ? 'Your first order!' : 'Your ' + ${milestoneMoment.ordinal} + ' order!'">Your 50th order!</h2>
+        <p th:if="${milestoneMoment.first}" class="yy-moment-text">
+            Glad you're here, <strong th:text="${user.name}">Name</strong>. Enjoy your meal!
+        </p>
+        <th:block th:unless="${milestoneMoment.first}">
+            <p th:if="${j.firstOrder != null}" class="yy-moment-text">
+                It all started on <strong th:text="${#temporals.format(j.firstOrder.orderDate,'dd MMM yyyy')}">01 Mar 2025</strong><th:block
+                    th:if="${j.firstDish != null}"> with <strong th:text="${j.firstDish}">Currywurst</strong></th:block>
+                at <strong th:text="${j.firstOrder.restaurantName}">Place</strong>.
+            </p>
+            <ul class="yy-moment-facts">
+                <li th:if="${j.favouriteDish != null}">
+                    <span aria-hidden="true">💛</span> Your favourite: <strong th:text="${j.favouriteDish.name}">Pizza</strong>
+                    <span class="text-body-secondary" th:text="'(' + ${j.favouriteDish.count} + '×)'">(12×)</span>
+                </li>
+                <li th:if="${j.placeCount > 1}">
+                    <span aria-hidden="true">📍</span> <strong th:text="${j.placeCount}">9</strong> different places so far
+                </li>
+            </ul>
+        </th:block>
+        <div class="yy-moment-actions">
+            <button type="button" class="btn btn-primary" data-yy-moment-close
+                    th:text="${milestoneMoment.first} ? 'Thanks!' : 'Yay! 🎉'">Yay! 🎉</button>
+        </div>
+    </div>
+</div>
+
+<!-- Everyone has paid back the creator or whoever advanced the money; once per browser
+     (data-yy-moment-once), not in the preview -->
+<div th:if="${paidBack != null}" class="yy-moment" hidden role="dialog" aria-modal="true"
+     aria-labelledby="paidBackTitle" data-yy-moment
+     th:attr="data-yy-moment-once=${momentPreviewOn} ? null : 'paid-back-' + ${order.id}">
+    <div class="yy-moment-card">
+        <div class="yy-moment-emoji" aria-hidden="true">🥳</div>
+        <div class="yy-moment-kicker">All settled</div>
+        <h2 class="yy-moment-title" id="paidBackTitle"
+            th:text="${paidBack.viewerIsPayee} ? 'Everyone has paid you back!' : 'Everyone has paid ' + ${paidBack.payee} + ' back!'">
+            Everyone has paid you back!</h2>
+        <p class="yy-moment-text">
+            <strong th:text="'€' + ${#numbers.formatDecimal(paidBack.amount,1,2)}">€84.50</strong>
+            from <strong th:text="${paidBack.people}">6</strong>
+            <span th:text="${paidBack.people == 1} ? 'person' : 'people'">people</span>
+            <span th:text="${paidBack.viewerIsPayee} ? 'is back with you.' : 'is back with ' + ${paidBack.payee} + '.'">is back with you.</span>
+        </p>
+        <p class="yy-moment-text text-body-secondary"
+           th:text="${paidBack.viewerIsPayee and !isOwner} ? 'Thanks for advancing the money for this lunch.' : 'Thanks for organising this lunch.'">
+            Thanks for organising this lunch.</p>
+        <div class="yy-moment-actions">
+            <form th:if="${paidBack.isArchivableBy(user)}" th:action="@{'/orders/' + ${order.id} + '/archive'}"
+                  method="post" class="mb-0">
+                <button type="submit" class="btn btn-outline-secondary"><i class="bi bi-archive"></i> Archive the order</button>
+            </form>
+            <button type="button" class="btn btn-primary" data-yy-moment-close>Yay! 🎉</button>
+        </div>
+    </div>
+</div>
+
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
 <script th:src="@{/js/kaching.js}"></script>
+<script th:src="@{/js/moments.js}"></script>
 <script th:src="@{/js/file-size.js}"></script>
 <script th:src="@{/js/item-options.js}"></script>
 <script>
@@ -1713,6 +1828,45 @@
             const button = suggestForm.querySelector('button[type="submit"]');
             button.disabled = true;
             button.innerHTML = '<span class="spinner-border spinner-border-sm" aria-hidden="true"></span> Saving…';
+        });
+    }
+
+    // "The usual?": pick the dish on the page like a click on + would (with its options and
+    // comment), then save, so picks on the page that aren't saved yet go along
+    const usualCard = document.getElementById('usualCard');
+    if (usualCard && selectionFormEl) {
+        usualCard.querySelector('[data-usual-take]').addEventListener('click', function () {
+            const col = document.getElementById('item-' + usualCard.dataset.itemId);
+            const card = col && col.querySelector('.item-card');
+            if (!card) return;
+            const qty = card.querySelector('.qty-input');
+            qty.value = Math.min(20, (parseInt(qty.value, 10) || 0) + 1);
+            syncUnits(card);
+            const units = card.querySelectorAll('.item-unit');
+            const unit = units[units.length - 1];
+            if (unit) {
+                (usualCard.dataset.optionIds || '').split(',').filter(Boolean).forEach(function (optionId) {
+                    const input = unit.querySelector('input.btn-check[value="' + optionId + '"]');
+                    if (input) input.checked = true;
+                });
+                if (usualCard.dataset.comment) {
+                    unit.querySelector('.item-unit-comment').value = usualCard.dataset.comment;
+                    showComment(unit, false);
+                }
+            }
+            this.disabled = true;
+            this.innerHTML = '<span class="spinner-border spinner-border-sm" aria-hidden="true"></span> Saving…';
+            if (selectionFormEl.requestSubmit) {
+                selectionFormEl.requestSubmit();
+            } else {
+                selectionFormEl.submit();
+            }
+            // Something else on the page still needs a choice: show it, keep the dish picked
+            if (!selectionFormEl.checkValidity()) {
+                this.disabled = false;
+                this.textContent = 'Yes, please';
+                col.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
         });
     }
 
