@@ -1,9 +1,13 @@
 package com.nameapp.service.menuimport;
 
+import com.nameapp.model.ItemCategory;
+import com.nameapp.model.ItemList;
+import com.nameapp.service.ItemCategoryService;
 import com.nameapp.service.OrderService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.math.BigDecimal;
@@ -23,13 +27,15 @@ public class MenuImportService {
     private final ClaudeMenuReader claude;
     private final MenuTextParser textParser;
     private final OrderService orderService;
+    private final ItemCategoryService categoryService;
 
     public MenuImportService(MenuSourceLoader loader, ClaudeMenuReader claude, MenuTextParser textParser,
-                             OrderService orderService) {
+                             OrderService orderService, ItemCategoryService categoryService) {
         this.loader = loader;
         this.claude = claude;
         this.textParser = textParser;
         this.orderService = orderService;
+        this.categoryService = categoryService;
     }
 
     /** What a scan found, ready for the review form. */
@@ -37,6 +43,8 @@ public class MenuImportService {
         private final MenuImportForm form = new MenuImportForm();
         private final List<String> warnings = new ArrayList<>();
         private final List<String> pdfLinks = new ArrayList<>();
+        // Suggestions for the category fields: the list's categories, then the menu's sections
+        private final List<String> categoryOptions = new ArrayList<>();
         private String sourceLabel;
         private String restaurantName;
         private boolean usedAi;
@@ -44,6 +52,7 @@ public class MenuImportService {
         public MenuImportForm getForm() { return form; }
         public List<String> getWarnings() { return warnings; }
         public List<String> getPdfLinks() { return pdfLinks; }
+        public List<String> getCategoryOptions() { return categoryOptions; }
         public String getSourceLabel() { return sourceLabel; }
         public String getRestaurantName() { return restaurantName; }
         public boolean isUsedAi() { return usedAi; }
@@ -54,16 +63,22 @@ public class MenuImportService {
         return claude.isEnabled();
     }
 
-    public ScanResult scanUpload(MultipartFile file, Collection<String> existingNames) {
-        return scan(loader.fromUpload(file), existingNames);
+    /**
+     * Reads an uploaded PDF or photo. existingNames: items already in the list (left unticked),
+     * existingCategories: the list's categories (matched by name, offered in the category fields).
+     */
+    public ScanResult scanUpload(MultipartFile file, Collection<String> existingNames,
+                                 Collection<String> existingCategories) {
+        return scan(loader.fromUpload(file), existingNames, existingCategories);
     }
 
-    public ScanResult scanUrl(String url, Collection<String> existingNames) {
+    public ScanResult scanUrl(String url, Collection<String> existingNames, Collection<String> existingCategories) {
         if (url == null || url.isBlank()) throw new MenuImportException("Please enter the address of the menu.");
-        return scan(loader.fromUrl(url), existingNames);
+        return scan(loader.fromUrl(url), existingNames, existingCategories);
     }
 
-    private ScanResult scan(MenuSource source, Collection<String> existingNames) {
+    private ScanResult scan(MenuSource source, Collection<String> existingNames,
+                            Collection<String> existingCategories) {
         ScanResult result = new ScanResult();
         result.sourceLabel = source.getLabel();
         result.pdfLinks.addAll(source.getPdfLinks());
@@ -102,6 +117,7 @@ public class MenuImportService {
             row.setDescription(item.description != null ? limit(item.description.trim(), 500) : "");
             List<DayOfWeek> days = item.days != null ? new ArrayList<>(new TreeSet<>(item.days)) : new ArrayList<>();
             row.setDays(days.size() == 7 ? new ArrayList<>() : days);
+            row.setCategory(cleanCategory(item.category));
             row.setDuplicate(existing.contains(normalize(row.getName())));
             // Ticked unless something needs a look: no price, or already in the list
             row.setInclude(price != null && !row.isDuplicate());
@@ -109,6 +125,8 @@ public class MenuImportService {
             if (row.isDuplicate()) duplicates++;
             result.form.getRows().add(row);
         }
+
+        addSections(result, menu, existingCategories);
 
         if (result.form.getRows().isEmpty()) {
             result.warnings.add(result.pdfLinks.isEmpty()
@@ -125,6 +143,52 @@ public class MenuImportService {
                     : duplicates + " items are already in the list and are not ticked.");
         }
         return result;
+    }
+
+    /**
+     * The sections the rows were put into, each once in menu order with the note printed
+     * on the menu (e.g. "Mon–Fri 11:30–14:30"), and the suggestions for the category fields.
+     * Sections without a dish are left out; one the list already has keeps the list's spelling.
+     */
+    private static void addSections(ScanResult result, ScannedMenu menu, Collection<String> existingCategories) {
+        Map<String, String> existingByKey = new LinkedHashMap<>();
+        for (String name : existingCategories) existingByKey.putIfAbsent(normalize(name), name);
+
+        Map<String, String> notes = new HashMap<>();
+        if (menu.categories != null) {
+            for (ScannedMenu.ScannedCategory category : menu.categories) {
+                if (category == null || category.name == null || category.note == null || category.note.isBlank()) continue;
+                notes.putIfAbsent(normalize(cleanCategory(category.name)), limit(category.note.trim(), ItemCategory.MAX_NOTE_LENGTH));
+            }
+        }
+
+        Map<String, MenuImportForm.Section> sections = new LinkedHashMap<>();
+        for (MenuImportForm.Row row : result.form.getRows()) {
+            String key = normalize(row.getCategory());
+            if (key.isEmpty()) continue;
+            if (existingByKey.containsKey(key)) row.setCategory(existingByKey.get(key));
+            sections.computeIfAbsent(key, k -> {
+                MenuImportForm.Section section = new MenuImportForm.Section();
+                section.setName(row.getCategory());
+                section.setNote(notes.getOrDefault(k, ""));
+                section.setExisting(existingByKey.containsKey(k));
+                return section;
+            });
+        }
+        result.form.getSections().addAll(sections.values());
+
+        Set<String> seen = new HashSet<>();
+        for (String name : existingByKey.values()) {
+            if (seen.add(normalize(name))) result.categoryOptions.add(name);
+        }
+        for (MenuImportForm.Section section : sections.values()) {
+            if (seen.add(normalize(section.getName()))) result.categoryOptions.add(section.getName());
+        }
+    }
+
+    private static String cleanCategory(String name) {
+        if (name == null || name.isBlank()) return "";
+        return limit(name.trim().replaceAll("\\s+", " "), ItemCategory.MAX_NAME_LENGTH);
     }
 
     private String textOf(MenuSource source) {
@@ -147,18 +211,42 @@ public class MenuImportService {
         }
     }
 
-    /** Adds the ticked rows to the item list; returns how many items were added. */
+    /**
+     * Adds the ticked rows to the item list; returns how many items were added. A row's category
+     * is the list's category of that name, or a new one with the section's note from the form.
+     */
+    @Transactional
     public int save(Long itemListId, MenuImportForm form) {
+        ItemList list = orderService.findItemList(itemListId)
+                .orElseThrow(() -> new IllegalArgumentException("ItemList not found"));
+        Map<String, String> notes = new HashMap<>();
+        for (MenuImportForm.Section section : form.getSections()) {
+            if (section != null && section.getName() != null) notes.putIfAbsent(normalize(section.getName()), section.getNote());
+        }
+
         List<OrderService.NewItem> items = new ArrayList<>();
         for (MenuImportForm.Row row : form.getRows()) {
             if (row == null || !row.isInclude() || row.getName() == null || row.getName().isBlank()) continue;
             BigDecimal price = MenuPrices.parse(row.getPrice());
             if (price == null) continue;
             items.add(new OrderService.NewItem(limit(row.getName().trim(), 255), price,
-                    row.getDescription() != null ? limit(row.getDescription(), 500) : null, row.getDays()));
+                    row.getDescription() != null ? limit(row.getDescription(), 500) : null, row.getDays(),
+                    categoryFor(list, row.getCategory(), notes)));
         }
         if (items.isEmpty()) return 0;
         return orderService.addItems(itemListId, items);
+    }
+
+    private ItemCategory categoryFor(ItemList list, String name, Map<String, String> notes) {
+        String clean = cleanCategory(name);
+        if (clean.isEmpty()) return null;
+        try {
+            return categoryService.findOrCreate(list, clean, notes.get(normalize(clean)));
+        } catch (ItemCategoryService.CategoryException e) {
+            // Too many categories: the item is still added, without one
+            log.warn("Menu import: no category \"{}\" for list {}: {}", clean, list.getId(), e.getMessage());
+            return null;
+        }
     }
 
     private static String normalize(String name) {

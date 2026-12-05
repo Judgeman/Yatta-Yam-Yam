@@ -18,6 +18,28 @@ public class ScannedMenu {
     @JsonPropertyDescription("Every orderable dish and drink, in the order they appear on the menu")
     public List<ScannedItem> items = new ArrayList<>();
 
+    @JsonPropertyDescription("The menu's sections that dishes were put into (see the dishes' category), "
+            + "each once and in the order they appear on the menu; empty list if the menu has no sections")
+    public List<ScannedCategory> categories = new ArrayList<>();
+
+    public static class ScannedCategory {
+
+        @JsonPropertyDescription("Name of the section, exactly as used in the dishes' category")
+        public String name = "";
+
+        @JsonPropertyDescription("When or how the section is offered as printed with its heading, shortened, "
+                + "e.g. \"Mo–Fr 11:30–14:30\" or \"nur zum Mitnehmen\"; empty string if there is no such note")
+        public String note = "";
+
+        public ScannedCategory() {
+        }
+
+        public ScannedCategory(String name, String note) {
+            this.name = name;
+            this.note = note;
+        }
+    }
+
     public static class ScannedItem {
 
         @JsonPropertyDescription("Name of the dish as written on the menu, with its menu number in front if it has one "
@@ -36,6 +58,10 @@ public class ScannedMenu {
         @JsonPropertyDescription("Weekdays the menu offers this item on, e.g. for a weekly lunch menu "
                 + "(\"Monday: schnitzel\") or \"only on Fridays\"; empty list if it is offered every day")
         public List<DayOfWeek> days = new ArrayList<>();
+
+        @JsonPropertyDescription("Short name of the menu section the item is listed under, as in its heading "
+                + "(e.g. \"Mittagstisch\", \"Pizza\", \"Getränke\"); empty string if the menu has no sections")
+        public String category = "";
 
         public ScannedItem() {
         }

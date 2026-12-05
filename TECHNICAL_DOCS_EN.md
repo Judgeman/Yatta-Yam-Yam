@@ -1,6 +1,6 @@
 # Yatta-Yam-Yam – Technical Documentation
 
-**Version:** 1.14.0  
+**Version:** 1.15.0  
 **Date:** December 2026
 
 ---
@@ -108,9 +108,12 @@ FoodOrder ──── 1:n ──► UserOrderSelection ──── 1:n ──�
   │                                                       │
   │ n:1                                               n:1 │
   ▼                                                       ▼
-ItemList ──── 1:n ──────────────────────────────────► Item
-  │
+ItemList ──── 1:n ──────────────────────────────────► Item ──── 1:n ──► ItemOption
+  │                                                   │
+  ├─── 1:n ──► ItemCategory ◄─────────────────────────┘   (category, optional: "Lunch menu", "Pizza")
   └─── 1:n ──► MenuAttachment  (restaurant menu: PDF, picture or link)
+
+SelectionItem ──── n:m ──► ItemOption   (chosen option or extras)
 
 FoodOrder ──── 1:n ──► OrderNote ◄── n:1 ──── AppUser   (at most one note per user and order)
 ```
@@ -159,7 +162,20 @@ OPEN ──► ORDERED ──► CLOSED ──► ARCHIVED
 | `creator` | AppUser     | Creator of the list             |
 | `visible` | boolean     | Whether the list is offered when creating a new order (default `true`); hidden lists can be created by mistake and toggled off via the hidden item-list page |
 | `items`   | List\<Item\>| Menu items contained in the list|
+| `categories` | List\<ItemCategory\> | The list's categories (e.g. "Lunch menu", "Pizza"), sorted by `position` |
 | `attachments` | List\<MenuAttachment\> | The restaurant's own menu (files and links), in the order they were added |
+
+### ItemCategory
+
+A category (section) of a menu list (table `item_category`), e.g. "Lunch menu" or "Pizza". The order page groups the items by it.
+
+| Field      | Type      | Description                                     |
+|------------|-----------|-------------------------------------------------|
+| `id`       | Long (PK) |                                                 |
+| `itemList` | ItemList  | Parent menu list                                |
+| `name`     | String    | Name, unique within the list (ignoring case), max. 100 characters |
+| `note`     | String    | Optional note under the heading, e.g. "Mon–Fri 11:30–14:30 only" (max. 200 characters) |
+| `position` | int       | Order on the order page (lowest first)          |
 
 ### MenuAttachment
 
@@ -184,11 +200,27 @@ The restaurant's own menu kept with a menu list (table `menu_attachment`), shown
 |------------|------------|-------------------------------------------------|
 | `id`       | Long (PK)  |                                                 |
 | `name`     | String     | Name of the dish                                |
-| `price`    | BigDecimal | Price in euros                                  |
+| `price`    | BigDecimal | Base price in euros; `null` for items where an option has to be chosen (the price then comes from the option) |
 | `description` | String  | Optional description, e.g. ingredients (max. 500 characters) |
 | `imageUrl` | String     | Image URL or path to an uploaded file           |
 | `availableDays` | String | Weekdays the item is offered on, e.g. `MONDAY,TUESDAY`; `null` = every day (also for all items from before 1.14.0). Read/written via `getAvailableDaySet()` / `setAvailableDaySet()`, helper class `Weekdays` |
 | `itemList` | ItemList   | Parent menu list                                |
+| `options`  | List\<ItemOption\> | Extras or choices, sorted by `position`  |
+| `category` | ItemCategory | Category of the list the item is shown under; `null` = none (also for all items from before categories existed) |
+
+Helpers: `isChoiceRequired()` (no base price, but options), `isWithExtras()` (base price and options), `getBasePrice()` (base price or 0), `getStartingPrice()` (base price or the cheapest option, shown as "from €…" when the options cost different amounts: `isStartingPriceOnly()`).
+
+### ItemOption
+
+Something picked with an item. What the price means depends on the item (see *Extras and choices* in section 7):
+
+| Field      | Type       | Description                                          |
+|------------|------------|------------------------------------------------------|
+| `id`       | Long (PK)  |                                                      |
+| `name`     | String     | Name, e.g. "Chicken" (max. 100 characters)           |
+| `price`    | BigDecimal | Item with a base price: surcharge; without one: full price |
+| `position` | int        | Display order                                        |
+| `item`     | Item       | Parent item                                          |
 
 ### UserOrderSelection
 
@@ -204,7 +236,7 @@ Links a user to an order and holds their item choices as well as payment status.
 | `markedPaidByOwner` | boolean              | Creator has confirmed the payment                   |
 | `paymentMethod`     | PaymentMethod        | CASH, PAYPAL, or WERO                               |
 
-`getSubtotal()` calculates the sum of all `(price × quantity)` for the selection's items.
+`getSubtotal()` adds up the line totals of the selection (`SelectionItem.getLineTotal()`).
 
 ### Contact
 
@@ -227,6 +259,10 @@ Contact book entry (e.g. a restaurant or delivery service). Independent of the o
 | `selection` | UserOrderSelection   | Parent selection                   |
 | `item`      | Item                 | Selected dish                      |
 | `quantity`  | int                  | Quantity ordered                   |
+| `options`   | Set\<ItemOption\>    | Chosen option or extras (table `selection_item_option`); empty for items without options |
+| `comment`   | String (max. 200)    | Wish for this dish, e.g. "no onions"; `null` = none |
+
+A line stands for one kind of dish: two curries with chicken are one line with quantity 2, a curry with chicken and one with tofu are two lines, and so are a kebab without onions and one without a comment. `normalizeComment()` collapses whitespace, cuts to 200 characters and turns blanks into `null`. `getUnitPrice()` = base price (or 0) + prices of the picked options, `getLineTotal()` = unit price × quantity, `getDisplayName()` = the name as said on the phone: "Red curry (Chicken)" or "Mixed salad + Chicken + Salmon".
 
 ### OrderNote
 
@@ -374,11 +410,23 @@ Only the list's creator may add, edit or delete items and rename the list; the i
 |--------|---------------------------------------------------------|---------------------------------------|
 | GET    | `/orders/itemlists`                                     | List all menu lists + toggle visibility (hidden page, not linked elsewhere) |
 | POST   | `/orders/itemlists/{listId}/visibility`                 | Show/hide a menu list                 |
-| POST   | `/orders/itemlist/{listId}/items/add`                   | Add item (`name`, `price`, optional `description`, `days` = weekdays, image) |
+| POST   | `/orders/itemlist/{listId}/items/add`                   | Add item (`name`, `price` (empty = price comes from the option), optional `description`, `days` = weekdays, `categoryId`, image, options as parallel lists `optionId`/`optionName`/`optionPrice`) |
 | GET    | `/orders/itemlist/{listId}/items/{itemId}/edit`         | Edit item (form)                      |
-| POST   | `/orders/itemlist/{listId}/items/{itemId}/edit`         | Update item (same fields as adding)   |
+| POST   | `/orders/itemlist/{listId}/items/{itemId}/edit`         | Update item (same fields as adding; `optionId` of the existing options) |
 | POST   | `/orders/itemlist/{listId}/items/{itemId}/delete`       | Delete item (only if not yet ordered) |
 | POST   | `/orders/itemlist/{listId}/rename`                      | Rename menu list                      |
+
+### Categories (`ItemCategoryController`, only for the list's creator)
+
+After each action the order page opens the categories panel again (flash attribute `openCategories`, jump to `#categories`); errors such as a duplicate name come as `categoryError`.
+
+| Method | Path                                                       | Description                           |
+|--------|------------------------------------------------------------|---------------------------------------|
+| POST   | `/orders/itemlist/{listId}/categories/add`                 | Add a category at the end (`name`, optional `note`; `orderId`) |
+| POST   | `/orders/itemlist/{listId}/categories/{categoryId}/edit`   | Rename, change the note (`name`, `note`) |
+| POST   | `/orders/itemlist/{listId}/categories/{categoryId}/move`   | One place up/down (`direction=up|down`) |
+| POST   | `/orders/itemlist/{listId}/categories/{categoryId}/delete` | Delete the category; its items stay, without a category |
+| POST   | `/orders/itemlist/{listId}/categories/assign`              | Sort many items at once (`cat_{itemId}` = category id or empty) |
 
 ### Menu Import (`MenuImportController`, only for the list's creator)
 
@@ -386,7 +434,7 @@ Only the list's creator may add, edit or delete items and rename the list; the i
 |--------|----------------------------------------------|---------------------------------------|
 | GET    | `/orders/itemlist/{listId}/import`           | Import page: upload a PDF/photo or enter a web address (`orderId` for the way back) |
 | POST   | `/orders/itemlist/{listId}/import/scan`      | Read the menu (`file` or `url`) and show the result for review – saves nothing yet |
-| POST   | `/orders/itemlist/{listId}/import/save`      | Create items from the ticked rows (`rows[i].include/name/price/description/days`), back to the order |
+| POST   | `/orders/itemlist/{listId}/import/save`      | Create items from the ticked rows (`rows[i].include/name/price/description/days/category`), add missing categories with the note from `sections[i].name/note`, back to the order |
 
 `/import/scan` also takes `keep=true` ("also keep the file / address as the menu", ticked by default): the file or link is then kept as a `MenuAttachment` before reading, so also when the recognition fails (e.g. a photo without an API key).
 
@@ -462,10 +510,10 @@ ARCHIVED
    - When creating a brand-new list inline, a "Use this item list next time" checkbox (preselected, but uncheckable) controls whether the list stays visible for future orders.
    - With "Fill it from a menu right away", creating the order leads straight to the menu import for the new list.
    - For lists with weekday items, a badge shows how many items there are on the chosen date ("4 on Monday").
-2. **Participants select dishes** — Each user picks menu items with quantities, from what is on the menu on the order's weekday (see *Weekday menus*). The selection is saved as a `UserOrderSelection` with `SelectionItem` entries.
+2. **Participants select dishes** — Each user picks menu items with quantities, from what is on the menu on the order's weekday (see *Weekday menus*), and for items with options the choice or extras per dish (see *Extras and choices*). The selection is saved as a `UserOrderSelection` with `SelectionItem` entries.
 3. **Mark as ordered** (ORDERED) — Creator records who called in the order. Users see a warning if they try to change their selection afterwards.
 4. **Close order** (CLOSED) — Creator optionally enters the total tip **or** the total amount paid (the other field is calculated: tip = total paid − order sum) and can fill in or correct "Paid By" as well as the PayPal and Wero links. The tip is split evenly among all participants who have at least one item.
-5. **Manage payments** — Users mark themselves as paid; the creator can confirm or revoke payments.
+5. **Manage payments** — Users mark themselves as paid; the creator can confirm or revoke payments. In "All Participants", everyone who still has to pay on a closed or archived order stands out: light red row with a red bar on the left, amount in red and a red "UNPAID" badge (`.participant-unpaid` in `dashboard.css`). Rows without items on a regular order owe nothing and keep the grey badge, as do all rows while the order is still open or ordered.
 6. **Archive** (ARCHIVED) — Order disappears from the dashboard and moves to the archive.
 
 ### Tip Calculation
@@ -496,9 +544,58 @@ splitShare = splitTotal / numberOfParticipants
 A menu list can contain items that are only offered on certain weekdays – for example a lunch menu with schnitzel and burgers on Monday and pizza on Tuesday. The weekdays are chosen per item with the Mon–Sun buttons when adding, editing or importing it; with none ticked, the item is offered every day.
 
 - The order page only shows items offered on the **weekday of the order date** (`OrderController.buildOrderDetailModel` → `menuItems`), with a "Tuesday menu" badge next to the heading as soon as the list has weekday items.
-- When the date changes, the menu changes with it. Items the user already picked stay visible to them (with an amber days badge), so they don't silently disappear on the next save.
+- When the date changes, the menu changes with it. Items the user already picked stay visible to them, so they don't silently disappear on the next save: first in the grid, as a card with an amber frame, the flag "Not on Wednesday's menu" and "Normally only offered on Tue".
 - Below, the creator can expand "Not on Tuesday" with the list's other items to edit or delete them.
 - Phone order, totals and payments still count every picked item.
+- **Picks from another day's menu** (picked before the date or the item's days changed; `offDayItemIds`, `offDayPicks`, `offDayPickers` in the model):
+  - While the order is open or ordered, an amber "Not on Wednesday's menu" banner above the summary lists every such pick (who, how many, what, which days; your own first). The creator is told to check with the restaurant before calling.
+  - The phone order dialog shows the same banner; the affected rows are highlighted, with a days badge and "Picked by …". The date there includes the weekday.
+  - In "My Summary", "All Participants" and "Your Order" every such line carries an amber badge such as "Tue only" (fragment `fragments/weekdays :: offDayTag`, look `daysTag`).
+  - **Already while changing the date** (`order-edit.html`, open or ordered order) a "Not on Thursday's menu" warning below the date field lists every pick that isn't offered on the chosen date's weekday. It updates in the browser whenever the date changes (the picks with days come as `dayPicks` from `OrderController.editForm`, their days are in `data-days`) and disappears when everything fits. Saving still works; the warning doesn't block anything.
+
+### Categories
+
+A menu list can be divided into categories, e.g. "Lunch menu" and "Menu", or "Pizza", "Pasta", "Drinks". Each category can have a note that the order shows right under its heading – typically when it is offered ("Mon–Fri 11:30–14:30 only"). The note is plain text; the order date or time is not checked against it.
+
+- **Order page:** if the list has categories, the day's items are grouped under them (`MenuSection.group`): heading with the number of items, the note on a tinted background, categories in their order, items without a category last under "Other items". Categories without items that day are left out. Your own picks from another day's menu come first, before the first heading (`MenuSection.dayMenu`, a section with `offDay`); without categories they lead the grid as before. From three headed sections on there are jump links at the top. Without categories the page looks as before.
+- **Managing** (list creator only): the "Categories" button in the list's header opens a panel to add, rename, change the note, move (↑/↓) and delete. Deleting removes only the category; its items stay in the list. "Sort the items into categories" shows every item of the list (other weekdays too) with a select each, to sort many at once.
+- **Items:** "Add Item" and the edit page get a "Category" select as soon as the list has categories.
+- **Phone order:** the lines follow the order of the categories, with the category under the name (e.g. "Lunch menu"), so it's clear on the phone which menu a dish is from.
+- Categories belong to the list: someone using another person's list for their order sees the grouping but can't change it. At most 50 categories per list.
+
+### Extras and choices
+
+An item can have options (`ItemOption`, entered under "Options" in the item form as rows of name and price). Whether the item has a base price decides what they mean:
+
+| Item | Options are | Per dish | Example |
+|------|-------------|----------|---------|
+| **with** a base price | extras, price = surcharge | any number (or none) | Mixed salad €7, + chicken €3, + salmon €5 |
+| **without** a base price | choices, price = full price | exactly one (required) | Red curry with rice: chicken €11.50, beef €13.50, tofu €10.00 |
+
+- **Order page:** The options are listed with their prices below the item; items with choices show "from €…" (the cheapest option). Once a quantity is set, there is one row of buttons per dish (choices: radio, extras: checkboxes) with a "Comment" button (see *Comments per dish*); each row can be removed on its own with ×. If a dish is missing its choice, the browser blocks saving and marks the row red.
+- **Form fields:** `qty_<item>` = number of dishes, `opt_<item>_<n>` = option(s) picked for dish `n` (from 0), `comment_<item>_<n>` = comment on dish `n`. The server (`OrderService.saveSelection` → `linesFor`) checks that items without a base price have exactly one of their own options per dish (otherwise `InvalidSelectionException`, a message on the page, nothing saved), ignores options of other items and merges identical dishes into one line with a quantity. What was picked is put back on reload as JSON in `data-initial` (model `itemUnits`).
+- **Phone order:** `OrderService.getOrderLines` adds up identical dishes across all participants ("2× Red curry with rice (Chicken)"), in the order of the categories (see above); every variant has a line of its own with the category and, if needed, "Picked by …".
+- **Editing:** An item without a price and without options can't be saved (`OrderService.checkItem`). Once ordered, an item can't switch between "with base price" and "without", since the prices of existing orders would change (field locked; the server refuses it with `InvalidItemException`). Ordered options can be renamed and repriced but not removed (lock instead of ×). As with the base price, price changes also apply to existing orders and therefore have to be confirmed (see *New prices for ordered items*).
+- **Database:** Hibernate creates the tables `item_option` and `selection_item_option`; `DatabaseMigration` allows `NULL` in `item.price`.
+- The menu import doesn't recognise options; add them in the item form after importing.
+
+### Comments per dish
+
+Every dish of a selection can have its own comment for the kitchen (`SelectionItem.comment`), e.g. three kebabs with veal: the first "no onions", the second "no tomatoes", the third without a comment.
+
+- **Order page:** Once a quantity is set, every dish has a row of its own, also for items without options. "Comment" shows the input; a field left empty disappears again when you leave it. Comments are put back on reload (`itemUnits`: per dish `{"o": [option ids], "c": "comment"}`).
+- **Saving:** `OrderController.saveSelection` builds a list of `OrderService.Dish` (option ids + comment) per item. `linesFor` merges dishes with the same options **and** the same comment (after `normalizeComment`) into one line; three different wishes make three lines with quantity 1.
+- **Display:** The comment is shown with a speech bubble below the dish in "Your Order", "My Summary" and "All Participants". In the phone order it stands out (`.phone-order-comment`: bold, framed in the theme's accent colour) so it isn't missed on the call; the category above it is deliberately faint (`.phone-order-category`). There, `getOrderLines` adds up identical dishes with the same comment across all participants; dishes without a comment come before those with one.
+- **Not to be confused with:** notes (see *Notes*) are for the whole order, comments for a single dish.
+
+### New prices for ordered items
+
+When the price of an item or option someone has already ordered changes, the totals of existing orders, the payments and the statistics change with it. So such a change has to be confirmed:
+
+1. **Noticing:** In the form, the base price and ordered options carry their old price in `data-original`. If an amount differs from it (to the cent) on saving, the script in `item-edit.html` holds the submit.
+2. **Signing in blood:** A dialog lists the changed prices (old → new) and says how many dishes in how many orders are affected, and how many of those orders are closed (`OrderService.getItemUsage` → `ItemUsage`). "🩸 Sign" only becomes active once your own name is in the signature field (case doesn't matter).
+3. **Really sure?** A second dialog asks once more. Only "Yes, I know what I'm doing" sets the hidden field `priceChangeConfirmed=true` and saves. "Save with the old prices" puts the old prices back and saves the rest.
+4. **Server:** `OrderService.updateItem` checks with `changesOrderedPrices` (base price or price of an ordered option changed, by `compareTo`) and refuses without confirmation with `InvalidItemException`. Renames, new options and prices of options nobody ordered need no signature.
 
 ### Menu import
 
@@ -506,10 +603,10 @@ With "Import Menu" on the order (or the checkbox when creating a new list), the 
 
 1. **Choose the source** — upload a PDF or a photo (on a phone straight from the camera) or enter a web address. `WebPageFetcher` loads web pages on the server; only public http(s) addresses, also after redirects (localhost, private and link-local networks are refused), at most 20 MB. If the address leads to a PDF or an image, that is read; PDF links on the page are offered for reading directly.
 2. **Recognise** (`MenuImportService`):
-   - **With an API key (`ANTHROPIC_API_KEY`)** `ClaudeMenuReader` reads the menu with Claude (default model `claude-opus-5-5`, effort `medium`): PDFs are sent as a document (scanned ones too), photos scaled down as JPEG, web pages as text. The answer is bound to the `ScannedMenu` schema with structured output (name with menu number, description, price, weekdays; sizes as separate entries). The request is streamed so long menus can't run into a timeout. If a safety classifier declines the request, the API retries it on the recommended fallback model thanks to `fallbacks: "default"` (beta `server-side-fallback-2026-07-01`); switch off with `yatta.menu-import.fallbacks=false`.
-   - **Without an API key** (or if Claude can't be reached) `MenuTextParser` does the work: lines ending in a price ("Pizza ...... 8,50 €"), name and price on separate lines, description lines and weekday headings ("Montag, 30.11.", "Mo - Fr:"). Opening hours don't count as headings, and a single day heading doesn't make a weekly menu. Scanned PDFs and photos need the API key.
-3. **Check** — every hit appears as an editable row (tick, name, price, description, weekdays). Rows without a price and items already in the list are left unticked; extra rows can be added.
-4. **Add** — only ticked rows with a name and a valid price are created via `OrderService.addItems`; the order then shows how many items were added.
+   - **With an API key (`ANTHROPIC_API_KEY`)** `ClaudeMenuReader` reads the menu with Claude (default model `claude-opus-5-5`, effort `medium`): PDFs are sent as a document (scanned ones too), photos scaled down as JPEG, web pages as text. The answer is bound to the `ScannedMenu` schema with structured output (name with menu number, description, price, weekdays, the menu's section as category; sizes as separate entries). Sections come with a short name without dates ("Mittagskarte KW 49" → "Mittagskarte"), so next week's menu lands in the same category, and with the note printed on the menu ("Mo–Fr 11:30–14:30"). The request is streamed so long menus can't run into a timeout. If a safety classifier declines the request, the API retries it on the recommended fallback model thanks to `fallbacks: "default"` (beta `server-side-fallback-2026-07-01`); switch off with `yatta.menu-import.fallbacks=false`.
+   - **Without an API key** (or if Claude can't be reached) `MenuTextParser` does the work: lines ending in a price ("Pizza ...... 8,50 €"), name and price on separate lines, description lines and weekday headings ("Montag, 30.11.", "Mo - Fr:"). Opening hours don't count as headings, and a single day heading doesn't make a weekly menu. Scanned PDFs and photos need the API key. Only Claude recognises categories.
+3. **Check** — every hit appears as an editable row (tick, name, price, description, category, weekdays). Rows without a price and items already in the list are left unticked; extra rows can be added. The category field suggests the list's categories and the recognised sections; "Category for all ticked" + "Set" puts every ticked row into one category (empty = none), e.g. "Lunch menu" for this week's lunch menu. Recognised sections are listed at the top with their note, which can still be changed there.
+4. **Add** — only ticked rows with a name and a valid price are created via `OrderService.addItems`; the order then shows how many items were added. A row's category is the list's category of that name (ignoring case) or is created with the section's note (`ItemCategoryService.findOrCreate`); an existing category without a note gets it, an existing note is kept.
 
 ### Restaurant menu (book icon)
 
@@ -551,6 +648,18 @@ Supported payment methods (`PaymentMethod` enum):
 - **For the creator:** Red alert showing number and total amount of outstanding payments
 - **For other users:** Grey info box showing open amounts for the order
 - **For everyone:** If a payer (`paidByName`) is set, the tile shows "Paid by <name>" below the creator
+
+### Ka-ching! when paying (a joke)
+
+Paying for lunch comes with a little show on the order page:
+- **Opening the PayPal or Wero dialog** switches the app to the **Money look** (`?theme=money`, see "Seasonal looks", link-only) as a preview for this tab, in place and without a reload: money-green menu bar with gold coins, gold-coin avatars, coins and banknotes drifting down, a gold frame around the dialog, and the open-amount badge turns gold and pulses. A visitor (winged banknotes, a piggy bank, …) comes 3 seconds later. Closing the dialog without paying keeps the look – as a reminder – until the tab is closed or the payment is confirmed.
+- **Confirming the payment** ("✓ Yes, I paid!" in the dialog, or the **Cash** button) plays a short show before the form is sent:
+  - *PayPal / Wero:* coins and banknotes burst out of the button and fall back down.
+  - *Cash:* the button jumps like a jackpot and a gush of gold coins springs out of it in high arcs, piling up in a heap at the bottom of the screen under the button, each coin landing with a little bounce.
+  - Both: "Ka-ching!" rises from the button, a red PAID stamp slams onto the screen (the dialog or the page shakes from the blow) with a random one-liner below it ("Lunch karma +1", "Cash is king.", …), and the open-amount badge in the navbar flips like a coin and vanishes (the next page shows what is left, if anything). Then the form is sent as usual – after 1.7 s, for cash 2.4 s; the payment is stored exactly as before. A second click during the show does nothing.
+  - Sending the form ends the Money preview, so the page after the payment shows the usual look again (during a season: the seasonal look).
+- With "reduce motion" in the OS there is no show and the form is sent at once; the Money look still switches on, with nothing moving.
+- Markup in `order-detail.html`: `data-yy-preview-on-open="money"` on the two pay dialogs (handled in `theme.js` via Bootstrap's `show.bs.modal`), `data-yy-preview-end="money"` and `data-yy-kaching` (`="cash"` on the Cash button) on the three forms that mark one's own share as paid. The show lives in `static/js/kaching.js` and `static/css/kaching.css`, which only the order page loads. The creator's buttons for marking other people as paid have no show.
 
 ### Open amounts in the navbar
 
@@ -626,7 +735,7 @@ A year-end review in story format (like Spotify Wrapped): slides to tap through 
 | Tip in total | sum of `tipAmount` of item orders |
 | Ø tip per order | tip in total ÷ number of item orders (including those without a tip), plus its share of the item value in percent |
 | People | number of distinct participants |
-| Most popular dishes | top 3 by quantity. Items with the same name (ignoring case) are added up across menu lists; shown with the restaurant the dish came from most often |
+| Most popular dishes | top 3 by quantity. Items with the same name (ignoring case) are added up across menu lists, and so are all variants of an item (options, comments). The first place comes with the restaurant the dish came from most often and, for items with options, the variant picked most ("usually with Kalbfleisch", for extras e.g. "Chicken and Salmon"); if the dish was mostly ordered without extras, there is none |
 | Favourite place, busiest weekday | by number of orders (`placeName` or `orderDate`) |
 | Biggest feast | the order with the most participants |
 
@@ -736,7 +845,7 @@ Application available at: `http://localhost:38443`
 
 ```bash
 mvn package
-java -DYATTA_YAM_YAM_PASSWORD=yourPassword -jar target/yatta-yam-yam-1.14.0.jar
+java -DYATTA_YAM_YAM_PASSWORD=yourPassword -jar target/yatta-yam-yam-1.15.0.jar
 ```
 
 ### Tests
@@ -745,7 +854,7 @@ java -DYATTA_YAM_YAM_PASSWORD=yourPassword -jar target/yatta-yam-yam-1.14.0.jar
 mvn test
 ```
 
-Unit tests for weekdays, price and text recognition, the address check of the web import, and `ClaudeMenuReader` against a local stand-in server (no network, no API key).
+Unit tests for weekdays, categories (grouping, adding, moving, deleting, sorting items, import), price and text recognition, the address check of the web import, and `ClaudeMenuReader` against a local stand-in server (no network, no API key).
 
 ---
 
@@ -755,10 +864,15 @@ Unit tests for weekdays, price and text recognition, the address check of the we
 Yatta-Yam-Yam/
 ├── pom.xml
 ├── src/test/java/com/nameapp/              # Unit tests (mvn test)
-│   ├── config/SecurityConfigRememberMeTest.java
+│   ├── config/SecurityConfigRememberMeTest.java # Remember-me survives restarts
+│   ├── model/ItemOptionsTest.java          # Prices and names with extras and choices
 │   ├── model/WeekdaysTest.java
+│   ├── model/MenuSectionTest.java
+│   ├── service/ItemCategoryServiceTest.java
 │   ├── service/MenuAttachmentServiceTest.java
-│   └── service/menuimport/                 # Prices, text parser, address check, Claude request
+│   ├── service/OrderServiceOptionsTest.java # Saving selections and comments, phone order, item and price checks
+│   ├── service/WrappedVariantTest.java     # Wrapped: top dishes with the variant picked most
+│   └── service/menuimport/                 # Prices, text parser, address check, Claude request, categories in the import
 └── src/main/
     ├── java/com/nameapp/
     │   ├── YattaYamYamApplication.java       # Spring Boot entry point
@@ -772,6 +886,7 @@ Yatta-Yam-Yam/
     │   ├── controller/
     │   │   ├── ChatController.java           # Chat of the Symbolics command line (JSON)
     │   │   ├── ContactController.java        # Contact book: list, create, edit, delete
+    │   │   ├── ItemCategoryController.java   # Categories of a list: add, change, move, delete, sort items
     │   │   ├── LoginController.java          # Cookie login, user flow, /users, /version, /themes, /links
     │   │   ├── MenuAttachmentController.java # Restaurant menu: upload files, links, remove
     │   │   ├── MenuImportController.java     # Menu import: upload/URL, review, add
@@ -783,11 +898,14 @@ Yatta-Yam-Yam/
     │   │   ├── Contact.java                  # Contact (name, location, address, phone numbers, image)
     │   │   ├── FoodOrder.java                # Order entity (incl. status and location enums)
     │   │   ├── Item.java                     # Single menu item
+    │   │   ├── ItemCategory.java             # Category of a list ("Lunch menu") with note and position
     │   │   ├── ItemList.java                 # Menu list (collection of items)
+    │   │   ├── ItemOption.java               # Extra (with a base price) or choice (without one) of an item
     │   │   ├── MenuAttachment.java           # Kept restaurant menu: PDF, picture or link
+    │   │   ├── MenuSection.java              # Items grouped by category (display, not an entity)
     │   │   ├── OrderNote.java                # A user's note on an order (private or public)
     │   │   ├── PaymentEvent.java             # Change of a payment status (for "Last transactions")
-    │   │   ├── SelectionItem.java            # Links UserOrderSelection to Item + quantity
+    │   │   ├── SelectionItem.java            # Links UserOrderSelection to Item + picked options + comment + quantity
     │   │   ├── UserOrderSelection.java       # User's selection for an order
     │   │   └── Weekdays.java                 # An item's weekdays: store, read, "Mon–Fri"
     │   ├── repository/
@@ -795,6 +913,7 @@ Yatta-Yam-Yam/
     │   │   ├── ChatMessageRepository.java
     │   │   ├── ContactRepository.java
     │   │   ├── FoodOrderRepository.java
+    │   │   ├── ItemCategoryRepository.java
     │   │   ├── ItemListRepository.java
     │   │   ├── ItemRepository.java
     │   │   ├── MenuAttachmentRepository.java
@@ -806,6 +925,7 @@ Yatta-Yam-Yam/
     │       ├── AppUserService.java           # Create/rename users, statistics
     │       ├── ChatService.java              # Chat: messages, limits, cleanup, who is online
     │       ├── ContactService.java           # Save contacts (incl. image upload), delete
+    │       ├── ItemCategoryService.java      # Categories: add, rename, order, delete, sort items
     │       ├── MenuAttachmentService.java    # Check and store menu files, links, duplicates
     │       ├── OrderNoteService.java         # Notes: save, delete, visibility
     │       ├── OrderService.java             # Order logic, cost calculation, payments
@@ -833,7 +953,9 @@ Yatta-Yam-Yam/
         │   │   ├── garlic.css                # Garlic look (inert outside its two days)
         │   │   ├── gta.css                   # GTA VI homage (link-only, no season)
         │   │   ├── halloween.css             # Halloween look (inert outside the season)
+        │   │   ├── kaching.css               # Ka-ching! show on confirming a payment (order page only)
         │   │   ├── mario.css                 # Super Mario homage (MAR10 Day, 10 March)
+        │   │   ├── money.css                 # Money look (link-only; also switched on by the pay dialogs)
         │   │   ├── muertos.css               # Día de los Muertos look (inert outside the season)
         │   │   ├── pasta.css                 # Pasta look (link-only, no season)
         │   │   ├── pelmeni.css               # Pelmeni look (link-only, no season)
@@ -849,10 +971,14 @@ Yatta-Yam-Yam/
         │   └── js/
         │       ├── christmas.js              # Christmas visitors: Santa and the reindeer
         │       ├── easter.js                 # Easter visitors: the Easter bunny and a chick
+        │       ├── file-size.js              # checkFileSize(): warns about images that are too large before uploading
         │       ├── garlic.js                 # Garlic visitors: garlic bulb, bat, vampire
         │       ├── gta.js                    # GTA visitors: car chase, helicopter, speedboat, flamingo, bag of cash
         │       ├── halloween.js              # Halloween visitors: witch, skeleton, ghost, spider, cat
+        │       ├── item-options.js           # Options in the item form: add/remove rows, hints, checks
+        │       ├── kaching.js                # Ka-ching! on confirming a payment: coin burst, coin heap for cash, PAID stamp
         │       ├── mario.js                  # Mario visitors: pixel chef, broccoli, bird with pizza, brick block
+        │       ├── money.js                  # Money visitors: winged banknotes, piggy bank, rolling coin, coin on a line, empty wallet
         │       ├── muertos.js                # Día de los Muertos visitors: monarchs, Catrina, guitar skeleton
         │       ├── pasta.js                  # Pasta visitors: farfalle, meatball, pasta parade
         │       ├── payment-calculator.js     # Payment calculator on the dashboard: filters, unticking, totals, sharing
@@ -880,7 +1006,7 @@ Yatta-Yam-Yam/
             ├── order-detail.html             # Order detail & item selection
             ├── order-edit.html               # Edit order
             ├── order-close.html              # Close order
-            ├── item-edit.html                # Edit item (incl. description and weekdays)
+            ├── item-edit.html                # Edit item (incl. description, weekdays, options, signature for new prices)
             ├── menu-import.html              # Menu import: choose source, review result
             ├── contacts.html                 # Contact book (list with location filter)
             ├── contact-edit.html             # Create / edit contact
@@ -893,11 +1019,12 @@ Yatta-Yam-Yam/
             ├── wrapped.html                  # Year-end review "Wrapped" (story slides of one year)
             ├── wrapped-years.html            # Wrapped: overview of all past years
             └── fragments/
+                ├── item-options.html         # Edit an item's options (name + price per row)
                 ├── open-debt-badge.html      # Red badge with the open amount next to the name
                 ├── payment-calculator.html   # "Payment calculator" dialog on the dashboard
                 ├── payment-method.html       # Badge for a payment method (PayPal, Wero, Cash)
                 ├── theme.html                # <head> include: theme scripts and styles, in January the Wrapped hint
-                └── weekdays.html             # Mon–Sun weekday buttons for items
+                └── weekdays.html             # Mon–Sun weekday buttons for items, "Tue only" badge
 ```
 
 ---
@@ -944,9 +1071,11 @@ At seven times of the year the app dresses up by itself. `theme.js` checks the b
 
 **Pokémon homage** ("A Wild Lunch Appeared!", `?theme=pokemon`): a nod to the 151 and the Red, Blue and Yellow editions on the Game Boy, as our own pixel art – no Pokémon, no Poké Ball, no logos, sprites, music or slogans from the games. The four greens of the old handheld screen (pixels rendered sharp), a dark green menu bar with red, blue and yellow cartridges hanging from a link cable, buttons in the colour of the A/B buttons, every avatar turned into a little green handheld screen with the initial, pixel hearts, stars, notes and leaves drifting down, pixel tall grass with flowers in the three edition colours along the bottom edge (40 px of room at the bottom), a 🎮 next to the app name; palettes "school bus window" / "under the blanket with a torch". The (i) modal carries a homage from a nineties kid. Styles: `static/css/pokemon.css`.
 
+**Money** ("Payday", `?theme=money`): money-green menu bar with a fine banknote guilloche, a gold rim and gold coins hanging from a chain, green buttons, every avatar turned into a gold coin (the initial embossed on it), euro coins and banknotes drifting down, stacks of coins, bundles of notes and gold bars along the bottom edge (52 px of room at the bottom), a 💰 next to the app name; the "you still owe" badge in the menu bar turns gold and pulses, dialogs get a gold frame; palettes "fresh banknotes" / "bank vault at night". Besides the link it switches itself on, as a joke, when someone opens the PayPal or Wero dialog on an order, and confirming the payment ends it again (see "Ka-ching! when paying" in section 8); its card on `/themes` says so (`linkWhen` in `theme-info.js`). Styles: `static/css/money.css`.
+
 **Overview `/themes`:** a hidden page (not linked anywhere, login required) lists every look as a card: seasonal looks in the order they come next, with their rule, the current or next window (computed from `theme.js`), the number of visitors and the call word; then the link-only looks, Symbolics and the standard look. Each card has a button that opens the dashboard with `?theme=…` in a new tab, and the link to copy. The cards are built in the browser from `window.yyTheme` (`theme.js`), `window.yyThemeInfo` (`theme-info.js`) and `yyVisitors.castOf()` (`visitors.js`), so a new look shows up there by itself.
 
-- **Preview via link:** append `?theme=pizza`, `?theme=mario`, `?theme=easter`, `?theme=garlic`, `?theme=halloween`, `?theme=muertos` or `?theme=christmas` (and the link-only `?theme=pelmeni`, `?theme=pasta`, `?theme=gta`, `?theme=pokemon`) to any page URL (e.g. `/orders/dashboard?theme=pizza`, or `&theme=pizza`). The parameter survives both login steps and is then removed from the address bar. The preview only applies to this browser tab until it is closed (`sessionStorage`, `yy-theme-preview` = the look's name), so a forgotten preview does not linger past the occasion. `?theme=default` ends it earlier.
+- **Preview via link:** append `?theme=pizza`, `?theme=mario`, `?theme=easter`, `?theme=garlic`, `?theme=halloween`, `?theme=muertos` or `?theme=christmas` (and the link-only `?theme=pelmeni`, `?theme=pasta`, `?theme=gta`, `?theme=pokemon`, `?theme=money`) to any page URL (e.g. `/orders/dashboard?theme=pizza`, or `&theme=pizza`). The parameter survives both login steps and is then removed from the address bar. The preview only applies to this browser tab until it is closed (`sessionStorage`, `yy-theme-preview` = the look's name), so a forgotten preview does not linger past the occasion. `?theme=default` ends it earlier.
 - **Info button:** while a special look is on (the Symbolics mode included), an (i) button sits at the start of the right-hand group in the menu bar. It opens a Bootstrap modal with the occasion in a few sentences, when the look is shown, a hint at the visitors with their call word and – for a preview – how it ends. `static/js/theme-info.js` adds the button to every page with a menu bar (form pages whose bar only shows the app name get a group of their own on the right) and shows, hides or updates it as soon as `data-yy-theme` changes. The texts live in `INFO` in the same file; pages without a menu bar (login, name entry, welcome page, release notes) have no button.
 - **Note in Symbolics mode:** Symbolics hides the seasonal looks. So that its users notice them anyway, an "Incoming message" window appears at the bottom right of every page (above the command line) while Symbolics is on and the date calls for a seasonal look – naming the occasion, with a "Switch to the standard look" button. It switches Symbolics off in place (no reload, form input is kept; without JavaScript the link goes to `?theme=default`), and the seasonal look shows; typing `symbolics` brings the mode back. "Not now" (×) hides the note for the rest of that occasion (`localStorage`, `yy-season-hint-dismissed` = e.g. `christmas:2026`, with the month for garlic, which comes twice a year); the next occasion brings it back. The Symbolics info modal offers the same way back. Built in `theme-info.js` (using `window.yyTheme` from `theme.js`), styled in `symbolics.css`.
 - **Precedence:** preview in this tab › Symbolics mode switched on › the day's look (single food days before multi-week holidays) › normal look. Anyone using Symbolics keeps it during the season; switching it off (typing `symbolics` or `?theme=default`) returns to the day's look. There is no switch to opt out of a look.
@@ -969,11 +1098,12 @@ During a look a visitor crosses the screen every 1–5 minutes (at random), neve
 | Pelmeni, link-only (`pelmeni.js`) | a pelmen surfing on a wooden spoon | a parade of gyoza, ravioli and pelmen; a pelmen with dill hair dances | a fork with a speared pelmen | a pelmen with a dollop of smetana | `pelmeni` |
 | GTA VI homage, link-only (`gta.js`) | a helicopter with a searchlight | a car chase, sports car and police car (twice as often); a speedboat | a bag of cash on a rope | a flamingo in sunglasses | `vicecity` |
 | Pokémon homage, link-only (`pokemon.js`) | a donut with wings | a wild BURGLIN with its textbox "A wild BURGLIN appeared!"; a dancing taco; a hopping, steaming roast chicken ("A wild BROILER appeared!", golden brown as a Super Game Boy would have coloured it) | a cartridge (red, blue or yellow) on a link cable | a rice ball | `pokemon` |
+| Money, link-only (`money.js`) | a flock of banknotes with wings (twice as often) | a piggy bank trots by, a coin bobbing over its slot; a big coin rolls by | a coin taped to a fishing line, jerked back up | an empty wallet with a moth and a receipt saying "€0.00" | `kaching` |
 | Pasta, link-only (`pasta.js`) | a swarm of farfalle | a meatball with spaghetti hair dances; a parade of penne, fusilli and a shell | a meatball on a strand of spaghetti | a meatball | `pasta` |
 
 - Schedule, motions and call words are handled by `static/js/visitors.js`; the looks' scripts (`static/js/*.js` from the table) only draw the figures and register them with `yyVisitors.add(...)` (all load with `defer`, `visitors.js` first).
 - The call word is typed outside a form field; it calls a visitor at once, but only during the matching look.
-- The next due time is kept in `sessionStorage` (`yy-visitor-next`), so the rhythm carries on across page loads instead of restarting on every click; if it is already due when a page loads, the visit comes 3 seconds later. If it falls due while the tab is in the background, it comes 3 seconds after the tab is visible again. On the first page of a preview (`?theme=…`) the first visitor appears after 3 seconds.
+- The next due time is kept in `sessionStorage` (`yy-visitor-next`), so the rhythm carries on across page loads instead of restarting on every click; if it is already due when a page loads, the visit comes 3 seconds later. If it falls due while the tab is in the background, it comes 3 seconds after the tab is visible again. On the first page of a preview (`?theme=…`) the first visitor appears after 3 seconds, and so it does when a look switches on in place, without a page load (the Money look when a pay dialog opens, a seasonal look when Symbolics is switched off).
 - The figures are inline SVGs, ignore clicks (`pointer-events: none`) and are removed afterwards. They move with the Web Animations API; arms, legs, ears and wings with CSS (`.yy-v-*` in `static/css/visitors.css`); the thread of a dropping visitor is `.yy-visitor-drop::before` (colour and width per visitor).
 
 ### Easter egg: Symbolics mode

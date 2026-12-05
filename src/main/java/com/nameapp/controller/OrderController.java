@@ -1,5 +1,7 @@
 package com.nameapp.controller;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nameapp.model.*;
 import com.nameapp.service.AppUserService;
 import com.nameapp.service.ContactService;
@@ -7,6 +9,7 @@ import com.nameapp.service.OrderNoteService;
 import com.nameapp.service.OrderService;
 import com.nameapp.service.PaymentCalculatorService;
 import com.nameapp.service.TransactionService;
+import com.nameapp.service.menuimport.MenuPrices;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.CacheControl;
@@ -14,13 +17,16 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
+import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 import java.math.BigDecimal;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.util.*;
+import java.util.stream.Collectors;
 
 @Controller
 @RequestMapping("/orders")
@@ -32,16 +38,19 @@ public class OrderController {
     private final PaymentCalculatorService paymentCalculatorService;
     private final OrderNoteService noteService;
     private final TransactionService transactionService;
+    private final ObjectMapper objectMapper;
 
     public OrderController(OrderService orderService, AppUserService userService,
                            ContactService contactService, PaymentCalculatorService paymentCalculatorService,
-                           OrderNoteService noteService, TransactionService transactionService) {
+                           OrderNoteService noteService, TransactionService transactionService,
+                           ObjectMapper objectMapper) {
         this.orderService = orderService;
         this.userService = userService;
         this.contactService = contactService;
         this.paymentCalculatorService = paymentCalculatorService;
         this.noteService = noteService;
         this.transactionService = transactionService;
+        this.objectMapper = objectMapper;
     }
 
     // ── Helper: redirect to home, preserving the intended URL in session ────────
@@ -89,6 +98,34 @@ public class OrderController {
     // Items are managed on the order page; without an order there is no item page to return to
     private static String backToOrder(Long orderId) {
         return orderId != null ? "redirect:/orders/" + orderId : "redirect:/orders/dashboard";
+    }
+
+    // Most dishes of one item a participant can pick (same as the quantity field allows)
+    private static final int MAX_QUANTITY = 20;
+
+    /**
+     * The option rows of the add/edit item form, read as parallel lists (optionId,
+     * optionName, optionPrice) straight from the request: Spring's binding of a single
+     * value to a list would split names like "Chicken, spicy" at the comma.
+     * Rows left completely empty are skipped.
+     */
+    private static List<OrderService.OptionInput> optionInputs(HttpServletRequest request) {
+        String[] ids = request.getParameterValues("optionId");
+        String[] names = request.getParameterValues("optionName");
+        String[] prices = request.getParameterValues("optionPrice");
+        List<OrderService.OptionInput> options = new ArrayList<>();
+        if (names == null) return options;
+        for (int i = 0; i < names.length; i++) {
+            String name = names[i] != null ? names[i].trim() : "";
+            String price = prices != null && i < prices.length && prices[i] != null ? prices[i].trim() : "";
+            if (name.isEmpty() && price.isEmpty()) continue;
+            Long id = null;
+            if (ids != null && i < ids.length && ids[i] != null && !ids[i].isBlank()) {
+                try { id = Long.parseLong(ids[i].trim()); } catch (NumberFormatException ignored) {}
+            }
+            options.add(new OrderService.OptionInput(id, name, MenuPrices.parse(price)));
+        }
+        return options;
     }
 
     // ── Dashboard ─────────────────────────────────────────────────────────────
@@ -400,8 +437,18 @@ public class OrderController {
         FoodOrder order = orderOpt.get();
         if (!order.getCreator().getId().equals(user.get().getId())) return "redirect:/orders/" + id;
 
+        // Picks of items offered on certain days only (own picks first): the date field
+        // warns when the chosen date's weekday isn't one of them (script in order-edit.html)
+        List<SelectionItem> dayPicks = order.getItemList() == null ? List.of()
+                : orderService.getSelectionsForOrder(order).stream()
+                        .sorted(Comparator.comparing((UserOrderSelection sel) -> !sel.getUser().getId().equals(user.get().getId())))
+                        .flatMap(sel -> sel.getItems().stream())
+                        .filter(si -> !si.getItem().isEveryDay())
+                        .toList();
+
         model.addAttribute("user", user.get());
         model.addAttribute("order", order);
+        model.addAttribute("dayPicks", dayPicks);
         model.addAttribute("itemLists", orderService.getItemListsForUser(user.get()));
         model.addAttribute("locations", FoodOrder.Location.values());
         return "order-edit";
@@ -528,18 +575,25 @@ public class OrderController {
     @PostMapping("/itemlist/{listId}/items/add")
     public String addItem(@PathVariable Long listId,
                           @RequestParam String name,
-                          @RequestParam BigDecimal price,
+                          @RequestParam(required = false) BigDecimal price,
                           @RequestParam(required = false) String description,
                           @RequestParam(required = false) List<DayOfWeek> days,
+                          @RequestParam(required = false) Long categoryId,
                           @RequestParam(required = false) String imageUrl,
                           @RequestParam(required = false) MultipartFile imageFile,
                           @RequestParam(required = false) Long orderId,
-                          HttpServletRequest request) throws Exception {
+                          HttpServletRequest request,
+                          RedirectAttributes redirect) throws Exception {
         Optional<AppUser> user = currentUser(request);
         if (user.isEmpty()) return "redirect:/";
 
         if (ownItemList(listId, user.get()).isPresent()) {
-            orderService.addItem(listId, name, price, description, days, imageUrl, imageFile);
+            try {
+                orderService.addItem(listId, name, price, description, days, categoryId, optionInputs(request),
+                        imageUrl, imageFile);
+            } catch (OrderService.InvalidItemException e) {
+                redirect.addFlashAttribute("itemError", "\"" + name.trim() + "\" was not added: " + e.getMessage());
+            }
         }
         return backToOrder(orderId);
     }
@@ -575,7 +629,7 @@ public class OrderController {
 
     @PostMapping("/{id}/select")
     public String saveSelection(@PathVariable Long id,
-                                @RequestParam Map<String, String> params,
+                                @RequestParam MultiValueMap<String, String> params,
                                 @RequestParam(required = false) String confirmedOrdered,
                                 HttpServletRequest request,
                                 Model model) {
@@ -595,17 +649,35 @@ public class OrderController {
             return buildOrderDetailModel(id, user.get(), model, true);
         }
 
-        Map<Long, Integer> quantities = new java.util.HashMap<>();
-        for (Map.Entry<String, String> entry : params.entrySet()) {
-            if (entry.getKey().startsWith("qty_")) {
-                try {
-                    Long itemId = Long.parseLong(entry.getKey().substring(4));
-                    int qty = Integer.parseInt(entry.getValue());
-                    if (qty > 0) quantities.put(itemId, qty);
-                } catch (NumberFormatException ignored) {}
+        // qty_<item> = number of dishes; for dish n (0-based) opt_<item>_<n> = option(s)
+        // picked for it and comment_<item>_<n> = its comment, e.g. "no onions"
+        Map<Long, List<OrderService.Dish>> units = new LinkedHashMap<>();
+        for (String key : params.keySet()) {
+            if (!key.startsWith("qty_")) continue;
+            long itemId;
+            int qty;
+            try {
+                itemId = Long.parseLong(key.substring(4));
+                qty = Math.min(Integer.parseInt(params.getFirst(key).trim()), MAX_QUANTITY);
+            } catch (NumberFormatException | NullPointerException e) {
+                continue;
             }
+            List<OrderService.Dish> dishes = new ArrayList<>();
+            for (int n = 0; n < qty; n++) {
+                Set<Long> picked = new HashSet<>();
+                for (String value : params.getOrDefault("opt_" + itemId + "_" + n, List.of())) {
+                    try { picked.add(Long.parseLong(value.trim())); } catch (NumberFormatException ignored) {}
+                }
+                dishes.add(new OrderService.Dish(picked, params.getFirst("comment_" + itemId + "_" + n)));
+            }
+            if (!dishes.isEmpty()) units.put(itemId, dishes);
         }
-        orderService.saveSelection(id, user.get(), quantities);
+        try {
+            orderService.saveSelection(id, user.get(), units);
+        } catch (OrderService.InvalidSelectionException e) {
+            model.addAttribute("selectionError", e.getMessage());
+            return buildOrderDetailModel(id, user.get(), model, false);
+        }
         return "redirect:/orders/" + id;
     }
 
@@ -661,6 +733,14 @@ public class OrderController {
         return contacts;
     }
 
+    private String toJson(Object value) {
+        try {
+            return objectMapper.writeValueAsString(value);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     private String buildOrderDetailModel(Long orderId, AppUser currentUser,
                                          Model model, boolean showOrderedWarning) {
         Optional<FoodOrder> orderOpt = orderService.findOrder(orderId);
@@ -678,65 +758,75 @@ public class OrderController {
         BigDecimal perPersonCharge = orderService.getPerPersonCharge(order);
         BigDecimal myTotal = orderService.getTotalWithTipForUser(order, currentUser);
 
+        // Number of dishes per item, and per dish what was picked as JSON, e.g.
+        // [{"o":[5],"c":"no onions"},{"o":[5],"c":null}] for two curries with chicken,
+        // one of them without onions (o = option ids, c = comment)
         Map<Long, Integer> itemQuantities = new java.util.HashMap<>();
-        mySelection.ifPresent(sel ->
-                sel.getItems().forEach(si -> itemQuantities.put(si.getItem().getId(), si.getQuantity()))
-        );
+        Map<Long, String> itemUnits = new java.util.HashMap<>();
+        mySelection.ifPresent(sel -> {
+            Map<Long, List<Map<String, Object>>> units = new java.util.HashMap<>();
+            for (SelectionItem si : sel.getItems()) {
+                Long itemId = si.getItem().getId();
+                itemQuantities.merge(itemId, si.getQuantity(), Integer::sum);
+                Map<String, Object> dish = new java.util.HashMap<>();
+                dish.put("o", si.getOptions().stream().map(ItemOption::getId).collect(Collectors.toList()));
+                dish.put("c", si.getComment());
+                List<Map<String, Object>> dishes = units.computeIfAbsent(itemId, k -> new ArrayList<>());
+                for (int n = 0; n < si.getQuantity(); n++) dishes.add(dish);
+            }
+            units.forEach((itemId, dishes) -> itemUnits.put(itemId, toJson(dishes)));
+        });
         // Menu of the order's weekday: items offered that day, plus anything the current
         // user already picked (e.g. before the date was changed) so it can't vanish
-        // silently on the next save. The rest is listed for the owner only.
+        // silently on the next save. Those come first and are flagged on their cards.
+        // The rest is listed for the owner only.
         DayOfWeek orderDay = order.getOrderDate().getDayOfWeek();
         List<Item> menuItems = new ArrayList<>();
+        List<Item> myOffDayItems = new ArrayList<>();
         List<Item> otherDayItems = new ArrayList<>();
+        Set<Long> offDayItemIds = new HashSet<>();
         boolean listHasDayItems = false;
-        if (order.getItemList() != null) {
-            for (Item item : order.getItemList().getItems()) {
-                if (!item.isEveryDay()) listHasDayItems = true;
-                if (item.isAvailableOn(orderDay) || itemQuantities.containsKey(item.getId())) {
-                    menuItems.add(item);
-                } else {
-                    otherDayItems.add(item);
-                }
+        List<ItemCategory> categories = order.getItemList() != null ? order.getItemList().getCategories() : List.of();
+        // All items of the list in the order of the categories ("Lunch menu" first, then "Pizza", ...)
+        List<Item> listItems = order.getItemList() != null
+                ? MenuSection.itemsOf(MenuSection.group(categories, order.getItemList().getItems())) : List.of();
+        Map<Long, Integer> categoryItemCounts = new java.util.HashMap<>();
+        for (Item item : listItems) {
+            if (item.getCategory() != null) categoryItemCounts.merge(item.getCategory().getId(), 1, Integer::sum);
+            if (!item.isEveryDay()) listHasDayItems = true;
+            if (item.isAvailableOn(orderDay)) {
+                menuItems.add(item);
+                continue;
+            }
+            offDayItemIds.add(item.getId());
+            if (itemQuantities.containsKey(item.getId())) {
+                myOffDayItems.add(item);
+            } else {
+                otherDayItems.add(item);
             }
         }
+        // The day's menu grouped by category, each with its heading and note.
+        // Own picks from another day's menu come first, without a heading (flagged on their cards).
+        List<MenuSection> menuSections = MenuSection.dayMenu(categories, menuItems, myOffDayItems);
+        menuItems.addAll(0, myOffDayItems);
 
-        Map<Long, java.math.BigDecimal> lineTotals = new java.util.HashMap<>();
-        mySelection.ifPresent(sel ->
-                sel.getItems().forEach(si ->
-                        lineTotals.put(si.getId(),
-                                si.getItem().getPrice().multiply(java.math.BigDecimal.valueOf(si.getQuantity()))))
-        );
+        // Picks from another day's menu, by anyone (own picks first): items picked while the
+        // order was for another day (or before the item's days changed). They stay in the
+        // order and are flagged in the summary and the phone dialog. Pickers per item for the dialog.
+        List<SelectionItem> offDayPicks = selections.stream()
+                .sorted(Comparator.comparing((UserOrderSelection sel) -> !sel.getUser().getId().equals(currentUser.getId())))
+                .flatMap(sel -> sel.getItems().stream())
+                .filter(si -> offDayItemIds.contains(si.getItem().getId()))
+                .toList();
+        Map<Long, String> offDayPickers = new java.util.LinkedHashMap<>();
+        // One name per person, also when someone picked two variants (curry with chicken and with beef)
+        offDayPicks.forEach(si -> offDayPickers.merge(si.getItem().getId(),
+                si.getSelection().getUser().getName(),
+                (a, b) -> List.of(a.split(", ")).contains(b) ? a : a + ", " + b));
+
         Map<Long, java.math.BigDecimal> participantTotals = new java.util.HashMap<>();
         selections.forEach(sel ->
                 participantTotals.put(sel.getId(), sel.getSubtotal().add(perPersonCharge))
-        );
-        Map<Long, java.math.BigDecimal> allLineTotals = new java.util.HashMap<>();
-        selections.forEach(sel ->
-                sel.getItems().forEach(si ->
-                        allLineTotals.put(si.getId(),
-                                si.getItem().getPrice().multiply(java.math.BigDecimal.valueOf(si.getQuantity()))))
-        );
-        Map<Long, Integer> phoneOrderQuantities = new java.util.LinkedHashMap<>();
-        Map<Long, String> phoneOrderNames = new java.util.LinkedHashMap<>();
-        Map<Long, java.math.BigDecimal> phoneOrderPrices = new java.util.LinkedHashMap<>();
-        if (order.getItemList() != null) {
-            order.getItemList().getItems().forEach(item -> {
-                int totalQty = selections.stream()
-                        .flatMap(sel -> sel.getItems().stream())
-                        .filter(si -> si.getItem().getId().equals(item.getId()))
-                        .mapToInt(SelectionItem::getQuantity)
-                        .sum();
-                if (totalQty > 0) {
-                    phoneOrderQuantities.put(item.getId(), totalQty);
-                    phoneOrderNames.put(item.getId(), item.getName());
-                    phoneOrderPrices.put(item.getId(), item.getPrice());
-                }
-            });
-        }
-        Map<Long, java.math.BigDecimal> phoneOrderLineTotals = new java.util.LinkedHashMap<>();
-        phoneOrderQuantities.forEach((itemId, qty) ->
-                phoneOrderLineTotals.put(itemId,
-                        phoneOrderPrices.get(itemId).multiply(java.math.BigDecimal.valueOf(qty)))
         );
 
         long unpaidCount = selections.stream()
@@ -757,20 +847,30 @@ public class OrderController {
         model.addAttribute("iParticipate", mySelection.map(orderService::isParticipant).orElse(false));
         model.addAttribute("splitShare", orderService.getSplitShare(order));
         model.addAttribute("itemQuantities", itemQuantities);
+        model.addAttribute("itemUnits", itemUnits);
         model.addAttribute("menuItems", menuItems);
+        model.addAttribute("menuSections", menuSections);
+        model.addAttribute("showMenuSections", MenuSection.hasCategories(menuSections));
+        model.addAttribute("showMenuSectionNav", MenuSection.headedCount(menuSections) > 2);
+        model.addAttribute("categories", categories);
+        model.addAttribute("categoryItemCounts", categoryItemCounts);
+        model.addAttribute("listItems", listItems);
+        model.addAttribute("categoryMaxName", ItemCategory.MAX_NAME_LENGTH);
+        model.addAttribute("categoryMaxNote", ItemCategory.MAX_NOTE_LENGTH);
         model.addAttribute("otherDayItems", otherDayItems);
+        model.addAttribute("offDayItemIds", offDayItemIds);
+        model.addAttribute("offDayPicks", offDayPicks);
+        model.addAttribute("myOffDayItems", myOffDayItems);
+        model.addAttribute("offDayPickers", offDayPickers);
         model.addAttribute("listHasDayItems", listHasDayItems);
         model.addAttribute("orderDay", orderDay);
         model.addAttribute("orderDayName", Weekdays.fullName(orderDay));
         model.addAttribute("weekdayOptions", Weekdays.OPTIONS);
-        model.addAttribute("lineTotals", lineTotals);
         model.addAttribute("participantTotals", participantTotals);
         model.addAttribute("grandTotal", total.add(order.getTipAmount() != null ? order.getTipAmount() : java.math.BigDecimal.ZERO));
-        model.addAttribute("allLineTotals", allLineTotals);
-        model.addAttribute("phoneOrderQuantities", phoneOrderQuantities);
-        model.addAttribute("phoneOrderNames", phoneOrderNames);
-        model.addAttribute("phoneOrderPrices", phoneOrderPrices);
-        model.addAttribute("phoneOrderLineTotals", phoneOrderLineTotals);
+        // The phone order: every variant (options, comment) on its own line, in the order
+        // of the categories, so the list on the phone follows the menu
+        model.addAttribute("phoneOrderLines", OrderService.getOrderLines(listItems, selections));
         model.addAttribute("isOwner", order.getCreator().getId().equals(currentUser.getId()));
         // Items and the menu files belong to the list, which can be someone else's (lists are reused)
         model.addAttribute("isListOwner", order.getItemList() != null && order.getItemList().getCreator() != null
@@ -853,11 +953,19 @@ public class OrderController {
         Optional<Item> itemOpt = ownItem(listId, itemId, user.get());
         if (itemOpt.isEmpty()) return backToOrder(orderId);
 
+        Item item = itemOpt.get();
         model.addAttribute("user", user.get());
-        model.addAttribute("itemList", itemOpt.get().getItemList());
-        model.addAttribute("item", itemOpt.get());
+        model.addAttribute("itemList", item.getItemList());
+        model.addAttribute("item", item);
+        model.addAttribute("categories", item.getItemList().getCategories());
         model.addAttribute("orderId", orderId);
         model.addAttribute("weekdayOptions", Weekdays.OPTIONS);
+        // Once ordered, the item keeps having (or not having) a base price, its ordered
+        // options can't be removed, and new prices have to be signed for (in blood)
+        boolean ordered = orderService.isItemOrdered(item.getId());
+        model.addAttribute("itemOrdered", ordered);
+        model.addAttribute("orderedOptionIds", orderService.getOrderedOptionIds(item));
+        model.addAttribute("itemUsage", ordered ? orderService.getItemUsage(item.getId()) : null);
         return "item-edit";
     }
 
@@ -865,18 +973,28 @@ public class OrderController {
     public String editItem(@PathVariable Long listId,
                            @PathVariable Long itemId,
                            @RequestParam String name,
-                           @RequestParam BigDecimal price,
+                           @RequestParam(required = false) BigDecimal price,
                            @RequestParam(required = false) String description,
                            @RequestParam(required = false) List<DayOfWeek> days,
+                           @RequestParam(required = false) Long categoryId,
                            @RequestParam(required = false) String imageUrl,
                            @RequestParam(required = false) MultipartFile imageFile,
                            @RequestParam(required = false) Long orderId,
-                           HttpServletRequest request) throws Exception {
+                           @RequestParam(required = false, defaultValue = "false") boolean priceChangeConfirmed,
+                           HttpServletRequest request,
+                           RedirectAttributes redirect) throws Exception {
         Optional<AppUser> user = currentUser(request);
         if (user.isEmpty()) return "redirect:/";
 
         if (ownItem(listId, itemId, user.get()).isPresent()) {
-            orderService.updateItem(itemId, name, price, description, days, imageUrl, imageFile);
+            try {
+                orderService.updateItem(itemId, name, price, description, days, categoryId, optionInputs(request),
+                        imageUrl, imageFile, priceChangeConfirmed);
+            } catch (OrderService.InvalidItemException e) {
+                redirect.addFlashAttribute("itemError", e.getMessage());
+                return "redirect:/orders/itemlist/" + listId + "/items/" + itemId + "/edit"
+                        + (orderId != null ? "?orderId=" + orderId : "");
+            }
         }
         return backToOrder(orderId);
     }

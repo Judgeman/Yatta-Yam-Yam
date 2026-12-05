@@ -64,6 +64,12 @@
  *      games. Handheld-screen greens, cartridges on a link cable, tall grass along the
  *      bottom edge. Visitors: made-up pixel lunch monsters (js/pokemon.js).
  *      Styles: css/pokemon.css.
+ *    - Money (?theme=money, "Payday"): money-green menu bar with a banknote guilloche and
+ *      gold coins on a chain, gold-coin avatars, falling coins and banknotes, stacks of
+ *      coins, bundles of notes and gold bars along the bottom edge. Visitors: winged
+ *      banknotes, a piggy bank, a rolling coin, a coin on a fishing line, an empty wallet
+ *      (js/money.js). Styles: css/money.css. As a joke it also switches itself on when a
+ *      pay dialog opens, see 5.
  *    The hidden page /themes lists every look with a preview link.
  *    The preview lasts until the browser tab is closed (sessionStorage),
  *    ?theme=default ends it.
@@ -75,6 +81,11 @@
  *    (?theme=default switches back). The choice is kept per browser in localStorage.
  *    The command line at the bottom of the screen (hover hints, typed commands with
  *    Tab completion, a few jokes) is built by js/symbolics.js. Styles: css/symbolics.css.
+ *
+ * 5. The Money look as a joke: opening a dialog marked data-yy-preview-on-open="money"
+ *    (the PayPal and Wero dialogs on an order) starts the Money preview in place, without
+ *    a reload. Sending a form marked data-yy-preview-end="money" (confirming the payment)
+ *    ends it, so the page after the payment shows the usual look again.
  *
  * Which look applies: a preview in this tab, else Symbolics if switched on,
  * else the season's look, else the normal look. While Symbolics hides a seasonal look,
@@ -98,8 +109,9 @@
     var GTA = 'gta';
     var POKEMON = 'pokemon';
     var MARIO = 'mario';
+    var MONEY = 'money';
     var SEASONS = [XMAS, EASTER, HALLOWEEN, MUERTOS, GARLIC, PIZZA, MARIO];
-    var LINK_ONLY = [PELMENI, PASTA, GTA, POKEMON]; // no season: only ever shown as a preview
+    var LINK_ONLY = [PELMENI, PASTA, GTA, POKEMON, MONEY]; // no season: only ever shown as a preview
     var PREVIEWABLE = SEASONS.concat(LINK_ONLY);
     var URL_PARAM = 'theme';
     var URL_OFF = 'default';
@@ -358,6 +370,39 @@
         if (taps >= TAPS_NEEDED) {
             taps = 0;
             setSymbolics(theme !== SYMBOLICS, true);
+        }
+    });
+
+    // ── The Money look as a joke (5.) ──
+
+    // Starts a preview in place, like a ?theme=... link but without a reload
+    function startPreview(value) {
+        if (PREVIEWABLE.indexOf(value) < 0 || preview === value) {
+            return;
+        }
+        preview = value;
+        writePreview(value);
+        applyTheme(); // theme-info.js and visitors.js see the change and follow
+    }
+
+    function lookOf(el, attribute) {
+        return el && el.getAttribute ? el.getAttribute(attribute) : null;
+    }
+
+    // Bootstrap's modal events bubble up to the document
+    document.addEventListener('show.bs.modal', function (e) {
+        var look = lookOf(e.target, 'data-yy-preview-on-open');
+        if (look) {
+            startPreview(look);
+        }
+    });
+
+    // Only the stored preview ends: the page shows the look until the next one loads
+    document.addEventListener('submit', function (e) {
+        var look = lookOf(e.target, 'data-yy-preview-end');
+        if (look && preview === look) {
+            preview = null;
+            writePreview(null);
         }
     });
 

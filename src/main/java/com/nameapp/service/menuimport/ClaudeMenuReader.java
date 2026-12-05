@@ -46,8 +46,17 @@ public class ClaudeMenuReader {
               parentheses after the name, e.g. "Pizza Salami (Ø 32 cm)".
             - The description is optional: ingredients or side dishes as printed, shortened if long.
               Leave out allergen codes and additive numbers.
-            - Leave out what can't be ordered on its own: section headings, opening hours, addresses,
-              allergen legends, deposit notes, and surcharges for extras ("extra cheese +1,00 €").
+            - Leave out what can't be ordered on its own: opening hours, addresses, allergen legends,
+              deposit notes, and surcharges for extras ("extra cheese +1,00 €").
+            - Sections: give every dish the menu section it is listed under ("Mittagstisch", "Vorspeisen",
+              "Pizza", "Getränke") as its category, and list each section once under categories, in menu
+              order. Use the heading's short name, without dates, numbering or decoration
+              ("Mittagskarte KW 49 (30.11.–04.12.)" becomes "Mittagskarte"), so the same section gets the
+              same name next week. If the menu says when or how a section is offered ("Mo–Fr 11:30–14:30",
+              "nur mittags", "nur zum Mitnehmen"), put that in the section's note. Weekday headings of a
+              weekly menu ("Montag") are not sections: they become the dishes' days, and the weekly menu
+              as a whole is one section if it has a heading. A menu without section headings gets an
+              empty category for every dish and no sections.
             - Weekdays: some menus offer dishes only on certain days, typically a weekly lunch menu
               ("Montag: Schnitzel und Burger, Dienstag: Pizza") or notes like "only on Fridays". Give those
               dishes their weekdays. For a dated weekly menu, use the weekday of each date. Dishes that
