@@ -1191,7 +1191,7 @@ Ein versteckter dritter Look im Stil von symbolics.com, der ersten jemals regist
 
 ## 13. Jukebox
 
-Eine versteckte Musikecke: Songs werden auf der versteckten Seite `/music` hochgeladen, und ein Link mit `?music=3,7,12` lässt unten rechts auf jeder Seite der App eine kleine Jukebox aufploppen, die genau diese Songs spielt. Wie alle versteckten Funktionen steht sie nur auf `/links`, nicht in den Release Notes.
+Eine versteckte Musikecke: Songs werden auf der versteckten Seite `/music` hochgeladen, und ein Link mit `?music=3,7,12` lässt unten rechts auf jeder Seite der App eine kleine Jukebox aufploppen, die genau diese Songs spielt. Wie alle versteckten Funktionen steht sie auf `/links`. Die Release Notes (ab 1.15.0) deuten sie nur an („Something's spinning in the corner …“: ein Diner der 50er, A1, „think inside the box“), ohne sie zu nennen oder zu verraten, wie man sie findet.
 
 ### Die versteckte Seite `/music`
 

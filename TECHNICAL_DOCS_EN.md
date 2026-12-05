@@ -1191,7 +1191,7 @@ A hidden third look styled after symbolics.com, the first .com domain ever regis
 
 ## 13. Jukebox
 
-A hidden music corner: songs are uploaded on the hidden page `/music`, and a link with `?music=3,7,12` pops up a small jukebox at the bottom right of any page of the app that plays exactly those songs. Like all hidden features it is only listed on `/links`, not in the release notes.
+A hidden music corner: songs are uploaded on the hidden page `/music`, and a link with `?music=3,7,12` pops up a small jukebox at the bottom right of any page of the app that plays exactly those songs. Like all hidden features it is listed on `/links`. The release notes (from 1.15.0) only hint at it ("Something's spinning in the corner …": a 1950s diner, A1, "think inside the box"), without naming it or saying how to find it.
 
 ### The hidden page `/music`
 
