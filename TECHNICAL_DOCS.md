@@ -54,8 +54,8 @@ Yatta-Yam-Yam ist eine interne Web-App zur kollektiven Essensbestellung. Nutzer 
 
 | Schicht        | Technologie                          |
 |----------------|--------------------------------------|
-| Backend        | Spring Boot 3.2.3, Spring MVC        |
-| Security       | Spring Security 6                    |
+| Backend        | Spring Boot 4.2.0, Spring MVC        |
+| Security       | Spring Security 7                    |
 | ORM            | Hibernate / Spring Data JPA          |
 | Datenbank      | H2 (dateibasiert, persistiert)       |
 | Templates      | Thymeleaf 3                          |
@@ -846,16 +846,16 @@ Songs für die Jukebox liegen unter `music/` im Arbeitsverzeichnis – nicht unt
 
 Die H2-Web-Konsole ist abgeschaltet (`spring.h2.console.enabled=false`); `/h2-console` zeigt nach der Passworteingabe die 404-Seite. Nutzbar war sie auch eingeschaltet nicht: Spring Security lehnte das Absenden ihres Login-Formulars („Connect“, `POST /h2-console/login.do`) mangels CSRF-Token mit 403 ab, und ihre Frames wären danach an `X-Frame-Options: DENY` gescheitert. Sie lauffähig zu machen, hätte jedem mit dem gemeinsamen Passwort vollen SQL-Zugriff auf die Produktionsdatenbank gegeben – und über H2-Funktionen wie `CREATE ALIAS` auch das Ausführen von Code auf dem Server.
 
-Stattdessen öffnet man die Datenbankdatei mit der Kommandozeilen-Shell von H2. Sie steckt im H2-JAR, das Maven beim Bauen nach `~/.m2/repository/com/h2database/h2/<version>/` lädt; die Version sollte die der App sein (Spring Boot 3.2.3 bringt H2 2.2.224 mit). Zugangsdaten: Benutzer `sa`, leeres Passwort. Solange die App läuft, ist die Datei gesperrt („Database may be already in use“). Daher:
+Stattdessen öffnet man die Datenbankdatei mit der Kommandozeilen-Shell von H2. Sie steckt im H2-JAR, das Maven beim Bauen nach `~/.m2/repository/com/h2database/h2/<version>/` lädt; die Version sollte die der App sein (Spring Boot 4.2.0 bringt H2 2.5.252 mit). Zugangsdaten: Benutzer `sa`, leeres Passwort. Solange die App läuft, ist die Datei gesperrt („Database may be already in use“). Daher:
 
 - **Nur lesen, ohne die App zu stoppen:** die Datei kopieren und die Kopie öffnen. Sie zeigt den Stand beim Kopieren; Änderungen an der Kopie landen nicht in der App.
   ```bash
   cp data/yatta_yam_yam_db.mv.db /tmp/yym_copy.mv.db
-  java -cp h2-2.2.224.jar org.h2.tools.Shell -url jdbc:h2:file:/tmp/yym_copy -user sa -password ""
+  java -cp h2-2.5.252.jar org.h2.tools.Shell -url jdbc:h2:file:/tmp/yym_copy -user sa -password ""
   ```
 - **Daten ändern:** die App stoppen, im Arbeitsverzeichnis der App die Originaldatei öffnen und die App danach wieder starten.
   ```bash
-  java -cp h2-2.2.224.jar org.h2.tools.Shell -url jdbc:h2:file:./data/yatta_yam_yam_db -user sa -password ""
+  java -cp h2-2.5.252.jar org.h2.tools.Shell -url jdbc:h2:file:./data/yatta_yam_yam_db -user sa -password ""
   ```
 
 Die Shell zeigt dann eine `sql>`-Eingabe (Anweisungen enden mit `;`, z. B. `SELECT COUNT(*) FROM APP_USER;`, beenden mit `quit`). Mit `-sql "SELECT COUNT(*) FROM APP_USER"` führt sie eine einzelne Anweisung aus und endet.

@@ -34,7 +34,7 @@ An internal web app for ordering food together. Everyone picks their dishes from
 
 | Layer       | Technology                                          |
 |-------------|-----------------------------------------------------|
-| Backend     | Spring Boot 3.2, Spring MVC, Spring Security        |
+| Backend     | Spring Boot 4.2, Spring MVC, Spring Security        |
 | Persistence | Spring Data JPA / Hibernate, H2 (file-based)        |
 | Frontend    | Thymeleaf, Bootstrap 5.3                            |
 | Menu import | Anthropic Java SDK (Claude), Apache PDFBox, jsoup   |

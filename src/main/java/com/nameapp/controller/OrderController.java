@@ -1,7 +1,5 @@
 package com.nameapp.controller;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nameapp.model.*;
 import com.nameapp.service.AppUserService;
 import com.nameapp.service.ContactService;
@@ -21,6 +19,7 @@ import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.math.BigDecimal;
 import java.time.DayOfWeek;
@@ -38,19 +37,19 @@ public class OrderController {
     private final PaymentCalculatorService paymentCalculatorService;
     private final OrderNoteService noteService;
     private final TransactionService transactionService;
-    private final ObjectMapper objectMapper;
+    private final JsonMapper jsonMapper;
 
     public OrderController(OrderService orderService, AppUserService userService,
                            ContactService contactService, PaymentCalculatorService paymentCalculatorService,
                            OrderNoteService noteService, TransactionService transactionService,
-                           ObjectMapper objectMapper) {
+                           JsonMapper jsonMapper) {
         this.orderService = orderService;
         this.userService = userService;
         this.contactService = contactService;
         this.paymentCalculatorService = paymentCalculatorService;
         this.noteService = noteService;
         this.transactionService = transactionService;
-        this.objectMapper = objectMapper;
+        this.jsonMapper = jsonMapper;
     }
 
     // ── Helper: redirect to home, preserving the intended URL in session ────────
@@ -734,11 +733,7 @@ public class OrderController {
     }
 
     private String toJson(Object value) {
-        try {
-            return objectMapper.writeValueAsString(value);
-        } catch (JsonProcessingException e) {
-            throw new IllegalStateException(e);
-        }
+        return jsonMapper.writeValueAsString(value);
     }
 
     private String buildOrderDetailModel(Long orderId, AppUser currentUser,
