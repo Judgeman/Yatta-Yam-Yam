@@ -31,6 +31,8 @@
     </div>
 
     <p class="text-muted small mb-3">
+        Open a list to edit it without an order: its name, items, categories and the
+        restaurant's menu. Any list can be edited here, not only your own.
         Hidden lists are not offered when creating a new order. Use the toggle to
         hide lists that were created by mistake, or to bring them back.
     </p>
@@ -43,13 +45,18 @@
                     <th>List</th>
                     <th>Creator</th>
                     <th class="text-center">Items</th>
+                    <th class="text-center d-none d-md-table-cell">Categories</th>
+                    <th class="text-center d-none d-md-table-cell" title="Files and links of the restaurant's menu">Menu</th>
+                    <th class="d-none d-sm-table-cell">Used</th>
                     <th class="text-center">Visible</th>
+                    <th><span class="visually-hidden">Edit</span></th>
                 </tr>
                 </thead>
                 <tbody>
-                <tr th:each="list : ${itemLists}" th:classappend="${!list.visible} ? 'table-secondary'">
+                <tr th:each="list : ${itemLists}" th:classappend="${!list.visible} ? 'table-secondary'"
+                    th:with="used=${usage.getOrDefault(list.id, noUsage)}">
                     <td>
-                        <span class="fw-semibold" th:text="${list.name}">List name</span>
+                        <a class="fw-semibold" th:href="@{'/orders/itemlists/' + ${list.id}}" th:text="${list.name}">List name</a>
                         <span class="badge bg-secondary ms-2" th:if="${!list.visible}">hidden</span>
                     </td>
                     <td class="text-muted">
@@ -58,6 +65,15 @@
                     </td>
                     <td class="text-center">
                         <span class="badge bg-primary rounded-pill" th:text="${list.items.size()}">0</span>
+                    </td>
+                    <td class="text-center text-muted d-none d-md-table-cell" th:text="${list.categories.size()}">0</td>
+                    <td class="text-center text-muted d-none d-md-table-cell" th:text="${list.attachments.size()}">0</td>
+                    <td class="text-muted small d-none d-sm-table-cell">
+                        <span th:if="${used.orders == 0}">never</span>
+                        <th:block th:if="${used.orders > 0}">
+                            <span th:text="${used.orders == 1} ? '1 order' : ${used.orders} + ' orders'">3 orders</span>,
+                            last <span class="text-nowrap" th:text="${#temporals.format(used.lastOrderDate, 'dd MMM yyyy')}">01 Dec 2026</span>
+                        </th:block>
                     </td>
                     <td class="text-center">
                         <form th:action="@{'/orders/itemlists/' + ${list.id} + '/visibility'}" method="post">
@@ -69,9 +85,15 @@
                             </div>
                         </form>
                     </td>
+                    <td class="text-end">
+                        <a th:href="@{'/orders/itemlists/' + ${list.id}}" class="btn btn-outline-secondary btn-sm py-0"
+                           title="Edit" th:attr="aria-label=${'Edit ' + list.name}">
+                            <i class="bi bi-pencil"></i>
+                        </a>
+                    </td>
                 </tr>
                 <tr th:if="${itemLists.empty}">
-                    <td colspan="4" class="text-center text-muted py-4">No item lists yet.</td>
+                    <td colspan="8" class="text-center text-muted py-4">No item lists yet.</td>
                 </tr>
                 </tbody>
             </table>

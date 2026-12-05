@@ -30,7 +30,7 @@ Yatta-Yam-Yam ist eine interne Web-App zur kollektiven Essensbestellung. Nutzer 
 **Kernfunktionen:**
 - Gemeinsames Zugangspasswort für die App, danach namensbasierte Anmeldung ohne persönliches Passwort (Cookie)
 - Verwaltung von Bestellungen mit Statuslebenszyklus
-- Wiederverwendbare Menülisten mit Sichtbarkeitsschalter (ausgeblendete Listen erscheinen nicht bei neuen Bestellungen)
+- Wiederverwendbare Menülisten mit Sichtbarkeitsschalter (ausgeblendete Listen erscheinen nicht bei neuen Bestellungen) und einer versteckten Seite, auf der sich jede Liste ohne Bestellung bearbeiten lässt
 - Tagesabhängige Menüs: Artikel können auf Wochentage beschränkt werden (Montag Schnitzel und Burger, Dienstag Pizza …); eine Bestellung zeigt nur das Angebot ihres Wochentags
 - Menü-Import: Speisekarte aus PDF, Foto oder Webseite einlesen, Ergebnis prüfen und in die Menüliste übernehmen (mit Claude, ohne API-Key einfache Texterkennung)
 - Original-Speisekarte zur Menüliste hinterlegen (PDFs, Fotos, Links); alle öffnen sie über das Buch-Symbol der Bestellung und können Artikel und Preise gegenprüfen
@@ -426,21 +426,22 @@ Wer eine neue versteckte Seite oder Funktion einbaut, trägt sie auch in `links.
 
 ### Artikel & Menülisten
 
-Artikel hinzufügen, bearbeiten, löschen und Listen umbenennen darf nur der Ersteller der Liste; der Artikel muss außerdem zur Liste in der URL gehören. Artikel werden auf der Bestellseite verwaltet: Ohne `orderId` führen diese Aktionen zurück zum Dashboard.
+Listen werden an zwei Stellen bearbeitet (`ItemListAccess`): auf der Bestellseite (die Formulare schicken `orderId` mit) nur vom Ersteller der Liste, auf der versteckten Seite `/orders/itemlists/{listId}` (ohne `orderId`) von allen. Das gilt für alle Aktionen dieses und der drei folgenden Abschnitte; der Artikel muss außerdem zur Liste in der URL gehören. Zurück geht es zur Bestellung bzw. ohne `orderId` zur Seite der Liste (`ItemListAccess.back`).
 
 | Methode | Pfad                                                    | Beschreibung                        |
 |---------|---------------------------------------------------------|-------------------------------------|
-| GET     | `/orders/itemlists`                                     | Alle Menülisten auflisten + Sichtbarkeit umschalten (versteckte Seite, nirgends verlinkt) |
-| POST    | `/orders/itemlists/{listId}/visibility`                 | Menüliste ein-/ausblenden           |
+| GET     | `/orders/itemlists`                                     | Alle Menülisten mit Nutzung, Link zum Bearbeiten, Sichtbarkeit umschalten (versteckte Seite, nirgends verlinkt; `ItemListController`) |
+| GET     | `/orders/itemlists/{listId}`                            | Eine Menüliste bearbeiten: Name, Sichtbarkeit, Artikel, Kategorien, Speisekarte, Bestellungen mit der Liste (versteckte Seite; alle dürfen jede Liste bearbeiten) |
+| POST    | `/orders/itemlists/{listId}/visibility`                 | Menüliste ein-/ausblenden (`detail=true`: zurück zur Seite der Liste statt zur Übersicht) |
 | POST    | `/orders/itemlist/{listId}/items/add`                   | Artikel hinzufügen (`name`, `price` (leer = Preis kommt von der Option), optional `description`, `days` = Wochentage, `categoryId`, Bild, Optionen als parallele Listen `optionId`/`optionName`/`optionPrice`) |
 | GET     | `/orders/itemlist/{listId}/items/{itemId}/edit`         | Artikel bearbeiten (Formular)       |
 | POST    | `/orders/itemlist/{listId}/items/{itemId}/edit`         | Artikel aktualisieren (Felder wie beim Hinzufügen; `optionId` der bestehenden Optionen) |
-| POST    | `/orders/itemlist/{listId}/items/{itemId}/delete`       | Artikel löschen (nur wenn unbestellt)|
+| POST    | `/orders/itemlist/{listId}/items/{itemId}/delete`       | Artikel löschen (nur wenn unbestellt; sonst Fehler auf der Bestellseite bzw. als `itemError` auf der Seite der Liste) |
 | POST    | `/orders/itemlist/{listId}/rename`                      | Menüliste umbenennen                |
 
-### Kategorien (`ItemCategoryController`, nur für den Ersteller der Liste)
+### Kategorien (`ItemCategoryController`)
 
-Nach jeder Aktion öffnet die Bestellseite das Kategorien-Panel wieder (Flash-Attribut `openCategories`, Sprung zu `#categories`); Fehler wie ein doppelter Name kommen als `categoryError`.
+Nach jeder Aktion öffnet die Bestellseite bzw. die Seite der Liste das Kategorien-Panel wieder (Flash-Attribut `openCategories`, Sprung zu `#categories`); Fehler wie ein doppelter Name kommen als `categoryError`.
 
 | Methode | Pfad                                                       | Beschreibung                        |
 |---------|------------------------------------------------------------|-------------------------------------|
@@ -450,19 +451,19 @@ Nach jeder Aktion öffnet die Bestellseite das Kategorien-Panel wieder (Flash-At
 | POST    | `/orders/itemlist/{listId}/categories/{categoryId}/delete` | Kategorie löschen; ihre Artikel bleiben, ohne Kategorie |
 | POST    | `/orders/itemlist/{listId}/categories/assign`              | Viele Artikel auf einmal einsortieren (`cat_{itemId}` = Kategorie-ID oder leer) |
 
-### Menü-Import (`MenuImportController`, nur für den Ersteller der Liste)
+### Menü-Import (`MenuImportController`)
 
 | Methode | Pfad                                         | Beschreibung                        |
 |---------|----------------------------------------------|-------------------------------------|
 | GET     | `/orders/itemlist/{listId}/import`           | Import-Seite: PDF/Foto hochladen oder Webadresse eingeben (`orderId` für den Rückweg) |
 | POST    | `/orders/itemlist/{listId}/import/scan`      | Speisekarte lesen (`file` oder `url`) und Ergebnis zur Prüfung anzeigen – speichert noch nichts |
-| POST    | `/orders/itemlist/{listId}/import/save`      | Angehakte Zeilen (`rows[i].include/name/price/description/days/category`) als Artikel anlegen, fehlende Kategorien mit Hinweis aus `sections[i].name/note` anlegen, zurück zur Bestellung |
+| POST    | `/orders/itemlist/{listId}/import/save`      | Angehakte Zeilen (`rows[i].include/name/price/description/days/category`) als Artikel anlegen, fehlende Kategorien mit Hinweis aus `sections[i].name/note` anlegen, zurück zur Bestellung bzw. zur Seite der Liste |
 
 `/import/scan` nimmt außerdem `keep=true` an („Datei bzw. Adresse auch als Speisekarte behalten“, standardmäßig angehakt): Die Datei oder der Link wird dann vor dem Lesen als `MenuAttachment` hinterlegt, also auch dann, wenn die Erkennung scheitert (z. B. ein Foto ohne API-Key).
 
-### Speisekarte hinterlegen (`MenuAttachmentController`, nur für den Ersteller der Liste)
+### Speisekarte hinterlegen (`MenuAttachmentController`)
 
-Ansehen dürfen alle; nach jeder Aktion öffnet die Bestellseite den Speisekarten-Dialog wieder (Flash-Attribut `openMenuModal`).
+Ansehen dürfen alle; nach jeder Aktion öffnet die Bestellseite den Speisekarten-Dialog wieder (Flash-Attribut `openMenuModal`), die Seite der Liste springt zu `#menu`.
 
 | Methode | Pfad                                                  | Beschreibung                        |
 |---------|-------------------------------------------------------|-------------------------------------|
@@ -656,9 +657,18 @@ Zu jeder Menüliste lässt sich die Original-Speisekarte des Restaurants hinterl
 - **Links** nur mit http/https (`javascript:` u. ä. werden abgelehnt); ohne Schema wird `https://` ergänzt. Der Server ruft Links nicht auf, sie öffnen sich im Browser der Nutzer.
 - **Menü-Import:** Häkchen „Also keep the file as the menu“ bzw. „… the address as a link“ (siehe oben).
 
-**Wer darf was:** Artikel und Speisekarte einer Liste ändert nur der Ersteller der Liste. Wer eine fremde Liste für seine Bestellung wiederverwendet, sieht deshalb keine Knöpfe zum Hinzufügen, Bearbeiten, Importieren oder Hochladen – kann die Bestellung selbst aber weiter bearbeiten.
+**Wer darf was:** Auf der Bestellseite ändert Artikel und Speisekarte einer Liste nur der Ersteller der Liste. Wer eine fremde Liste für seine Bestellung wiederverwendet, sieht dort deshalb keine Knöpfe zum Hinzufügen, Bearbeiten, Importieren oder Hochladen – kann die Bestellung selbst aber weiter bearbeiten. Auf der versteckten Seite der Liste (siehe *Menülisten verwalten*) darf jeder jede Liste ändern; die Regel ist also eine Ordnung für die Bestellseite, kein Schutz.
 
-**Wann:** Bearbeitet wird die Liste, solange die Bestellung `OPEN` oder `ORDERED` ist (`canEditList` = Ersteller der Liste und Bestellung aktiv). Eine geschlossene oder archivierte Bestellung zeigt nur noch „Your Order“ und nicht mehr die Artikel der Liste; dort gibt es deshalb auch kein Umbenennen, keine Kategorien, keinen Import, kein „Add Item“ und kein Hochladen oder Entfernen von Speisekarten. Die Speisekarte lässt sich weiter ansehen. Gepflegt wird die Liste über eine aktive Bestellung, die sie nutzt.
+**Wann:** Bearbeitet wird die Liste, solange die Bestellung `OPEN` oder `ORDERED` ist (`canEditList` = Ersteller der Liste und Bestellung aktiv). Eine geschlossene oder archivierte Bestellung zeigt nur noch „Your Order“ und nicht mehr die Artikel der Liste; dort gibt es deshalb auch kein Umbenennen, keine Kategorien, keinen Import, kein „Add Item“ und kein Hochladen oder Entfernen von Speisekarten. Die Speisekarte lässt sich weiter ansehen. Gepflegt wird die Liste über eine aktive Bestellung, die sie nutzt, oder über ihre versteckte Seite.
+
+### Menülisten verwalten (versteckte Seite)
+
+Eine Menüliste hängt an keiner Bestellung fest, wurde aber lange nur auf der Bestellseite gepflegt. Dafür gibt es zwei versteckte Seiten (nirgends verlinkt, nur nach Login, auf `/links` eingetragen):
+
+- **Übersicht `/orders/itemlists`:** alle Listen, neueste zuerst, mit Ersteller, Zahl der Artikel, Kategorien und Speisekarten-Einträge, Nutzung („3 orders, last 05 Dec 2026“ aus `OrderService.getItemListUsage`) und dem Sichtbarkeitsschalter. Name und Stift öffnen die Liste.
+- **Seite einer Liste `/orders/itemlists/{listId}`** (`itemlist-edit.html`): links alle Artikel der Liste, ohne Filter nach Wochentag, nach Kategorie gruppiert wie auf der Bestellung (`MenuSection.group`), mit Preis, Beschreibung, Optionen, Tagen und Knöpfen zum Bearbeiten und Löschen. Bestellte Artikel tragen „ordered“ und ein Schloss statt des Papierkorbs (`OrderService.getOrderedItemIds`). Darüber „Categories“, „Import Menu“ und „Add Item“. Rechts Name und Sichtbarkeit, die Speisekarte und die Bestellungen, die die Liste nutzen (die zehn neuesten, verlinkt, mit Status).
+- **Wer:** Jeder darf hier jede Liste bearbeiten, nicht nur die eigenen. Ein Hinweis oben erinnert daran, dass Änderungen für alle Bestellungen mit dieser Liste gelten, auch für geschlossene.
+- **Technik:** Die Formulare sind dieselben wie auf der Bestellseite (`fragments/list-editor.html`: `addItemForm`, `categoryPanel`, `menuFiles`) und gehen an dieselben Controller, nur ohne `orderId`. Daran erkennt `ItemListAccess`, dass der Ersteller nicht geprüft wird, und `ItemListAccess.back` führt zurück zur Seite der Liste (Kategorien mit `#categories`, Speisekarte mit `#menu`). Auch „Edit“ eines Artikels und der Menü-Import kehren ohne `orderId` hierher zurück.
 
 ### Notizen
 
@@ -896,7 +906,7 @@ java -DYATTA_YAM_YAM_PASSWORD=deinPasswort -jar target/yatta-yam-yam-1.15.0.jar
 mvn test
 ```
 
-Unit-Tests für Wochentage, Kategorien (Gruppierung, Anlegen, Verschieben, Löschen, Einsortieren, Import), Preis- und Texterkennung, die Adressprüfung des Web-Imports sowie `ClaudeMenuReader` gegen einen lokalen Ersatz-Server (ohne Netz und ohne API-Key).
+Unit-Tests für Wochentage, Kategorien (Gruppierung, Anlegen, Verschieben, Löschen, Einsortieren, Import), wer Menülisten wo bearbeiten darf, Preis- und Texterkennung, die Adressprüfung des Web-Imports sowie `ClaudeMenuReader` gegen einen lokalen Ersatz-Server (ohne Netz und ohne API-Key).
 
 ---
 
@@ -907,6 +917,7 @@ Yatta-Yam-Yam/
 ├── pom.xml
 ├── src/test/java/com/nameapp/              # Unit-Tests (mvn test)
 │   ├── config/SecurityConfigRememberMeTest.java # Remember-Me übersteht Neustarts
+│   ├── controller/ItemListAccessTest.java  # Wer Menülisten wo bearbeiten darf, Rückweg
 │   ├── model/ItemOptionsTest.java          # Preise und Namen mit Extras und Auswahl
 │   ├── model/WeekdaysTest.java
 │   ├── model/MenuSectionTest.java
@@ -930,6 +941,8 @@ Yatta-Yam-Yam/
     │   │   ├── ChatController.java           # Chat der Symbolics-Kommandozeile (JSON)
     │   │   ├── ContactController.java        # Kontaktbuch: Liste, Anlegen, Bearbeiten, Löschen
     │   │   ├── ItemCategoryController.java   # Kategorien einer Liste: anlegen, ändern, verschieben, löschen, einsortieren
+    │   │   ├── ItemListAccess.java           # Wer eine Menüliste ändern darf (Bestellseite: Ersteller, versteckte Seite: alle) und der Rückweg
+    │   │   ├── ItemListController.java       # Versteckte Seiten /orders/itemlists: Übersicht, Sichtbarkeit, eine Liste bearbeiten
     │   │   ├── LoginController.java          # Cookie-Login, Nutzer-Flow, /users, /version, /themes, /links
     │   │   ├── MenuAttachmentController.java # Speisekarte hinterlegen: Dateien hochladen, Links, entfernen
     │   │   ├── MenuImportController.java     # Menü-Import: hochladen/URL, prüfen, übernehmen
@@ -1060,7 +1073,8 @@ Yatta-Yam-Yam/
             ├── menu-import.html              # Menü-Import: Quelle wählen, Ergebnis prüfen
             ├── contacts.html                 # Kontaktbuch (Liste mit Standortfilter)
             ├── contact-edit.html             # Kontakt anlegen / bearbeiten
-            ├── itemlists.html                # Versteckte Seite: alle Menülisten + Sichtbarkeitsschalter
+            ├── itemlists.html                # Versteckte Seite: alle Menülisten mit Nutzung + Sichtbarkeitsschalter
+            ├── itemlist-edit.html            # Versteckte Seite: eine Menüliste ohne Bestellung bearbeiten
             ├── links.html                    # Versteckte Seite: Übersicht aller versteckten Seiten und Funktionen
             ├── music.html                    # Versteckte Seite: Songs für die Jukebox und der Link-Generator
             ├── last-transactions.html        # Versteckte Seite: letzte Bezahlt-Markierungen und Rücknahmen
@@ -1071,6 +1085,7 @@ Yatta-Yam-Yam/
             ├── wrapped-years.html            # Wrapped: Übersicht aller vergangenen Jahre
             └── fragments/
                 ├── item-options.html         # Optionen eines Artikels bearbeiten (Name + Preis pro Zeile)
+                ├── list-editor.html          # „Add Item“, Kategorien-Panel, Speisekarte: Bestellseite und Seite der Liste
                 ├── open-debt-badge.html      # Rotes Badge mit offenem Betrag neben dem Namen
                 ├── payment-calculator.html   # Pop-up „Payment calculator“ auf dem Dashboard
                 ├── payment-method.html       # Badge für eine Zahlungsart (PayPal, Wero, Cash)
