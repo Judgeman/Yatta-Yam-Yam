@@ -162,9 +162,9 @@ body.page-muted {
     mix-blend-mode: screen;
 }
 
-/* January: small hint at the bottom right of every page, linking to the year-end
-   review (/wrapped). Markup in fragments/theme.html, placed by js/wrapped-hint.js.
-   The × shrinks it to the gift icon. */
+/* 18 December to 31 January: small hint at the bottom right of every page, linking
+   to the year-end review (/wrapped). Markup in fragments/theme.html, placed by
+   js/wrapped-hint.js. The × shrinks it to the gift icon. */
 .wrapped-hint {
     position: fixed;
     right: 16px;

@@ -182,7 +182,7 @@ public class LoginController {
                 .map(s -> (java.math.BigDecimal) s.get("openAmount"))
                 .reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add);
 
-        // The logged-in user (e.g. for the Wrapped hint in January)
+        // The logged-in user (e.g. for the Wrapped hint from 18 December to 31 January)
         model.addAttribute("user", user.get());
         model.addAttribute("userStats", userStats);
         model.addAttribute("totalSpentAll", totalSpentAll);

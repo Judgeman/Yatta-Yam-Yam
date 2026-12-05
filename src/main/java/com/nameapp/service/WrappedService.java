@@ -44,22 +44,36 @@ public class WrappedService {
     }
 
     // ── Season ────────────────────────────────────────────────────────────────
-    // A year's review is only offered once the year is over: Wrapped 2026 from
-    // 1 January 2027 on. The running year is never shown.
+    // A year's review opens the week before Christmas: Wrapped 2026 from
+    // 18 December 2026 on, with the orders so far. It stays through January,
+    // when its figures are final. The season is 18 December to 31 January.
 
-    /** The past year: the one the January hint links to. */
+    /** Day in December from which the running year's review is offered. */
+    static final int SEASON_START_DAY = 18;
+
+    /** The day the review of this year opens: 18 December of that year. */
+    public static LocalDate seasonStart(int year) {
+        return LocalDate.of(year, 12, SEASON_START_DAY);
+    }
+
+    /** The newest year with a review: the running one from 18 December, else the past one. */
     public static int defaultYear(LocalDate today) {
-        return today.getYear() - 1;
+        return today.isBefore(seasonStart(today.getYear())) ? today.getYear() - 1 : today.getYear();
     }
 
-    /** Whether the review of this year may be shown: only years that are over. */
+    /** Whether the review of this year may be shown: years that are over, the running one from 18 December. */
     public static boolean isAvailable(int year, LocalDate today) {
-        return year < today.getYear();
+        return year <= defaultYear(today);
     }
 
-    /** January: every page shows a small hint at the bottom right linking to the review. */
+    /** Whether the year is not over yet (its review shows the orders so far). */
+    public static boolean isRunning(int year, LocalDate today) {
+        return year >= today.getYear();
+    }
+
+    /** 18 December to 31 January: every page shows a small hint at the bottom right linking to the review. */
     public static boolean isSeason(LocalDate today) {
-        return today.getMonthValue() == 1;
+        return today.getMonthValue() == 1 || !today.isBefore(seasonStart(today.getYear()));
     }
 
     /** Whether the year has at least one closed or archived order. */
@@ -68,7 +82,7 @@ public class WrappedService {
                 LocalDate.of(year, 1, 1), LocalDate.of(year, 12, 31), COMPLETED);
     }
 
-    /** Past years with at least one closed or archived order, newest first. */
+    /** Years with a review (see isAvailable) and at least one closed or archived order, newest first. */
     public List<Integer> getYearsWithOrders(LocalDate today) {
         return orderRepo.findOrderDatesByStatusIn(COMPLETED).stream()
                 .map(LocalDate::getYear)
@@ -78,7 +92,7 @@ public class WrappedService {
                 .collect(Collectors.toList());
     }
 
-    /** One card per past year with orders for the overview on /wrapped, newest first. */
+    /** One card per year with a review and orders for the overview on /wrapped, newest first. */
     public List<YearSummary> getYearSummaries(AppUser user, LocalDate today) {
         List<YearSummary> summaries = new ArrayList<>();
         for (int year : getYearsWithOrders(today)) {
