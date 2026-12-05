@@ -108,14 +108,18 @@
                             No phone number
                         </span>
                     </div>
-                    <!-- The restaurant's item lists, newest first; hidden ones aren't offered for new orders -->
+                    <!-- The restaurant's item lists, newest first, each opening its page to edit or copy it;
+                         hidden ones aren't offered for new orders -->
                     <div th:if="${lists != null}" class="small mt-2 text-muted">
                         <i class="bi bi-list-ul"></i>
                         <span th:text="${lists.size() == 1} ? 'Item list:' : 'Item lists:'">Item lists:</span>
                         <th:block th:each="list, st : ${lists}">
-                            <span th:classappend="${list.visible} ? 'text-body'"
-                                  th:title="${list.visible} ? ${list.items.size()} + ' items' : ${list.items.size()} + ' items, not offered for new orders'"
-                                  th:text="${list.name}">Pizza Menu</span><span th:unless="${list.visible}"> (hidden)</span><span th:unless="${st.last}">, </span>
+                            <a th:href="@{'/orders/itemlists/' + ${list.id}}"
+                               th:with="count=${list.items.size() == 1} ? '1 item' : ${list.items.size()} + ' items'"
+                               th:class="${list.visible} ? 'link-body-emphasis' : 'link-secondary'"
+                               th:title="${list.visible} ? ${count} + '. Open to edit or copy it'
+                                   : ${count} + ', not offered for new orders. Open to edit or copy it'"
+                               th:text="${list.name}">Pizza Menu</a><span th:unless="${list.visible}"> (hidden)</span><span th:unless="${st.last}">, </span>
                         </th:block>
                     </div>
                     <div th:if="${contact != null}" class="small mt-2">

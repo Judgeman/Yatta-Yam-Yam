@@ -462,8 +462,8 @@ Lists are edited in two places (`ItemListAccess`): on the order page (the forms 
 
 | Method | Path                                                    | Description                           |
 |--------|---------------------------------------------------------|---------------------------------------|
-| GET    | `/orders/itemlists`                                     | All menu lists by restaurant with their use, a link to edit each, toggle visibility; lists without restaurant first, with a form to assign one (hidden page, not linked elsewhere; `ItemListController`) |
-| GET    | `/orders/itemlists/{listId}`                            | Edit one menu list: name, restaurant, visibility, copy, items, categories, restaurant menu, orders using it (hidden page; everyone may edit every list) |
+| GET    | `/orders/itemlists`                                     | All menu lists by restaurant with their use, a link to edit each, toggle visibility; lists without restaurant first, with a form to assign one (hidden page, not in the menu; only "All Item Lists" on a list's page leads here; `ItemListController`) |
+| GET    | `/orders/itemlists/{listId}`                            | Edit one menu list: name, restaurant, visibility, copy, items, categories, restaurant menu, orders using it (not in the menu, but linked from `/restaurants`; everyone may edit every list) |
 | POST   | `/orders/itemlists/{listId}/visibility`                 | Show/hide a menu list (`detail=true`: back to the list's page instead of the overview) |
 | POST   | `/orders/itemlists/{listId}/restaurant`                 | Give the list a restaurant (`restaurantId`; `detail=true`: back to the list's page). Its orders stay where they are |
 | POST   | `/orders/itemlists/{listId}/copy`                       | Copy the list (`name`, empty = the same name; `hideSource=true` hides the old one) and open the copy (see *Copying a list*) |
@@ -522,7 +522,7 @@ Each of the four POST actions stores a `PaymentEvent` when it changes the status
 
 | Method | Path                        | Description                                             |
 |--------|-----------------------------|---------------------------------------------------------|
-| GET    | `/restaurants`              | List with order count, item lists, address and phone numbers, optionally filtered (`?location=KASSEL`) |
+| GET    | `/restaurants`              | List with order count, item lists (linked to their pages under `/orders/itemlists/{listId}`), address and phone numbers, optionally filtered (`?location=KASSEL`) |
 | GET    | `/restaurants/new`          | Form: new restaurant (`returnTo`, optional `location`)   |
 | POST   | `/restaurants/new`          | Create restaurant                                        |
 | GET    | `/restaurants/{id}/edit`    | Form: edit restaurant                                    |
@@ -730,10 +730,10 @@ Every menu list can keep the restaurant's own menu, so everyone can look things 
 
 ### Managing menu lists (hidden pages)
 
-A menu list doesn't belong to any one order, yet for a long time it could only be maintained on the order page. Two hidden pages take care of that (not linked anywhere, login required, listed on `/links`):
+A menu list doesn't belong to any one order, yet for a long time it could only be maintained on the order page. Two pages that aren't in the menu take care of that (login required, listed on `/links`). A list's page is linked from the restaurants page `/restaurants`, the overview only through "All Item Lists" on a list's page:
 
 - **Overview `/orders/itemlists`:** all lists by restaurant (by location and name), newest first within a restaurant, with creator, number of items, categories and menu entries, use ("3 orders, last 05 Dec 2026" from `OrderService.getItemListUsage`) and the visibility switch. The name and the pencil open the list. Lists without restaurant come first under "No restaurant yet", each with a restaurant select and "Assign"; a yellow note counts them. The select already shows the restaurant all of the list's orders were at (`RestaurantService.suggestFor(ItemList)`; orders from before restaurants existed count by the place typed in), and nothing if that's unclear.
-- **A list's page `/orders/itemlists/{listId}`** (`itemlist-edit.html`): on the left all items of the list, not filtered by weekday, grouped by category as on the order (`MenuSection.group`), with price, description, options, days and buttons to edit and delete. Ordered items carry "ordered" and a lock instead of the bin (`OrderService.getOrderedItemIds`). Above them "Categories", "Import Menu" and "Add Item". On the right the name, the restaurant (select with "Save", or "Assign" with the suggestion for a list without one), visibility, "Copy", the restaurant menu and the orders that use the list (the ten newest, linked, with their status; "at another restaurant" for orders moved away from the list's restaurant).
+- **A list's page `/orders/itemlists/{listId}`** (`itemlist-edit.html`): on the left all items of the list, not filtered by weekday, grouped by category as on the order (`MenuSection.group`), with price, description, options, days and buttons to edit and delete. Ordered items carry "ordered" and a lock instead of the bin (`OrderService.getOrderedItemIds`). Above them "Categories", "Import Menu" and "Add Item". The restaurant in the header leads back to the restaurants page, filtered by its location. On the right the name, the restaurant (select with "Save", or "Assign" with the suggestion for a list without one), visibility, "Copy", the restaurant menu and the orders that use the list (the ten newest, linked, with their status; "at another restaurant" for orders moved away from the list's restaurant).
 - **Who:** everyone may edit every list here, not only their own. A note at the top reminds that changes apply to every order with this list, closed ones included.
 - **Technical:** the forms are the order page's (`fragments/list-editor.html`: `addItemForm`, `categoryPanel`, `menuFiles`) and go to the same controllers, just without an `orderId`. That tells `ItemListAccess` not to check the creator, and `ItemListAccess.back` leads back to the list's page (categories with `#categories`, the menu with `#menu`). Editing an item and the menu import also come back here without an `orderId`.
 

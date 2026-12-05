@@ -35,7 +35,9 @@
         </h2>
         <p class="text-muted small mb-0">
             <th:block th:if="${itemList.restaurant != null}">
-                <i class="bi bi-shop"></i> <span class="fw-semibold" th:text="${itemList.restaurant.name}">Pizza Palace</span><th:block
+                <i class="bi bi-shop"></i> <a class="fw-semibold link-body-emphasis" title="Back to the restaurants"
+                    th:href="${itemList.restaurant.location != null} ? @{/restaurants(location=${itemList.restaurant.location.name()})} : @{/restaurants}"
+                    th:text="${itemList.restaurant.name}">Pizza Palace</a><th:block
                     th:if="${itemList.restaurant.location != null}"> (<span th:text="${itemList.restaurant.locationName}">Kassel</span>)</th:block> ·
             </th:block>
             <span th:if="${itemList.restaurant == null}" class="text-warning-emphasis"><i class="bi bi-shop"></i> No restaurant yet ·</span>
