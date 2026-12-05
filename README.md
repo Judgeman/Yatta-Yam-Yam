@@ -1,83 +1,127 @@
-# NameApp – Name-Based Login with Spring Boot
+<p align="center">
+  <img src="src/main/resources/static/images/logo.png" alt="Yatta-Yam-Yam logo" width="220"/>
+</p>
 
-A lightweight web app that identifies users by name, saves the session in a browser cookie, and stores accounts in an H2 in-memory database via Hibernate.
+# Yatta-Yam-Yam
 
----
-
-## Tech Stack
-
-| Layer      | Technology                        |
-|------------|-----------------------------------|
-| Backend    | Spring Boot 3.2, Spring MVC       |
-| ORM        | Hibernate / Spring Data JPA       |
-| Database   | H2 (in-memory)                    |
-| Templates  | Thymeleaf                         |
-| Frontend   | Bootstrap 5.3                     |
+An internal web app for ordering food together. Everyone picks their dishes from a shared menu list, the person who started the order phones the combined order through to the restaurant, and afterwards the app keeps track of who has paid.
 
 ---
 
-## How It Works
+## Features
 
-1. **Visit `/`** — If a name cookie exists and matches a DB account, you're auto-logged in.
-2. **Enter your name** — App checks the database:
-   - **Name exists** → "Is that you?" confirmation screen
-     - Say **Yes** → logged in, cookie set
-     - Say **No** → go back and enter a different name
-   - **Name is new** → account created, confirmation shown → logged in, cookie set
-3. **Welcome screen** — Greets you by name, shows your account info.
-4. **Switch Account** → clears the cookie, returns to name entry.
+- **Group orders** from reusable menu lists, with options and extras per dish and a comment for the kitchen
+- **Weekday menus**: an order only shows what the restaurant serves on its day (Monday schnitzel, Tuesday pizza …)
+- **Menu import** from a PDF, a photo or a website, with a review step before anything is saved (uses Claude if an API key is set, otherwise simple text recognition)
+- **Restaurant menu at hand**: keep the original menu (PDFs, photos, links) with a menu list to check items and prices
+- **Phone-order view** for calling the restaurant, plus a contact book with addresses and phone numbers
+- **Cost split** orders: one person buys everything and the total is split evenly
+- **Payments**: tip split per person, who advanced the money, payment via cash, PayPal or Wero, and a badge for what you still owe
+- **Locations** (Kassel and Frankfurt), statistics per person and a year-end review ("Wrapped")
+- **Dark mode** and seasonal looks around the holidays
 
----
+…and a few hidden extras. They are described in the technical docs, if you don't mind spoilers.
 
-## Running the App
+## How it works
+
+1. **Sign in in two steps.** A shared password unlocks the app (each browser is remembered for a year). Then you enter your name; there are no personal passwords.
+2. **Start an order.** Pick the restaurant's menu list, the date and optionally a location.
+3. **Everyone adds their dishes** while the order is open.
+4. **The creator places the order** by phone and marks it as ordered, then closes it with the tip or the total paid.
+5. **Everyone pays** and marks it in the app; the creator can confirm. Once everything is settled, the creator archives the order.
+
+## Tech stack
+
+| Layer       | Technology                                          |
+|-------------|-----------------------------------------------------|
+| Backend     | Spring Boot 3.2, Spring MVC, Spring Security        |
+| Persistence | Spring Data JPA / Hibernate, H2 (file-based)        |
+| Frontend    | Thymeleaf, Bootstrap 5.3                            |
+| Menu import | Anthropic Java SDK (Claude), Apache PDFBox, jsoup   |
+| Build       | Maven, Java 17                                      |
+
+## Running locally
 
 ### Prerequisites
+
 - Java 17+
 - Maven 3.6+
 
+### Environment variables
+
+| Variable                        | Required        | Purpose                                                                 |
+|---------------------------------|-----------------|-------------------------------------------------------------------------|
+| `YATTA_YAM_YAM_PASSWORD`        | Yes             | Shared access password. The app does not start without it.              |
+| `YATTA_YAM_YAM_REMEMBER_ME_KEY` | Recommended     | Secret that signs the remember-me cookies, e.g. from `openssl rand -base64 32`. Without it a public built-in key is used. Changing it logs everyone out. |
+| `ANTHROPIC_API_KEY`             | No              | Enables the menu import with Claude (scanned PDFs, photos, better results). |
+| `YATTA_MENU_IMPORT_MODEL`       | No              | Claude model for the menu import (default: `claude-opus-5-5`).          |
+
 ### Start
+
+```bash
+export YATTA_YAM_YAM_PASSWORD=yourPassword
+```
 
 ```bash
 mvn spring-boot:run
 ```
 
-Then open: [http://localhost:8080](http://localhost:8080)
+Then open [http://localhost:38443](http://localhost:38443).
 
-### H2 Console
+### Build and run the JAR
 
-Switched off (`spring.h2.console.enabled=false`). To look into the database, use the H2 shell instead; see "H2 Console" in [TECHNICAL_DOCS_EN.md](TECHNICAL_DOCS_EN.md).
+```bash
+mvn package
+```
 
----
+```bash
+java -jar target/yatta-yam-yam-*.jar
+```
 
-## Project Structure
+### Tests
+
+```bash
+mvn test
+```
+
+The tests need neither network access nor an API key.
+
+## Data
+
+Everything the app stores lives in its working directory:
+
+| Path        | Contents                                                        |
+|-------------|-----------------------------------------------------------------|
+| `data/`     | The H2 database (`yatta_yam_yam_db.mv.db`); the schema is updated on startup |
+| `uploads/`  | Item and contact images, uploaded restaurant menus              |
+| `music/`    | Uploaded audio files                                            |
+
+Back up these folders to keep your data. The H2 web console is switched off; to look into the database, use the H2 shell as described under [H2 Console](TECHNICAL_DOCS_EN.md#h2-console) in the technical docs.
+
+## Project structure
 
 ```
 src/main/java/com/nameapp/
-├── NameAppApplication.java          # Entry point
-├── controller/
-│   └── LoginController.java         # All routes & login flow
-├── model/
-│   └── AppUser.java                 # User entity
-├── repository/
-│   └── AppUserRepository.java       # JPA repository
-└── service/
-    └── AppUserService.java          # Business logic
+├── config/        # Security, database migration, interceptors
+├── controller/    # Routes: login, orders, menu lists, contacts, …
+├── model/         # JPA entities
+├── repository/    # Spring Data repositories
+└── service/       # Business logic
+    └── menuimport/  # Reading menus from PDFs, photos and websites
 
 src/main/resources/
-├── application.properties           # H2 + JPA config
-├── templates/
-│   ├── index.html                   # Name entry
-│   ├── confirm.html                 # "Is that you?" screen
-│   ├── confirm-new.html             # New account confirmation
-│   └── welcome.html                 # Logged-in welcome
-└── static/css/
-    └── style.css                    # Custom styles
+├── application.properties
+├── templates/     # Thymeleaf pages and fragments
+└── static/        # CSS, JavaScript, images
 ```
 
----
+The Java package is still called `com.nameapp`, after the name-login prototype the app grew out of.
 
-## Notes
+## Documentation
 
-- Names are **case-insensitive** and must be **unique**.
-- Sessions are stored in a browser **HttpOnly cookie** (30-day expiry).
-- The H2 database is **in-memory** — data resets on every app restart. To persist data, switch to a file-based H2 URL or replace with MySQL/PostgreSQL.
+- [TECHNICAL_DOCS.md](TECHNICAL_DOCS.md) (German) and [TECHNICAL_DOCS_EN.md](TECHNICAL_DOCS_EN.md) (English): data model, routes, order lifecycle, payments, configuration and themes in detail
+- Release notes: in the app under `/version`
+
+## License
+
+[MIT](LICENSE)
