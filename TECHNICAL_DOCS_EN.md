@@ -330,6 +330,10 @@ After a successful login, Spring Security redirects to the originally requested 
 
 Remember-Me is always on (hidden field `remember-me=true`) with a token validity of one year, so each browser only needs the password once a year. The UI has no logout button; "Switch Account" only clears the name cookie from step 2, not the password login.
 
+The remember-me cookie is signed with the username, its expiry, the stored password and the key from `YATTA_YAM_YAM_REMEMBER_ME_KEY` (`yatta.remember-me.key`). It therefore survives restarts as long as password and key stay the same; a new password or a new key ends every remember-me login, and everyone has to enter the password once. For this, `SecurityConfig.userDetailsService()` defines the account itself from `spring.security.user.*` and stores the password as `{noop}password`. Before, Spring Boot's user store did that, and because it can also change passwords, Spring Security replaced the password with a bcrypt hash with a random salt on the first login after each start. Cookies were signed with that hash, so after every restart all of them were invalid and everyone had to log in again (in the log: `Invalid remember-me cookie: Cookie contained signature '…' but expected '…'`). A password that already names its encoding (e.g. `{bcrypt}$2a$10$…`) is stored as it is, as Spring Boot did.
+
+The key should be a random secret, e.g. from `openssl rand -base64 32`. Without the variable (or with it empty), `SecurityConfig` falls back to a built-in key and logs a warning at startup. That key is in the public repository, so with it anyone holding a stolen cookie could guess the shared password offline by trying passwords against the signature. Setting the variable for the first time also ends every remember-me login once.
+
 CSRF protection is disabled for `POST /login` (`csrf.ignoringRequestMatchers("/login")`). The CSRF token lives in the server-side session; if that session had expired by the time the form was submitted (timeout, restart, restored tab), the login was rejected silently and the user ended up on `/login` again. With a single shared account, login CSRF gives an attacker nothing. All other forms remain CSRF-protected.
 
 ### Step 2: Name Login (Cookie)
@@ -776,6 +780,7 @@ All settings are in `src/main/resources/application.properties`.
 | `spring.h2.console.enabled`              | `false` (H2 console switched off, see below)           |
 | `spring.security.user.name`              | `yatta`                                                |
 | `spring.security.user.password`          | From environment variable `YATTA_YAM_YAM_PASSWORD`     |
+| `yatta.remember-me.key`                  | From `YATTA_YAM_YAM_REMEMBER_ME_KEY`; empty = built-in key (public, see section 5) |
 | `spring.servlet.multipart.max-file-size` | `100MB`                                                |
 | `spring.thymeleaf.cache`                 | `false`                                                |
 | `yatta.menu-import.api-key`              | From `ANTHROPIC_API_KEY`; empty = menu import with the simple text recognition only |
@@ -789,6 +794,7 @@ All settings are in `src/main/resources/application.properties`.
 | Variable                   | Required | Description                         |
 |----------------------------|----------|-------------------------------------|
 | `YATTA_YAM_YAM_PASSWORD`   | Yes      | Shared access password for all users (Spring Security) |
+| `YATTA_YAM_YAM_REMEMBER_ME_KEY` | No, but recommended | Secret key that signs the remember-me cookies (e.g. `openssl rand -base64 32`). A new key logs everyone out. Without it a built-in, public key is used |
 | `ANTHROPIC_API_KEY`        | No       | API key for the menu import with Claude (scanned PDFs, photos, better recognition). Without it only the simple text recognition |
 | `YATTA_MENU_IMPORT_MODEL`  | No       | Another Claude model for the menu import (default `claude-opus-5-5`) |
 
@@ -858,6 +864,7 @@ Unit tests for weekdays, categories (grouping, adding, moving, deleting, sorting
 Yatta-Yam-Yam/
 ├── pom.xml
 ├── src/test/java/com/nameapp/              # Unit tests (mvn test)
+│   ├── config/SecurityConfigRememberMeTest.java # Remember-me survives restarts
 │   ├── model/ItemOptionsTest.java          # Prices and names with extras and choices
 │   ├── model/WeekdaysTest.java
 │   ├── model/MenuSectionTest.java

@@ -330,6 +330,10 @@ Nach erfolgreicher Eingabe leitet Spring Security auf die ursprünglich aufgeruf
 
 Remember-Me ist immer aktiv (verstecktes Feld `remember-me=true`) und hat eine Token-Gültigkeit von einem Jahr. Pro Browser muss das Passwort also nur einmal im Jahr eingegeben werden. Die Oberfläche hat keinen Logout-Button; „Switch Account" löscht nur den Namens-Cookie aus Stufe 2, nicht die Passwort-Anmeldung.
 
+Der Remember-Me-Cookie ist mit Benutzername, Ablaufzeit, gespeichertem Passwort und dem Schlüssel aus `YATTA_YAM_YAM_REMEMBER_ME_KEY` (`yatta.remember-me.key`) signiert. Er übersteht daher Neustarts, solange Passwort und Schlüssel gleich bleiben; ein neues Passwort oder ein neuer Schlüssel beendet jede Remember-Me-Anmeldung, und alle müssen das Passwort einmal eingeben. Dafür legt `SecurityConfig.userDetailsService()` das Konto aus `spring.security.user.*` selbst an und speichert das Passwort als `{noop}passwort`. Vorher übernahm das der Benutzerspeicher von Spring Boot, und weil der auch Passwörter ändern kann, ersetzte Spring Security das Passwort beim ersten Login nach jedem Start durch einen bcrypt-Hash mit zufälligem Salt. Die Cookies waren mit diesem Hash signiert, also waren nach jedem Neustart alle ungültig, und alle mussten sich neu anmelden (im Log: `Invalid remember-me cookie: Cookie contained signature '…' but expected '…'`). Ein Passwort, das seine Kodierung schon nennt (z. B. `{bcrypt}$2a$10$…`), wird wie bei Spring Boot unverändert übernommen.
+
+Der Schlüssel sollte ein zufälliges Geheimnis sein, z. B. aus `openssl rand -base64 32`. Ohne die Variable (oder mit leerem Wert) nimmt `SecurityConfig` einen eingebauten Schlüssel und warnt beim Start im Log. Dieser Schlüssel steht im öffentlichen Repository; mit ihm könnte jemand mit einem gestohlenen Cookie das gemeinsame Passwort offline erraten, indem er Passwörter gegen die Signatur ausprobiert. Wird die Variable zum ersten Mal gesetzt, endet ebenfalls jede Remember-Me-Anmeldung einmal.
+
 Der CSRF-Schutz ist für `POST /login` abgeschaltet (`csrf.ignoringRequestMatchers("/login")`). Das CSRF-Token liegt in der serverseitigen Session; war diese beim Absenden abgelaufen (Timeout, Neustart, wiederhergestellter Tab), wurde der Login stillschweigend abgelehnt und der Nutzer landete erneut auf `/login`. Da es nur ein gemeinsames Konto gibt, bringt Login-CSRF einem Angreifer nichts. Alle übrigen Formulare bleiben CSRF-geschützt.
 
 ### Stufe 2: Namens-Login (Cookie)
@@ -776,6 +780,7 @@ Alle Einstellungen befinden sich in `src/main/resources/application.properties`.
 | `spring.h2.console.enabled`              | `false` (H2-Konsole abgeschaltet, siehe unten)         |
 | `spring.security.user.name`              | `yatta`                                                |
 | `spring.security.user.password`          | Aus Umgebungsvariable `YATTA_YAM_YAM_PASSWORD`         |
+| `yatta.remember-me.key`                  | Aus `YATTA_YAM_YAM_REMEMBER_ME_KEY`; leer = eingebauter Schlüssel (öffentlich, siehe Abschnitt 5) |
 | `spring.servlet.multipart.max-file-size` | `100MB`                                                |
 | `spring.thymeleaf.cache`                 | `false`                                                |
 | `yatta.menu-import.api-key`              | Aus `ANTHROPIC_API_KEY`; leer = Menü-Import nur mit einfacher Texterkennung |
@@ -789,6 +794,7 @@ Alle Einstellungen befinden sich in `src/main/resources/application.properties`.
 | Variable                   | Pflicht | Beschreibung               |
 |----------------------------|---------|----------------------------|
 | `YATTA_YAM_YAM_PASSWORD`   | Ja      | Gemeinsames Zugangspasswort für alle Nutzer (Spring Security) |
+| `YATTA_YAM_YAM_REMEMBER_ME_KEY` | Nein, aber empfohlen | Geheimer Schlüssel, der die Remember-Me-Cookies signiert (z. B. `openssl rand -base64 32`). Ein neuer Schlüssel meldet alle ab. Ohne ihn gilt ein eingebauter, öffentlicher Schlüssel |
 | `ANTHROPIC_API_KEY`        | Nein    | API-Key für den Menü-Import mit Claude (gescannte PDFs, Fotos, bessere Erkennung). Ohne Key nur einfache Texterkennung |
 | `YATTA_MENU_IMPORT_MODEL`  | Nein    | Anderes Claude-Modell für den Menü-Import (Standard `claude-opus-5-5`) |
 
@@ -858,6 +864,7 @@ Unit-Tests für Wochentage, Kategorien (Gruppierung, Anlegen, Verschieben, Lösc
 Yatta-Yam-Yam/
 ├── pom.xml
 ├── src/test/java/com/nameapp/              # Unit-Tests (mvn test)
+│   ├── config/SecurityConfigRememberMeTest.java # Remember-Me übersteht Neustarts
 │   ├── model/ItemOptionsTest.java          # Preise und Namen mit Extras und Auswahl
 │   ├── model/WeekdaysTest.java
 │   ├── model/MenuSectionTest.java
