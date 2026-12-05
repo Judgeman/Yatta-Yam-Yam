@@ -13,6 +13,7 @@ import java.nio.file.*;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.util.*;
+import java.util.stream.Collectors;
 
 @Service
 @Transactional
@@ -172,10 +173,12 @@ public class OrderService {
     // ── Items ─────────────────────────────────────────────────────────────────
 
     public Item addItem(Long itemListId, String name, BigDecimal price, String description,
-                        Collection<DayOfWeek> days, Long categoryId,
+                        Collection<DayOfWeek> days, Long categoryId, List<OptionInput> options,
                         String imageUrl, MultipartFile imageFile) throws IOException {
         ItemList list = itemListRepo.findById(itemListId)
                 .orElseThrow(() -> new IllegalArgumentException("ItemList not found"));
+        String error = checkItem(price, options);
+        if (error != null) throw new InvalidItemException(error);
 
         Item item = new Item();
         item.setName(name.trim());
@@ -184,6 +187,7 @@ public class OrderService {
         item.setAvailableDaySet(days);
         item.setItemList(list);
         item.setCategory(categoryOf(list, categoryId));
+        updateOptions(item, options);
 
         // Handle image: file upload takes priority over URL
         if (imageFile != null && !imageFile.isEmpty()) {
@@ -255,9 +259,143 @@ public class OrderService {
         return trimmed.length() <= 500 ? trimmed : trimmed.substring(0, 500).trim();
     }
 
+    // ── Item options: extras (with a base price) or choices (without one) ─────
+
+    /** An option as entered in the item form; id is null for a new one. */
+    public static class OptionInput {
+        private final Long id;
+        private final String name;
+        private final BigDecimal price;
+
+        public OptionInput(Long id, String name, BigDecimal price) {
+            this.id = id;
+            this.name = name;
+            this.price = price;
+        }
+
+        public Long getId() { return id; }
+        public String getName() { return name; }
+        public BigDecimal getPrice() { return price; }
+    }
+
+    /** An item that can't be saved like this; the message is shown to the user. */
+    public static class InvalidItemException extends RuntimeException {
+        public InvalidItemException(String message) {
+            super(message);
+        }
+    }
+
+    /** Why an item can't be saved with this price and these options, or null if it can. */
+    public static String checkItem(BigDecimal price, List<OptionInput> options) {
+        if (price != null && price.signum() < 0) return "The price can't be negative.";
+        for (OptionInput o : options) {
+            if (o.name == null || o.name.isBlank() || o.price == null)
+                return "Every option needs a name and a price.";
+            if (o.price.signum() < 0) return "Option prices can't be negative.";
+        }
+        if (price == null && options.isEmpty())
+            return "Enter a price, or leave it empty and add options to choose from.";
+        return null;
+    }
+
+    /**
+     * Makes the item's options match the form: changes the ones kept, adds new ones and
+     * removes the rest, except options someone already ordered, which stay.
+     */
+    private void updateOptions(Item item, List<OptionInput> inputs) {
+        Map<Long, ItemOption> existing = new HashMap<>();
+        item.getOptions().forEach(o -> existing.put(o.getId(), o));
+
+        List<ItemOption> result = new ArrayList<>();
+        for (OptionInput in : inputs) {
+            ItemOption option = in.id != null ? existing.remove(in.id) : null;
+            if (option == null) {
+                option = new ItemOption();
+                option.setItem(item);
+            }
+            option.setName(truncate(in.name.trim(), ItemOption.MAX_NAME_LENGTH));
+            option.setPrice(in.price);
+            result.add(option);
+        }
+        existing.values().stream()
+                .filter(o -> selectionItemRepo.existsByOptions_Id(o.getId()))
+                .forEach(result::add);
+        for (int i = 0; i < result.size(); i++) result.get(i).setPosition(i);
+
+        // Same list instance: orphanRemoval deletes the options that were left out
+        item.getOptions().clear();
+        item.getOptions().addAll(result);
+    }
+
+    private static String truncate(String value, int max) {
+        return value.length() <= max ? value : value.substring(0, max).trim();
+    }
+
+    /** Whether someone has ordered the item, in any order. */
+    public boolean isItemOrdered(Long itemId) {
+        return selectionItemRepo.existsByItem_Id(itemId);
+    }
+
+    /** The item's options that someone has ordered; these can be changed but not removed. */
+    public Set<Long> getOrderedOptionIds(Item item) {
+        Set<Long> ids = new HashSet<>();
+        for (ItemOption o : item.getOptions()) {
+            if (selectionItemRepo.existsByOptions_Id(o.getId())) ids.add(o.getId());
+        }
+        return ids;
+    }
+
+    /** How often an item was ordered: dishes, orders, and of those how many are closed or archived. */
+    public static class ItemUsage {
+        private final int dishes;
+        private final int orders;
+        private final int closedOrders;
+
+        public ItemUsage(int dishes, int orders, int closedOrders) {
+            this.dishes = dishes;
+            this.orders = orders;
+            this.closedOrders = closedOrders;
+        }
+
+        public int getDishes() { return dishes; }
+        public int getOrders() { return orders; }
+        public int getClosedOrders() { return closedOrders; }
+    }
+
+    public ItemUsage getItemUsage(Long itemId) {
+        int dishes = 0;
+        Map<Long, FoodOrder> orders = new HashMap<>();
+        for (SelectionItem si : selectionItemRepo.findByItem_Id(itemId)) {
+            dishes += si.getQuantity();
+            FoodOrder order = si.getSelection().getOrder();
+            orders.put(order.getId(), order);
+        }
+        int closed = (int) orders.values().stream()
+                .filter(o -> o.getStatus() == FoodOrder.OrderStatus.CLOSED
+                        || o.getStatus() == FoodOrder.OrderStatus.ARCHIVED)
+                .count();
+        return new ItemUsage(dishes, orders.size(), closed);
+    }
+
+    /**
+     * Whether saving would change what existing orders cost: a new base price, or a new
+     * price for an option someone ordered. Prices are read live from the item, so this
+     * rewrites totals, open amounts and statistics of every order with the item.
+     */
+    public static boolean changesOrderedPrices(Item item, BigDecimal newPrice, List<OptionInput> options,
+                                               Set<Long> orderedOptionIds) {
+        if (item.getPrice() != null && newPrice != null && item.getPrice().compareTo(newPrice) != 0) return true;
+        for (OptionInput in : options) {
+            if (in.id == null || !orderedOptionIds.contains(in.id) || in.price == null) continue;
+            for (ItemOption o : item.getOptions()) {
+                if (o.getId().equals(in.id) && o.getPrice().compareTo(in.price) != 0) return true;
+            }
+        }
+        return false;
+    }
+
     public boolean canDeleteItem(Long itemId) {
-        return selectionItemRepo.findAll().stream()
-                .noneMatch(si -> si.getItem().getId().equals(itemId));
+        return !isItemOrdered(itemId);
     }
 
     public void deleteItem(Long itemId) {
@@ -278,11 +416,48 @@ public class OrderService {
         });
     }
 
-    public void saveSelection(Long orderId, AppUser user, Map<Long, Integer> itemQuantities) {
+    /** A selection that can't be saved like this; the message is shown to the user. */
+    public static class InvalidSelectionException extends RuntimeException {
+        public InvalidSelectionException(String message) {
+            super(message);
+        }
+    }
+
+    /** One dish as picked on the order page: its options (ids) and the comment for it. */
+    public static class Dish {
+        private final Set<Long> optionIds;
+        private final String comment;
+
+        public Dish(Set<Long> optionIds, String comment) {
+            this.optionIds = optionIds != null ? optionIds : Set.of();
+            this.comment = SelectionItem.normalizeComment(comment);
+        }
+
+        public static Dish plain() {
+            return new Dish(Set.of(), null);
+        }
+    }
+
+    /**
+     * Saves what the user picked: per item one entry per dish, each with the ids of the
+     * options picked for it (empty for items without options) and its comment. Dishes
+     * with the same options and the same comment are stored as one line with a quantity.
+     * Items without a base price need exactly one of their options per dish; options of
+     * other items are ignored.
+     */
+    public void saveSelection(Long orderId, AppUser user, Map<Long, List<Dish>> itemDishes) {
         FoodOrder order = orderRepo.findById(orderId)
                 .orElseThrow(() -> new IllegalArgumentException("Order not found"));
 
-        boolean hasItems = itemQuantities.values().stream().anyMatch(qty -> qty > 0);
+        // Check everything before anything is changed
+        List<SelectionItem> lines = new ArrayList<>();
+        for (Map.Entry<Long, List<Dish>> entry : itemDishes.entrySet()) {
+            if (entry.getValue().isEmpty()) continue;
+            Item item = itemRepo.findById(entry.getKey())
+                    .orElseThrow(() -> new IllegalArgumentException("Item not found"));
+            lines.addAll(linesFor(item, entry.getValue()));
+        }
+        boolean hasItems = !lines.isEmpty();
 
         // If all quantities are zero, remove the selection entirely
         selectionRepo.findByOrderAndUser(order, user).ifPresent(existing -> {
@@ -300,18 +475,95 @@ public class OrderService {
         selectionRepo.save(selection);
 
         // Add new items
-        for (Map.Entry<Long, Integer> entry : itemQuantities.entrySet()) {
-            if (entry.getValue() > 0) {
-                Item item = itemRepo.findById(entry.getKey())
-                        .orElseThrow(() -> new IllegalArgumentException("Item not found"));
-                SelectionItem si = new SelectionItem();
-                si.setSelection(selection);
-                si.setItem(item);
-                si.setQuantity(entry.getValue());
-                selection.getItems().add(si);
-            }
+        for (SelectionItem si : lines) {
+            si.setSelection(selection);
+            selection.getItems().add(si);
         }
         selectionRepo.save(selection);
+    }
+
+    /** The dishes of one item grouped into lines: same options and comment, one line with a quantity. */
+    static List<SelectionItem> linesFor(Item item, List<Dish> dishes) {
+        Map<List<Object>, SelectionItem> lines = new LinkedHashMap<>();
+        for (Dish dish : dishes) {
+            List<ItemOption> options = new ArrayList<>();
+            for (ItemOption o : item.getOptions()) {
+                if (dish.optionIds.contains(o.getId())) options.add(o);
+            }
+            if (item.isChoiceRequired() && options.size() != 1) {
+                throw new InvalidSelectionException(
+                        "Please choose one option for every \"" + item.getName() + "\".");
+            }
+            List<Object> key = Arrays.asList(
+                    options.stream().map(ItemOption::getId).collect(Collectors.toList()), dish.comment);
+            SelectionItem line = lines.get(key);
+            if (line == null) {
+                line = new SelectionItem();
+                line.setItem(item);
+                line.setQuantity(0);
+                line.getOptions().addAll(options);
+                line.setComment(dish.comment);
+                lines.put(key, line);
+            }
+            line.setQuantity(line.getQuantity() + 1);
+        }
+        return new ArrayList<>(lines.values());
+    }
+
+    // ── Order lines: what the whole group orders, as said on the phone ───────
+
+    /** All dishes of one kind (same item, options and comment) across all participants. */
+    public static class OrderLine {
+        private final Item item;
+        private final String name;
+        private final String comment;
+        private final BigDecimal unitPrice;
+        private int quantity;
+
+        OrderLine(Item item, String name, String comment, BigDecimal unitPrice) {
+            this.item = item;
+            this.name = name;
+            this.comment = comment;
+            this.unitPrice = unitPrice;
+        }
+
+        /** The item of the list, e.g. to flag a pick from another day's menu. */
+        public Item getItem() { return item; }
+        public String getName() { return name; }
+        public String getComment() { return comment; }
+        /** Category the dish is under ("Lunch menu"), so it's clear on the phone; null if none. */
+        public String getCategory() { return item.getCategory() != null ? item.getCategory().getName() : null; }
+        public BigDecimal getUnitPrice() { return unitPrice; }
+        public int getQuantity() { return quantity; }
+        public BigDecimal getTotal() { return unitPrice.multiply(BigDecimal.valueOf(quantity)); }
+    }
+
+    /** The dishes of all selections added up, in the order of the item list (see below). */
+    public static List<OrderLine> getOrderLines(ItemList list, List<UserOrderSelection> selections) {
+        return list == null ? new ArrayList<>() : getOrderLines(list.getItems(), selections);
+    }
+
+    /**
+     * The dishes of all selections added up, in the order of the given items (the order
+     * page passes them in the order of the categories); per item sorted by name, and the
+     * same dish without a comment before those with one.
+     */
+    public static List<OrderLine> getOrderLines(List<Item> items, List<UserOrderSelection> selections) {
+        List<OrderLine> result = new ArrayList<>();
+        for (Item item : items) {
+            Map<String, OrderLine> lines = new TreeMap<>();
+            for (UserOrderSelection sel : selections) {
+                for (SelectionItem si : sel.getItems()) {
+                    if (!si.getItem().getId().equals(item.getId())) continue;
+                    String key = si.getDisplayName() + "\u0000" + (si.getComment() != null ? si.getComment() : "");
+                    OrderLine line = lines.computeIfAbsent(key,
+                            k -> new OrderLine(item, si.getDisplayName(), si.getComment(), si.getUnitPrice()));
+                    line.quantity += si.getQuantity();
+                }
+            }
+            result.addAll(lines.values());
+        }
+        return result;
     }
 
     // ── Split orders: join / leave ────────────────────────────────────────────
@@ -521,15 +773,37 @@ public class OrderService {
         return itemListRepo.findAllByOrderByIdDesc();
     }
 
+    /**
+     * Saves the item form. Once the item is ordered, new prices for it (or for options
+     * someone ordered) need priceChangeConfirmed: the user signed off that the totals and
+     * statistics of existing orders change with them.
+     */
     public void updateItem(Long itemId, String name, BigDecimal price, String description,
-                           Collection<DayOfWeek> days, Long categoryId,
-                           String imageUrl, MultipartFile imageFile) throws IOException {
+                           Collection<DayOfWeek> days, Long categoryId, List<OptionInput> options,
+                           String imageUrl, MultipartFile imageFile,
+                           boolean priceChangeConfirmed) throws IOException {
         itemRepo.findById(itemId).ifPresent(item -> {
+            String error = checkItem(price, options);
+            boolean ordered = isItemOrdered(itemId);
+            // Orders keep pointing at the item, so once ordered it can't switch between a
+            // base price with extras and choices without one: their prices would change meaning
+            if (error == null && (item.getPrice() == null) != (price == null) && ordered) {
+                error = item.getPrice() == null
+                        ? "This item has already been ordered with a choice, so it can't get a base price. Add it as a new item instead."
+                        : "This item has already been ordered, so it needs to keep its base price. Add the version with choices as a new item instead.";
+            }
+            if (error == null && ordered && !priceChangeConfirmed
+                    && changesOrderedPrices(item, price, options, getOrderedOptionIds(item))) {
+                error = "This item has already been ordered, so new prices have to be signed for first.";
+            }
+            if (error != null) throw new InvalidItemException(error);
+
             item.setName(name.trim());
             item.setPrice(price);
             item.setDescription(blankToNull(description));
             item.setAvailableDaySet(days);
             item.setCategory(categoryOf(item.getItemList(), categoryId));
+            updateOptions(item, options);
             try {
                 if (imageFile != null && !imageFile.isEmpty()) {
                     String filename = UUID.randomUUID() + "_" + imageFile.getOriginalFilename();

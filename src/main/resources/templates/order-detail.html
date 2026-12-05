@@ -232,6 +232,12 @@
                 <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
             </div>
 
+            <div th:if="${itemError != null}" class="alert alert-danger alert-dismissible fade show" role="alert">
+                <i class="bi bi-exclamation-triangle"></i>
+                <span th:text="${itemError}">Error</span>
+                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+            </div>
+
             <!-- No item list warning -->
             <div th:if="${!order.splitOrder and order.itemList == null}" class="alert alert-warning">
                 <i class="bi bi-exclamation-triangle"></i>
@@ -298,7 +304,7 @@
                                         <div class="input-group">
                                             <span class="input-group-text">€</span>
                                             <input type="number" name="price" class="form-control"
-                                                   placeholder="0.00" step="0.01" min="0" required/>
+                                                   placeholder="0.00" step="0.01" min="0" aria-label="Price"/>
                                         </div>
                                     </div>
                                     <div class="col-md-4">
@@ -308,6 +314,12 @@
                                     <div class="col-12">
                                         <input type="text" name="description" class="form-control form-control-sm"
                                                placeholder="Description, e.g. ingredients (optional)" maxlength="500"/>
+                                    </div>
+                                    <div class="col-12">
+                                        <label class="form-label small text-muted mb-1">
+                                            Options <span class="fw-normal">(extras or choices)</span>
+                                        </label>
+                                        <div th:replace="~{fragments/item-options :: editor(null, null)}"></div>
                                     </div>
                                     <div class="col-12" th:unless="${categories.empty}">
                                         <label class="form-label small text-muted mb-1" for="addCategory">Category</label>
@@ -441,7 +453,7 @@
                                                 <div class="flex-grow-1" style="min-width: 0">
                                                     <span class="fw-semibold small" th:text="${item.name}">Item</span>
                                                     <span class="text-muted small ms-1"
-                                                          th:text="'€' + ${#numbers.formatDecimal(item.price,1,2)}">€0.00</span>
+                                                          th:text="${item.startingPriceOnly ? 'from €' : '€'} + ${#numbers.formatDecimal(item.startingPrice,1,2)}">€0.00</span>
                                                     <span th:if="${!item.everyDay}" class="badge item-days-badge ms-1">
                                                         <i class="bi bi-calendar-week"></i>
                                                         <span th:text="${item.availableDaysLabel}">Mon</span>
@@ -474,6 +486,10 @@
                             <i class="bi bi-calendar-week"></i> <span th:text="${orderDayName} + ' menu'">Monday menu</span>
                         </span>
                     </h5>
+                    <div th:if="${selectionError != null}" class="alert alert-danger" role="alert">
+                        <i class="bi bi-exclamation-triangle"></i>
+                        <span th:text="${selectionError}">Error</span> Your selection was not saved.
+                    </div>
                     <form th:action="@{'/orders/' + ${order.id} + '/select'}" method="post" id="selectionForm">
                         <input type="hidden" name="confirmedOrdered" id="confirmedOrderedInput" value=""/>
                         <!-- Jump to a category on long menus -->
@@ -507,7 +523,7 @@
                                         <button th:if="${item.imageUrl != null and !item.imageUrl.isEmpty()}"
                                                 type="button" class="item-image-btn"
                                                 th:attr="data-image-src=${item.imageUrl}, data-item-name=${item.name},
-                                                         data-item-price=${'€' + #numbers.formatDecimal(item.price,1,2)},
+                                                         data-item-price=${(item.startingPriceOnly ? 'from €' : '€') + #numbers.formatDecimal(item.startingPrice,1,2)},
                                                          aria-label=${'Show larger image of ' + item.name}"
                                                 title="Show larger image"
                                                 onclick="openItemImage(this)">
@@ -527,7 +543,16 @@
                                             <div class="fw-semibold" th:text="${item.name}">Item</div>
                                             <div th:if="${item.description != null and !item.description.isEmpty()}"
                                                  class="item-description" th:text="${item.description}">Description</div>
-                                            <div class="text-primary fw-bold" th:text="'€' + ${#numbers.formatDecimal(item.price,1,2)}">€0.00</div>
+                                            <div class="text-primary fw-bold"
+                                                 th:text="${item.startingPriceOnly ? 'from €' : '€'} + ${#numbers.formatDecimal(item.startingPrice,1,2)}">€0.00</div>
+                                            <!-- What can be picked; replaced by the choices once a quantity is set -->
+                                            <div th:if="${item.hasOptions()}" class="item-options-info">
+                                                <span th:if="${item.withExtras}">Extras:</span>
+                                                <th:block th:each="opt, st : ${item.options}">
+                                                    <span class="text-nowrap"><span th:text="${opt.name}">Chicken</span>
+                                                        <span th:text="${item.withExtras ? '+€' : '€'} + ${#numbers.formatDecimal(opt.price,1,2)}">€0.00</span></span><span th:unless="${st.last}"> · </span>
+                                                </th:block>
+                                            </div>
                                             <span th:if="${!item.everyDay and !offDay}" class="badge item-days-badge"
                                                   title="Offered on these days">
                                                 <i class="bi bi-calendar-week"></i>
@@ -564,6 +589,46 @@
                                                 <i class="bi bi-trash"></i>
                                             </button>
                                         </div>
+                                        <!-- One row per dish: its choice or extras (items with options) and a
+                                             comment such as "no onions". The rows are built from the template by
+                                             syncUnits(); data-initial holds what was picked so far, as JSON -->
+                                        <div class="item-units" hidden
+                                             th:classappend="${!item.hasOptions()} ? 'item-units-plain' : (${item.choiceRequired} ? 'item-units-choice' : 'item-units-extras')"
+                                             th:attr="data-item-id=${item.id}, data-initial=${itemUnits[item.id]}">
+                                            <div th:if="${item.hasOptions()}" class="item-units-hint"
+                                                 th:text="${item.choiceRequired} ? 'Choose one for each:' : 'Extras, if you like:'">Choose one for each:</div>
+                                            <div class="item-unit-list"></div>
+                                            <template>
+                                                <div class="item-unit">
+                                                    <span class="item-unit-no"></span>
+                                                    <div class="item-unit-body">
+                                                        <div class="item-unit-options">
+                                                            <th:block th:each="opt : ${item.options}">
+                                                                <input class="btn-check" autocomplete="off"
+                                                                       th:type="${item.choiceRequired} ? 'radio' : 'checkbox'"
+                                                                       th:value="${opt.id}" th:required="${item.choiceRequired}"/>
+                                                                <label class="btn btn-sm item-option-chip">
+                                                                    <span th:text="${item.choiceRequired} ? ${opt.name} : '+ ' + ${opt.name}">Chicken</span>
+                                                                    <span class="item-option-price"
+                                                                          th:text="${item.choiceRequired ? '€' : '+€'} + ${#numbers.formatDecimal(opt.price,1,2)}">€0.00</span>
+                                                                </label>
+                                                            </th:block>
+                                                            <button type="button" class="item-unit-comment-btn"
+                                                                    title="Add a comment for this one, e.g. no onions">
+                                                                <i class="bi bi-chat-left-text"></i> Comment
+                                                            </button>
+                                                        </div>
+                                                        <input type="text" class="form-control form-control-sm item-unit-comment" hidden
+                                                               th:maxlength="${T(com.nameapp.model.SelectionItem).MAX_COMMENT_LENGTH}"
+                                                               placeholder="Comment, e.g. no onions" aria-label="Comment for this one"/>
+                                                    </div>
+                                                    <button type="button" class="item-unit-remove"
+                                                            title="Remove this one" aria-label="Remove this one">
+                                                        <i class="bi bi-x-lg"></i>
+                                                    </button>
+                                                </div>
+                                            </template>
+                                        </div>
                                     </div>
                                 </div>
                             </div>
@@ -585,7 +650,7 @@
                         </button>
                         <button th:if="${!menuItems.empty and order.status.name() == 'ORDERED'}"
                                 type="button" class="btn btn-warning"
-                                data-bs-toggle="modal" data-bs-target="#confirmSelectionModal">
+                                onclick="openConfirmSelection()">
                             <i class="bi bi-check-lg"></i> Save My Selection
                         </button>
                     </form>
@@ -609,7 +674,8 @@
                                 class="list-group-item d-flex align-items-center gap-2 flex-wrap">
                                 <div class="flex-grow-1" style="min-width: 0">
                                     <span class="fw-semibold" th:text="${item.name}">Item</span>
-                                    <span class="text-muted small ms-1" th:text="'€' + ${#numbers.formatDecimal(item.price,1,2)}">€0.00</span>
+                                    <span class="text-muted small ms-1"
+                                          th:text="${item.startingPriceOnly ? 'from €' : '€'} + ${#numbers.formatDecimal(item.startingPrice,1,2)}">€0.00</span>
                                     <span class="badge item-days-badge ms-1">
                                         <i class="bi bi-calendar-week"></i>
                                         <span th:text="${item.availableDaysLabel}">Tue</span>
@@ -645,10 +711,13 @@
                         <ul th:if="${mySelection != null}" class="list-unstyled mb-0">
                             <li th:each="si : ${mySelection.items}" class="d-flex justify-content-between py-1 border-bottom">
                                 <span>
-                                    <span th:text="${si.quantity} + 'x ' + ${si.item.name}">Item</span>
+                                    <span th:text="${si.quantity} + 'x ' + ${si.displayName}">Item</span>
                                     <span th:replace="~{fragments/weekdays :: offDayTag(${si.item}, ${offDayItemIds}, ${orderDayName})}"></span>
+                                    <span th:if="${si.comment != null}" class="dish-comment">
+                                        <i class="bi bi-chat-left-text"></i> <span th:text="${si.comment}">no onions</span>
+                                    </span>
                                 </span>
-                                <span class="fw-semibold" th:text="'€' + ${#numbers.formatDecimal(lineTotals[si.id],1,2)}">€0.00</span>
+                                <span class="fw-semibold text-nowrap ms-2" th:text="'€' + ${#numbers.formatDecimal(si.lineTotal,1,2)}">€0.00</span>
                             </li>
                         </ul>
                     </div>
@@ -679,7 +748,7 @@
                 <ul class="offday-alert-list small">
                     <li th:each="si : ${offDayPicks}">
                         <strong th:text="${si.selection.user.id == user.id} ? 'You' : ${si.selection.user.name}">Name</strong>:
-                        <span th:text="${si.quantity} + 'x ' + ${si.item.name}">1x Item</span>
+                        <span th:text="${si.quantity} + 'x ' + ${si.displayName}">1x Item</span>
                         <span th:replace="~{fragments/weekdays :: offDayTag(${si.item}, ${offDayItemIds}, ${orderDayName})}"></span>
                     </li>
                 </ul>
@@ -705,10 +774,13 @@
                         <div th:each="si : ${mySelection.items}"
                              class="d-flex justify-content-between small mb-1">
                             <span>
-                                <span th:text="${si.quantity} + 'x ' + ${si.item.name}">Item</span>
+                                <span th:text="${si.quantity} + 'x ' + ${si.displayName}">Item</span>
                                 <span th:replace="~{fragments/weekdays :: offDayTag(${si.item}, ${offDayItemIds}, ${orderDayName})}"></span>
+                                <span th:if="${si.comment != null}" class="dish-comment">
+                                    <i class="bi bi-chat-left-text"></i> <span th:text="${si.comment}">no onions</span>
+                                </span>
                             </span>
-                            <span th:text="'€' + ${#numbers.formatDecimal(si.item.price.multiply(new java.math.BigDecimal(si.quantity)),1,2)}">€0</span>
+                            <span class="text-nowrap ms-2" th:text="'€' + ${#numbers.formatDecimal(si.lineTotal,1,2)}">€0</span>
                         </div>
                         <div class="d-flex justify-content-between small border-top mt-2 pt-2">
                             <span class="text-muted">Subtotal</span>
@@ -881,7 +953,7 @@
                                th:text="${myNote == null} ? 'Your note' : 'Edit your note'">Your note</label>
                         <textarea id="noteText" name="text" class="form-control form-control-sm" rows="3"
                                   th:maxlength="${noteMaxLength}"
-                                  placeholder="e.g. no onions on my pizza, I'll pay cash on Friday …"
+                                  placeholder="e.g. I'll pay cash on Friday, I'll pick it up myself …"
                                   th:text="${myNote != null} ? ${myNote.text} : ''"></textarea>
                         <div class="form-check mt-2 mb-0">
                             <input class="form-check-input" type="checkbox" name="publicNote" value="true"
@@ -931,9 +1003,12 @@
                             <div>
                                 <div class="fw-semibold small" th:text="${sel.user.name}">Name</div>
                                 <div th:each="si : ${sel.items}" style="font-size:11px" class="text-muted">
-                                    <span th:text="${si.quantity} + 'x ' + ${si.item.name}">item</span>
-                                    <span th:text="'– €' + ${#numbers.formatDecimal(allLineTotals[si.id],1,2)}">€0</span>
+                                    <span th:text="${si.quantity} + 'x ' + ${si.displayName}">item</span>
+                                    <span th:text="'– €' + ${#numbers.formatDecimal(si.lineTotal,1,2)}">€0</span>
                                     <span th:replace="~{fragments/weekdays :: offDayTag(${si.item}, ${offDayItemIds}, ${orderDayName})}"></span>
+                                    <span th:if="${si.comment != null}" class="dish-comment">
+                                        <i class="bi bi-chat-left-text"></i> <span th:text="${si.comment}">no onions</span>
+                                    </span>
                                 </div>
                                 <div th:if="${!order.splitOrder and sel.items.empty}" style="font-size:11px" class="text-muted">No items</div>
                             </div>
@@ -1222,11 +1297,11 @@
                     </div>
                 </div>
 
-                <div th:if="${phoneOrderQuantities.empty}" class="text-muted text-center py-3">
+                <div th:if="${phoneOrderLines.empty}" class="text-muted text-center py-3">
                     <i class="bi bi-basket2"></i> No items ordered yet.
                 </div>
 
-                <table th:if="${!phoneOrderQuantities.empty}"
+                <table th:if="${!phoneOrderLines.empty}"
                        class="table table-hover mb-0">
                     <thead class="table-light">
                     <tr>
@@ -1237,23 +1312,28 @@
                     </tr>
                     </thead>
                     <tbody>
-                    <tr th:each="entry : ${phoneOrderQuantities}"
-                        th:classappend="${offDayPickers.containsKey(entry.key)} ? 'offday-row'">
+                    <tr th:each="line : ${phoneOrderLines}"
+                        th:classappend="${offDayPickers.containsKey(line.item.id)} ? 'offday-row'">
                         <td>
-                            <span th:text="${phoneOrderNames[entry.key]}">Item</span>
-                            <span th:if="${offDayPickers.containsKey(entry.key)}"
-                                  th:replace="~{fragments/weekdays :: offDayTag(${phoneOrderItems[entry.key]}, ${offDayItemIds}, ${orderDayName})}"></span>
-                            <span th:if="${phoneOrderCategories[entry.key] != null}"
-                                  class="d-block small text-muted" th:text="${phoneOrderCategories[entry.key]}">Lunch menu</span>
-                            <div th:if="${offDayPickers.containsKey(entry.key)}" class="offday-pickers"
-                                 th:text="'Picked by ' + ${offDayPickers[entry.key]}">Picked by Anna</div>
+                            <span th:text="${line.name}">Item</span>
+                            <span th:if="${offDayPickers.containsKey(line.item.id)}"
+                                  th:replace="~{fragments/weekdays :: offDayTag(${line.item}, ${offDayItemIds}, ${orderDayName})}"></span>
+                            <span th:if="${line.category != null}"
+                                  class="phone-order-category" th:text="${line.category}">Lunch menu</span>
+                            <!-- The wish has to be said on the phone, so it stands out -->
+                            <span th:if="${line.comment != null}" class="phone-order-comment">
+                                <i class="bi bi-chat-left-text-fill" aria-hidden="true"></i>
+                                <span th:text="${line.comment}">no onions</span>
+                            </span>
+                            <div th:if="${offDayPickers.containsKey(line.item.id)}" class="offday-pickers"
+                                 th:text="'Picked by ' + ${offDayPickers[line.item.id]}">Picked by Anna</div>
                         </td>
                         <td class="text-center fw-bold text-primary"
-                            th:text="${entry.value}">0</td>
+                            th:text="${line.quantity}">0</td>
                         <td class="text-end"
-                            th:text="'€' + ${#numbers.formatDecimal(phoneOrderPrices[entry.key],1,2)}">€0</td>
+                            th:text="'€' + ${#numbers.formatDecimal(line.unitPrice,1,2)}">€0</td>
                         <td class="text-end fw-semibold"
-                            th:text="'€' + ${#numbers.formatDecimal(phoneOrderLineTotals[entry.key],1,2)}">€0</td>
+                            th:text="'€' + ${#numbers.formatDecimal(line.total,1,2)}">€0</td>
                     </tr>
                     </tbody>
                     <tfoot class="table-light">
@@ -1455,17 +1535,107 @@
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
 <script th:src="@{/js/kaching.js}"></script>
+<script th:src="@{/js/file-size.js}"></script>
+<script th:src="@{/js/item-options.js}"></script>
 <script>
     function changeQty(btn, delta) {
         const input = btn.parentElement.querySelector('.qty-input');
         const newVal = Math.max(0, Math.min(20, parseInt(input.value || 0) + delta));
         input.value = newVal;
+        syncUnits(btn.closest('.item-card'));
     }
 
-    function changeQty(btn, delta) {
-        const input = btn.parentElement.querySelector('.qty-input');
-        const newVal = Math.max(0, Math.min(20, parseInt(input.value || 0) + delta));
-        input.value = newVal;
+    // One row per dish (quantity): its choice or extras for items with options, and a
+    // comment. The fields are named opt_<item>_<n> and comment_<item>_<n> for dish n,
+    // which is what the server reads.
+    function syncUnits(card) {
+        const box = card && card.querySelector('.item-units');
+        if (!box) return;
+        const qty = Math.max(0, Math.min(20, parseInt(card.querySelector('.qty-input').value, 10) || 0));
+        const list = box.querySelector('.item-unit-list');
+        const template = box.querySelector('template');
+        while (list.children.length < qty) list.appendChild(template.content.firstElementChild.cloneNode(true));
+        while (list.children.length > qty) list.lastElementChild.remove();
+        box.hidden = qty === 0;
+        card.classList.toggle('has-units', qty > 0);
+        renumberUnits(box);
+    }
+
+    function renumberUnits(box) {
+        const itemId = box.dataset.itemId;
+        const units = box.querySelectorAll('.item-unit');
+        units.forEach(function (unit, n) {
+            unit.querySelector('.item-unit-no').textContent = units.length > 1 ? (n + 1) + '.' : '';
+            unit.querySelectorAll('input.btn-check').forEach(function (input) {
+                input.name = 'opt_' + itemId + '_' + n;
+                input.id = 'opt_' + itemId + '_' + n + '_' + input.value;
+                input.nextElementSibling.htmlFor = input.id;
+            });
+            unit.querySelector('.item-unit-comment').name = 'comment_' + itemId + '_' + n;
+        });
+    }
+
+    // The comment field shows up when asked for (or when there is a comment already)
+    // and folds back into the button when left empty
+    function showComment(unit, focus) {
+        const input = unit.querySelector('.item-unit-comment');
+        input.hidden = false;
+        unit.querySelector('.item-unit-comment-btn').hidden = true;
+        if (focus) input.focus();
+    }
+
+    document.querySelectorAll('.item-units').forEach(function (box) {
+        const card = box.closest('.item-card');
+        syncUnits(card);
+        // Per dish: o = ids of the picked options, c = comment
+        let initial = [];
+        try { initial = JSON.parse(box.dataset.initial || '[]'); } catch (e) { /* nothing picked yet */ }
+        box.querySelectorAll('.item-unit').forEach(function (unit, n) {
+            const dish = initial[n] || {};
+            (dish.o || []).forEach(function (optionId) {
+                const input = unit.querySelector('input.btn-check[value="' + optionId + '"]');
+                if (input) input.checked = true;
+            });
+            if (dish.c) {
+                unit.querySelector('.item-unit-comment').value = dish.c;
+                showComment(unit, false);
+            }
+        });
+        card.querySelector('.qty-input').addEventListener('input', function () { syncUnits(card); });
+        // Removing one particular dish (e.g. the beef curry, not the chicken one)
+        box.addEventListener('click', function (e) {
+            const commentBtn = e.target.closest('.item-unit-comment-btn');
+            if (commentBtn) {
+                showComment(commentBtn.closest('.item-unit'), true);
+                return;
+            }
+            const remove = e.target.closest('.item-unit-remove');
+            if (!remove) return;
+            remove.closest('.item-unit').remove();
+            card.querySelector('.qty-input').value = box.querySelectorAll('.item-unit').length;
+            syncUnits(card);
+        });
+        box.addEventListener('focusout', function (e) {
+            const input = e.target.closest('.item-unit-comment');
+            if (!input || input.value.trim() !== '') return;
+            input.hidden = true;
+            input.closest('.item-unit').querySelector('.item-unit-comment-btn').hidden = false;
+        });
+
+    });
+
+    // Highlight dishes still missing their choice once saving was tried
+    const selectionFormEl = document.getElementById('selectionForm');
+    if (selectionFormEl) {
+        selectionFormEl.addEventListener('invalid', function () {
+            selectionFormEl.classList.add('was-validated');
+        }, true);
+    }
+
+    // Order already placed: check the choices first, then ask before saving
+    function openConfirmSelection() {
+        if (!selectionFormEl.reportValidity()) return;
+        bootstrap.Modal.getOrCreateInstance(document.getElementById('confirmSelectionModal')).show();
     }
 
     function deleteItem(btn) {
@@ -1543,22 +1713,6 @@
     itemImageModalEl.addEventListener('hidden.bs.modal', function () {
         if (!itemImageModalEl.classList.contains('show')) itemImageImg.removeAttribute('src');
     });
-
-    function checkFileSize(input, maxMB) {
-        const error = document.getElementById('fileSizeError');
-        const submitBtn = input.closest('form').querySelector('button[type="submit"]');
-        if (input.files.length > 0) {
-            const sizeMB = input.files[0].size / (1024 * 1024);
-            if (sizeMB > maxMB) {
-                error.style.display = 'block';
-                input.value = '';
-                if (submitBtn) submitBtn.disabled = true;
-            } else {
-                error.style.display = 'none';
-                if (submitBtn) submitBtn.disabled = false;
-            }
-        }
-    }
 
     // Cost split without a total: total = price per person × participants
     const pricePerPersonInput = document.getElementById('pricePerPerson');

@@ -108,10 +108,12 @@ FoodOrder ──── 1:n ──► UserOrderSelection ──── 1:n ──�
   │                                                       │
   │ n:1                                               n:1 │
   ▼                                                       ▼
-ItemList ──── 1:n ──────────────────────────────────► Item
+ItemList ──── 1:n ──────────────────────────────────► Item ──── 1:n ──► ItemOption
   │                                                   │
   ├─── 1:n ──► ItemCategory ◄─────────────────────────┘   (Kategorie, optional: „Mittagsmenü“, „Pizza“)
   └─── 1:n ──► MenuAttachment  (Speisekarte: PDF, Bild oder Link)
+
+SelectionItem ──── n:m ──► ItemOption   (gewählte Option bzw. Extras)
 
 FoodOrder ──── 1:n ──► OrderNote ◄── n:1 ──── AppUser   (höchstens eine Notiz pro Nutzer und Bestellung)
 ```
@@ -198,12 +200,27 @@ Die Original-Speisekarte des Restaurants zu einer Menüliste (Tabelle `menu_atta
 |------------|-----------|--------------------------------------------|
 | `id`       | Long (PK) |                                            |
 | `name`     | String    | Bezeichnung des Gerichts                   |
-| `price`    | BigDecimal| Preis in Euro                              |
+| `price`    | BigDecimal| Grundpreis in Euro; `null` bei Artikeln, bei denen eine Option gewählt werden muss (der Preis kommt dann von der Option) |
 | `description` | String | Optionale Beschreibung, z. B. Zutaten (max. 500 Zeichen) |
 | `imageUrl` | String    | Bild-URL oder Pfad zu hochgeladenem Bild   |
 | `availableDays` | String | Wochentage, an denen der Artikel angeboten wird, z. B. `MONDAY,TUESDAY`; `null` = jeden Tag (auch für alle Artikel von vor 1.14.0). Lesen/Schreiben über `getAvailableDaySet()` / `setAvailableDaySet()`, Hilfsklasse `Weekdays` |
 | `itemList` | ItemList  | Zugehörige Menüliste                       |
+| `options`  | List<ItemOption> | Extras oder Auswahlmöglichkeiten, sortiert nach `position` |
 | `category` | ItemCategory | Kategorie der Liste, unter der der Artikel steht; `null` = keine (auch für alle Artikel von vor der Einführung) |
+
+Hilfsmethoden: `isChoiceRequired()` (kein Grundpreis, aber Optionen), `isWithExtras()` (Grundpreis und Optionen), `getBasePrice()` (Grundpreis oder 0), `getStartingPrice()` (Grundpreis bzw. günstigste Option, angezeigt als „from €…“, wenn die Optionen unterschiedlich kosten: `isStartingPriceOnly()`).
+
+### ItemOption
+
+Etwas, das zu einem Artikel gewählt wird. Was der Preis bedeutet, hängt vom Artikel ab (siehe *Extras und Auswahl* in Abschnitt 7):
+
+| Feld       | Typ        | Beschreibung                                         |
+|------------|------------|------------------------------------------------------|
+| `id`       | Long (PK)  |                                                      |
+| `name`     | String     | Bezeichnung, z. B. „Hähnchen“ (max. 100 Zeichen)     |
+| `price`    | BigDecimal | Artikel mit Grundpreis: Aufpreis; ohne Grundpreis: voller Preis |
+| `position` | int        | Reihenfolge der Anzeige                              |
+| `item`     | Item       | Zugehöriger Artikel                                  |
 
 ### UserOrderSelection
 
@@ -219,7 +236,7 @@ Verknüpft einen Nutzer mit einer Bestellung und enthält seine Artikelauswahl s
 | `markedPaidByOwner` | boolean        | Ersteller hat Zahlung bestätigt                    |
 | `paymentMethod`     | PaymentMethod  | CASH, PAYPAL oder WERO                             |
 
-`getSubtotal()` berechnet die Summe aller `(Preis × Menge)` der Artikel.
+`getSubtotal()` berechnet die Summe aller Zeilensummen (`SelectionItem.getLineTotal()`).
 
 ### Contact
 
@@ -242,6 +259,10 @@ Eintrag im Kontaktbuch (z. B. Restaurant oder Lieferdienst). Unabhängig von den
 | `selection` | UserOrderSelection   | Zugehörige Auswahl        |
 | `item`      | Item                 | Ausgewähltes Gericht      |
 | `quantity`  | int                  | Bestellte Menge           |
+| `options`   | Set<ItemOption>      | Gewählte Option bzw. Extras (Tabelle `selection_item_option`); leer bei Artikeln ohne Optionen |
+| `comment`   | String (max. 200)    | Wunsch zu diesem Gericht, z. B. „ohne Zwiebeln“; `null` = keiner |
+
+Eine Zeile steht für eine Sorte Gericht: Zwei Currys mit Hähnchen sind eine Zeile mit Menge 2, ein Curry mit Hähnchen und eins mit Tofu zwei Zeilen, ebenso ein Döner ohne Zwiebeln und einer ohne Kommentar. `normalizeComment()` fasst Leerraum zusammen, kürzt auf 200 Zeichen und macht aus Leerem `null`. `getUnitPrice()` = Grundpreis (oder 0) + Preise der gewählten Optionen, `getLineTotal()` = Stückpreis × Menge, `getDisplayName()` = Name wie am Telefon: „Rot-Curry (Hähnchen)“ bzw. „Gemischter Salat + Hähnchen + Lachs“.
 
 ### OrderNote
 
@@ -385,9 +406,9 @@ Artikel hinzufügen, bearbeiten, löschen und Listen umbenennen darf nur der Ers
 |---------|---------------------------------------------------------|-------------------------------------|
 | GET     | `/orders/itemlists`                                     | Alle Menülisten auflisten + Sichtbarkeit umschalten (versteckte Seite, nirgends verlinkt) |
 | POST    | `/orders/itemlists/{listId}/visibility`                 | Menüliste ein-/ausblenden           |
-| POST    | `/orders/itemlist/{listId}/items/add`                   | Artikel hinzufügen (`name`, `price`, optional `description`, `days` = Wochentage, `categoryId`, Bild) |
+| POST    | `/orders/itemlist/{listId}/items/add`                   | Artikel hinzufügen (`name`, `price` (leer = Preis kommt von der Option), optional `description`, `days` = Wochentage, `categoryId`, Bild, Optionen als parallele Listen `optionId`/`optionName`/`optionPrice`) |
 | GET     | `/orders/itemlist/{listId}/items/{itemId}/edit`         | Artikel bearbeiten (Formular)       |
-| POST    | `/orders/itemlist/{listId}/items/{itemId}/edit`         | Artikel aktualisieren (Felder wie beim Hinzufügen) |
+| POST    | `/orders/itemlist/{listId}/items/{itemId}/edit`         | Artikel aktualisieren (Felder wie beim Hinzufügen; `optionId` der bestehenden Optionen) |
 | POST    | `/orders/itemlist/{listId}/items/{itemId}/delete`       | Artikel löschen (nur wenn unbestellt)|
 | POST    | `/orders/itemlist/{listId}/rename`                      | Menüliste umbenennen                |
 
@@ -485,7 +506,7 @@ ARCHIVED
    - Beim direkten Anlegen einer neuen Liste steuert eine Checkbox „Diese Artikelliste nächstes Mal verwenden" (vorausgewählt, aber abwählbar), ob die Liste für zukünftige Bestellungen sichtbar bleibt.
    - Mit „Fill it from a menu right away" geht es nach dem Anlegen direkt zum Menü-Import für die neue Liste.
    - Bei Listen mit tagesabhängigen Artikeln zeigt ein Badge, wie viele Artikel es am gewählten Datum gibt („4 on Monday“).
-2. **Teilnehmer wählen Speisen** — Jeder Nutzer wählt Menüpositionen mit Mengen aus, und zwar aus dem Angebot des Wochentags der Bestellung (siehe *Tagesabhängige Menüs*). Die Auswahl wird als `UserOrderSelection` mit `SelectionItem`-Einträgen gespeichert.
+2. **Teilnehmer wählen Speisen** — Jeder Nutzer wählt Menüpositionen mit Mengen aus, und zwar aus dem Angebot des Wochentags der Bestellung (siehe *Tagesabhängige Menüs*), bei Artikeln mit Optionen pro Gericht auch die Auswahl bzw. Extras (siehe *Extras und Auswahl*). Die Auswahl wird als `UserOrderSelection` mit `SelectionItem`-Einträgen gespeichert.
 3. **Als bestellt markieren** (ORDERED) — Ersteller gibt an, wer telefonisch bestellt hat. Nutzer sehen eine Warnung, wenn sie danach noch ihre Auswahl ändern.
 4. **Bestellung schließen** (CLOSED) — Ersteller gibt optional das Gesamttrinkgeld **oder** den insgesamt bezahlten Betrag ein (das jeweils andere Feld wird berechnet: Trinkgeld = Gesamtbetrag − Bestellsumme) und kann „Paid By" sowie PayPal- und Wero-Link ergänzen oder korrigieren. Das Trinkgeld wird gleichmäßig auf alle Teilnehmer mit mindestens einem Artikel aufgeteilt.
 5. **Zahlungen verwalten** — Nutzer markieren sich selbst als bezahlt; Ersteller kann Zahlungen bestätigen oder widerrufen. In „All Participants“ fällt bei geschlossenen oder archivierten Bestellungen auf, wer noch zahlen muss: hellrote Zeile mit rotem Balken links, Betrag in Rot und rotes Badge „UNPAID“ (`.participant-unpaid` in `dashboard.css`). Zeilen ohne Artikel bei einer normalen Bestellung schulden nichts und behalten das graue Badge, ebenso alle Zeilen, solange die Bestellung noch offen oder bestellt ist.
@@ -537,6 +558,40 @@ Eine Menüliste lässt sich in Kategorien gliedern, etwa „Mittagsmenü“ und 
 - **Artikel:** „Add Item“ und die Bearbeiten-Seite haben eine Auswahl „Category“, sobald die Liste Kategorien hat.
 - **Telefonbestellung:** Die Zeilen stehen in Kategorie-Reihenfolge, unter dem Namen steht die Kategorie (z. B. „Mittagsmenü“), damit am Telefon klar ist, von welcher Karte ein Gericht ist.
 - Kategorien gehören zur Liste: Wer die Liste eines anderen für seine Bestellung nutzt, sieht die Gruppierung, kann sie aber nicht ändern. Höchstens 50 Kategorien pro Liste.
+
+### Extras und Auswahl
+
+Ein Artikel kann Optionen haben (`ItemOption`, im Artikelformular unter „Options“ als Zeilen aus Name und Preis). Ob der Artikel einen Grundpreis hat, entscheidet, was sie bedeuten:
+
+| Artikel | Optionen sind | Pro Gericht | Beispiel |
+|---------|---------------|-------------|----------|
+| **mit** Grundpreis | Extras, Preis = Aufpreis | beliebig viele (auch keins) | Gemischter Salat €7, + Hähnchen €3, + Lachs €5 |
+| **ohne** Grundpreis | Auswahl, Preis = voller Preis | genau eine (Pflicht) | Rot-Curry mit Reis: Hähnchen €11.50, Rind €13.50, Tofu €10.00 |
+
+- **Bestellseite:** Unter dem Artikel stehen die Optionen mit Preisen; Artikel mit Auswahl zeigen „from €…“ (günstigste Option). Sobald eine Menge gesetzt ist, erscheint pro Gericht eine Zeile mit Knöpfen (Auswahl: Radio, Extras: Checkboxen) und dem Knopf „Comment“ (siehe *Kommentare pro Gericht*); jede Zeile lässt sich mit × einzeln entfernen. Fehlt bei einem Gericht die Auswahl, blockiert der Browser das Speichern und markiert die Zeile rot.
+- **Formularfelder:** `qty_<item>` = Anzahl Gerichte, `opt_<item>_<n>` = gewählte Option(en) für Gericht `n` (ab 0), `comment_<item>_<n>` = Kommentar zu Gericht `n`. Der Server (`OrderService.saveSelection` → `linesFor`) prüft, dass Artikel ohne Grundpreis pro Gericht genau eine eigene Option haben (sonst `InvalidSelectionException`, Hinweis auf der Seite, nichts gespeichert), ignoriert Optionen anderer Artikel und fasst gleiche Gerichte zu einer Zeile mit Menge zusammen. Was gewählt war, steht beim Neuladen als JSON in `data-initial` (Model `itemUnits`).
+- **Telefonbestellung:** `OrderService.getOrderLines` zählt gleiche Gerichte über alle Teilnehmer zusammen („2× Rot-Curry mit Reis (Hähnchen)“), in der Reihenfolge der Kategorien (siehe oben); jede Variante steht in einer eigenen Zeile mit Kategorie und ggf. „Picked by …“.
+- **Bearbeiten:** Ohne Preis und ohne Optionen lässt sich ein Artikel nicht speichern (`OrderService.checkItem`). Wurde der Artikel schon bestellt, kann er nicht mehr zwischen „mit Grundpreis“ und „ohne“ wechseln, weil sich sonst die Preise bestehender Bestellungen ändern würden (Feld gesperrt; der Server lehnt es mit `InvalidItemException` ab). Bestellte Optionen lassen sich umbenennen und neu bepreisen, aber nicht entfernen (Schloss statt ×). Wie beim Grundpreis gelten Preisänderungen auch für bestehende Bestellungen und müssen deshalb bestätigt werden (siehe *Neue Preise für bestellte Artikel*).
+- **Datenbank:** Die Tabellen `item_option` und `selection_item_option` legt Hibernate an; `DatabaseMigration` erlaubt `NULL` in `item.price`.
+- Der Menü-Import erkennt keine Optionen; sie werden nach dem Import im Artikelformular ergänzt.
+
+### Kommentare pro Gericht
+
+Jedes Gericht einer Auswahl kann einen eigenen Kommentar für die Küche haben (`SelectionItem.comment`), z. B. drei Döner mit Kalbfleisch: der erste „ohne Zwiebeln“, der zweite „ohne Tomaten“, der dritte ohne Anmerkung.
+
+- **Bestellseite:** Sobald eine Menge gesetzt ist, steht jedes Gericht in einer eigenen Zeile, auch bei Artikeln ohne Optionen. „Comment“ blendet das Eingabefeld ein; ein leer gelassenes Feld verschwindet beim Verlassen wieder. Kommentare werden beim Neuladen wieder eingesetzt (`itemUnits`: pro Gericht `{"o": [Options-IDs], "c": "Kommentar"}`).
+- **Speichern:** `OrderController.saveSelection` baut pro Artikel eine Liste von `OrderService.Dish` (Options-IDs + Kommentar). `linesFor` fasst Gerichte mit gleichen Optionen **und** gleichem Kommentar (nach `normalizeComment`) zu einer Zeile zusammen; drei verschiedene Wünsche ergeben drei Zeilen mit Menge 1.
+- **Anzeige:** Der Kommentar steht mit Sprechblase unter dem Gericht in „Your Order“, „My Summary“ und „All Participants“. In der Telefonbestellung ist er hervorgehoben (`.phone-order-comment`: fett, Rahmen in der Akzentfarbe des Themes), damit er beim Anruf nicht untergeht; die Kategorie darüber ist bewusst blass (`.phone-order-category`). `getOrderLines` zählt dort gleiche Gerichte mit gleichem Kommentar über alle Teilnehmer zusammen; Gerichte ohne Kommentar stehen vor denen mit.
+- **Abgrenzung:** Notizen (siehe *Notizen*) gelten für die ganze Bestellung, Kommentare für ein einzelnes Gericht.
+
+### Neue Preise für bestellte Artikel
+
+Ändert sich der Preis eines Artikels oder einer Option, die schon jemand bestellt hat, ändern sich auch die Summen bestehender Bestellungen, die Zahlungen und die Statistik. Deshalb muss so eine Änderung bestätigt werden:
+
+1. **Erkennen:** Im Formular tragen Grundpreis und bestellte Optionen ihren alten Preis in `data-original`. Weicht beim Speichern ein Betrag (auf den Cent) davon ab, hält das Skript in `item-edit.html` das Absenden an.
+2. **Mit Blut unterschreiben:** Ein Dialog listet die geänderten Preise (alt → neu) und sagt, wie viele Gerichte in wie vielen Bestellungen betroffen sind, davon wie viele schon abgeschlossen (`OrderService.getItemUsage` → `ItemUsage`). „🩸 Sign“ wird erst aktiv, wenn der eigene Name im Unterschriftsfeld steht (Groß-/Kleinschreibung egal).
+3. **Wirklich sicher?** Ein zweiter Dialog fragt noch einmal nach. Erst „Yes, I know what I'm doing“ setzt das versteckte Feld `priceChangeConfirmed=true` und speichert. „Save with the old prices“ setzt die alten Preise wieder ein und speichert den Rest.
+4. **Server:** `OrderService.updateItem` prüft mit `changesOrderedPrices` (Grundpreis oder Preis einer bestellten Option per `compareTo` geändert) und lehnt ohne Bestätigung mit `InvalidItemException` ab. Umbenennen, neue Optionen und Preise nie bestellter Optionen brauchen keine Unterschrift.
 
 ### Menü-Import
 
@@ -676,7 +731,7 @@ Ein Jahresrückblick im Story-Format (wie Spotify Wrapped): Folien zum Durchtipp
 | Trinkgeld gesamt | Summe `tipAmount` der Artikelbestellungen |
 | Ø Trinkgeld pro Bestellung | Trinkgeld gesamt ÷ Anzahl Artikelbestellungen (auch die ohne Trinkgeld), dazu der Anteil am Artikelwert in Prozent |
 | Personen | Anzahl verschiedener Teilnehmer |
-| Beliebteste Gerichte | Top 3 nach Menge. Artikel mit gleichem Namen (ohne Beachtung der Groß-/Kleinschreibung) werden über Menülisten hinweg zusammengezählt; dazu das Restaurant, aus dem das Gericht am häufigsten kam |
+| Beliebteste Gerichte | Top 3 nach Menge. Artikel mit gleichem Namen (ohne Beachtung der Groß-/Kleinschreibung) werden über Menülisten hinweg zusammengezählt, ebenso alle Varianten eines Artikels (Optionen, Kommentare). Zum ersten Platz das Restaurant, aus dem das Gericht am häufigsten kam, und bei Artikeln mit Optionen die häufigste Variante („usually with Kalbfleisch“, bei Extras z. B. „Chicken and Salmon“); wurde das Gericht meist ohne Extras bestellt, entfällt sie |
 | Lieblingsrestaurant, stärkster Wochentag | nach Anzahl Bestellungen (`placeName` bzw. `orderDate`) |
 | Größte Runde | Bestellung mit den meisten Teilnehmern |
 
@@ -803,10 +858,13 @@ Unit-Tests für Wochentage, Kategorien (Gruppierung, Anlegen, Verschieben, Lösc
 Yatta-Yam-Yam/
 ├── pom.xml
 ├── src/test/java/com/nameapp/              # Unit-Tests (mvn test)
+│   ├── model/ItemOptionsTest.java          # Preise und Namen mit Extras und Auswahl
 │   ├── model/WeekdaysTest.java
 │   ├── model/MenuSectionTest.java
 │   ├── service/ItemCategoryServiceTest.java
 │   ├── service/MenuAttachmentServiceTest.java
+│   ├── service/OrderServiceOptionsTest.java # Auswahl und Kommentare speichern, Telefonbestellung, Artikel- und Preisprüfung
+│   ├── service/WrappedVariantTest.java     # Wrapped: Top-Gerichte mit häufigster Variante
 │   └── service/menuimport/                 # Preise, Textparser, Adressprüfung, Claude-Anfrage, Kategorien im Import
 └── src/main/
     ├── java/com/nameapp/
@@ -835,11 +893,12 @@ Yatta-Yam-Yam/
     │   │   ├── Item.java                     # Einzelner Menüartikel
     │   │   ├── ItemCategory.java             # Kategorie einer Liste („Mittagsmenü“) mit Hinweis und Reihenfolge
     │   │   ├── ItemList.java                 # Menüliste (Sammlung von Items)
+    │   │   ├── ItemOption.java               # Extra (mit Grundpreis) oder Auswahl (ohne) eines Artikels
     │   │   ├── MenuAttachment.java           # Hinterlegte Speisekarte: PDF, Bild oder Link
     │   │   ├── MenuSection.java              # Artikel nach Kategorie gruppiert (Anzeige, keine Entität)
     │   │   ├── OrderNote.java                # Notiz eines Nutzers zu einer Bestellung (privat oder öffentlich)
     │   │   ├── PaymentEvent.java             # Änderung des Zahlungsstatus (für „Last transactions“)
-    │   │   ├── SelectionItem.java            # Verbindet UserOrderSelection mit Item + Menge
+    │   │   ├── SelectionItem.java            # Verbindet UserOrderSelection mit Item + gewählten Optionen + Kommentar + Menge
     │   │   ├── UserOrderSelection.java       # Nutzerauswahl für eine Bestellung
     │   │   └── Weekdays.java                 # Wochentage eines Artikels: speichern, lesen, „Mon–Fri“
     │   ├── repository/
@@ -905,9 +964,11 @@ Yatta-Yam-Yam/
         │   └── js/
         │       ├── christmas.js              # Weihnachts-Besucher: Weihnachtsmann und Rentiere
         │       ├── easter.js                 # Oster-Besucher: Osterhase und Küken
+        │       ├── file-size.js              # checkFileSize(): warnt vor zu großen Bildern vor dem Hochladen
         │       ├── garlic.js                 # Knoblauch-Besucher: Knolle, Fledermaus, Vampir
         │       ├── gta.js                    # GTA-Besucher: Verfolgungsjagd, Hubschrauber, Speedboot, Flamingo, Geldsack
         │       ├── halloween.js              # Halloween-Besucher: Hexe, Skelett, Gespenst, Spinne, Katze
+        │       ├── item-options.js           # Optionen im Artikelformular: Zeilen hinzufügen/entfernen, Hinweise, Prüfung
         │       ├── kaching.js                # Ka-ching! beim Bestätigen einer Zahlung: Münzregen, Münzhaufen bei Bar, PAID-Stempel
         │       ├── mario.js                  # Mario-Besucher: Pixel-Koch, Brokkoli, Vogel mit Pizza, Ziegelblock
         │       ├── money.js                  # Money-Besucher: geflügelte Scheine, Sparschwein, rollende Münze, Münze an der Schnur, leeres Portemonnaie
@@ -938,7 +999,7 @@ Yatta-Yam-Yam/
             ├── order-detail.html             # Bestelldetail & Artikelauswahl
             ├── order-edit.html               # Bestellung bearbeiten
             ├── order-close.html              # Bestellung schließen
-            ├── item-edit.html                # Artikel bearbeiten (inkl. Beschreibung und Wochentage)
+            ├── item-edit.html                # Artikel bearbeiten (inkl. Beschreibung, Wochentage, Optionen, Unterschrift bei neuen Preisen)
             ├── menu-import.html              # Menü-Import: Quelle wählen, Ergebnis prüfen
             ├── contacts.html                 # Kontaktbuch (Liste mit Standortfilter)
             ├── contact-edit.html             # Kontakt anlegen / bearbeiten
@@ -951,6 +1012,7 @@ Yatta-Yam-Yam/
             ├── wrapped.html                  # Jahresrückblick „Wrapped“ (Story-Folien eines Jahres)
             ├── wrapped-years.html            # Wrapped: Übersicht aller vergangenen Jahre
             └── fragments/
+                ├── item-options.html         # Optionen eines Artikels bearbeiten (Name + Preis pro Zeile)
                 ├── open-debt-badge.html      # Rotes Badge mit offenem Betrag neben dem Namen
                 ├── payment-calculator.html   # Pop-up „Payment calculator“ auf dem Dashboard
                 ├── payment-method.html       # Badge für eine Zahlungsart (PayPal, Wero, Cash)

@@ -108,10 +108,12 @@ FoodOrder ──── 1:n ──► UserOrderSelection ──── 1:n ──�
   │                                                       │
   │ n:1                                               n:1 │
   ▼                                                       ▼
-ItemList ──── 1:n ──────────────────────────────────► Item
+ItemList ──── 1:n ──────────────────────────────────► Item ──── 1:n ──► ItemOption
   │                                                   │
   ├─── 1:n ──► ItemCategory ◄─────────────────────────┘   (category, optional: "Lunch menu", "Pizza")
   └─── 1:n ──► MenuAttachment  (restaurant menu: PDF, picture or link)
+
+SelectionItem ──── n:m ──► ItemOption   (chosen option or extras)
 
 FoodOrder ──── 1:n ──► OrderNote ◄── n:1 ──── AppUser   (at most one note per user and order)
 ```
@@ -198,12 +200,27 @@ The restaurant's own menu kept with a menu list (table `menu_attachment`), shown
 |------------|------------|-------------------------------------------------|
 | `id`       | Long (PK)  |                                                 |
 | `name`     | String     | Name of the dish                                |
-| `price`    | BigDecimal | Price in euros                                  |
+| `price`    | BigDecimal | Base price in euros; `null` for items where an option has to be chosen (the price then comes from the option) |
 | `description` | String  | Optional description, e.g. ingredients (max. 500 characters) |
 | `imageUrl` | String     | Image URL or path to an uploaded file           |
 | `availableDays` | String | Weekdays the item is offered on, e.g. `MONDAY,TUESDAY`; `null` = every day (also for all items from before 1.14.0). Read/written via `getAvailableDaySet()` / `setAvailableDaySet()`, helper class `Weekdays` |
 | `itemList` | ItemList   | Parent menu list                                |
+| `options`  | List\<ItemOption\> | Extras or choices, sorted by `position`  |
 | `category` | ItemCategory | Category of the list the item is shown under; `null` = none (also for all items from before categories existed) |
+
+Helpers: `isChoiceRequired()` (no base price, but options), `isWithExtras()` (base price and options), `getBasePrice()` (base price or 0), `getStartingPrice()` (base price or the cheapest option, shown as "from €…" when the options cost different amounts: `isStartingPriceOnly()`).
+
+### ItemOption
+
+Something picked with an item. What the price means depends on the item (see *Extras and choices* in section 7):
+
+| Field      | Type       | Description                                          |
+|------------|------------|------------------------------------------------------|
+| `id`       | Long (PK)  |                                                      |
+| `name`     | String     | Name, e.g. "Chicken" (max. 100 characters)           |
+| `price`    | BigDecimal | Item with a base price: surcharge; without one: full price |
+| `position` | int        | Display order                                        |
+| `item`     | Item       | Parent item                                          |
 
 ### UserOrderSelection
 
@@ -219,7 +236,7 @@ Links a user to an order and holds their item choices as well as payment status.
 | `markedPaidByOwner` | boolean              | Creator has confirmed the payment                   |
 | `paymentMethod`     | PaymentMethod        | CASH, PAYPAL, or WERO                               |
 
-`getSubtotal()` calculates the sum of all `(price × quantity)` for the selection's items.
+`getSubtotal()` adds up the line totals of the selection (`SelectionItem.getLineTotal()`).
 
 ### Contact
 
@@ -242,6 +259,10 @@ Contact book entry (e.g. a restaurant or delivery service). Independent of the o
 | `selection` | UserOrderSelection   | Parent selection                   |
 | `item`      | Item                 | Selected dish                      |
 | `quantity`  | int                  | Quantity ordered                   |
+| `options`   | Set\<ItemOption\>    | Chosen option or extras (table `selection_item_option`); empty for items without options |
+| `comment`   | String (max. 200)    | Wish for this dish, e.g. "no onions"; `null` = none |
+
+A line stands for one kind of dish: two curries with chicken are one line with quantity 2, a curry with chicken and one with tofu are two lines, and so are a kebab without onions and one without a comment. `normalizeComment()` collapses whitespace, cuts to 200 characters and turns blanks into `null`. `getUnitPrice()` = base price (or 0) + prices of the picked options, `getLineTotal()` = unit price × quantity, `getDisplayName()` = the name as said on the phone: "Red curry (Chicken)" or "Mixed salad + Chicken + Salmon".
 
 ### OrderNote
 
@@ -385,9 +406,9 @@ Only the list's creator may add, edit or delete items and rename the list; the i
 |--------|---------------------------------------------------------|---------------------------------------|
 | GET    | `/orders/itemlists`                                     | List all menu lists + toggle visibility (hidden page, not linked elsewhere) |
 | POST   | `/orders/itemlists/{listId}/visibility`                 | Show/hide a menu list                 |
-| POST   | `/orders/itemlist/{listId}/items/add`                   | Add item (`name`, `price`, optional `description`, `days` = weekdays, `categoryId`, image) |
+| POST   | `/orders/itemlist/{listId}/items/add`                   | Add item (`name`, `price` (empty = price comes from the option), optional `description`, `days` = weekdays, `categoryId`, image, options as parallel lists `optionId`/`optionName`/`optionPrice`) |
 | GET    | `/orders/itemlist/{listId}/items/{itemId}/edit`         | Edit item (form)                      |
-| POST   | `/orders/itemlist/{listId}/items/{itemId}/edit`         | Update item (same fields as adding)   |
+| POST   | `/orders/itemlist/{listId}/items/{itemId}/edit`         | Update item (same fields as adding; `optionId` of the existing options) |
 | POST   | `/orders/itemlist/{listId}/items/{itemId}/delete`       | Delete item (only if not yet ordered) |
 | POST   | `/orders/itemlist/{listId}/rename`                      | Rename menu list                      |
 
@@ -485,7 +506,7 @@ ARCHIVED
    - When creating a brand-new list inline, a "Use this item list next time" checkbox (preselected, but uncheckable) controls whether the list stays visible for future orders.
    - With "Fill it from a menu right away", creating the order leads straight to the menu import for the new list.
    - For lists with weekday items, a badge shows how many items there are on the chosen date ("4 on Monday").
-2. **Participants select dishes** — Each user picks menu items with quantities, from what is on the menu on the order's weekday (see *Weekday menus*). The selection is saved as a `UserOrderSelection` with `SelectionItem` entries.
+2. **Participants select dishes** — Each user picks menu items with quantities, from what is on the menu on the order's weekday (see *Weekday menus*), and for items with options the choice or extras per dish (see *Extras and choices*). The selection is saved as a `UserOrderSelection` with `SelectionItem` entries.
 3. **Mark as ordered** (ORDERED) — Creator records who called in the order. Users see a warning if they try to change their selection afterwards.
 4. **Close order** (CLOSED) — Creator optionally enters the total tip **or** the total amount paid (the other field is calculated: tip = total paid − order sum) and can fill in or correct "Paid By" as well as the PayPal and Wero links. The tip is split evenly among all participants who have at least one item.
 5. **Manage payments** — Users mark themselves as paid; the creator can confirm or revoke payments. In "All Participants", everyone who still has to pay on a closed or archived order stands out: light red row with a red bar on the left, amount in red and a red "UNPAID" badge (`.participant-unpaid` in `dashboard.css`). Rows without items on a regular order owe nothing and keep the grey badge, as do all rows while the order is still open or ordered.
@@ -537,6 +558,40 @@ A menu list can be divided into categories, e.g. "Lunch menu" and "Menu", or "Pi
 - **Items:** "Add Item" and the edit page get a "Category" select as soon as the list has categories.
 - **Phone order:** the lines follow the order of the categories, with the category under the name (e.g. "Lunch menu"), so it's clear on the phone which menu a dish is from.
 - Categories belong to the list: someone using another person's list for their order sees the grouping but can't change it. At most 50 categories per list.
+
+### Extras and choices
+
+An item can have options (`ItemOption`, entered under "Options" in the item form as rows of name and price). Whether the item has a base price decides what they mean:
+
+| Item | Options are | Per dish | Example |
+|------|-------------|----------|---------|
+| **with** a base price | extras, price = surcharge | any number (or none) | Mixed salad €7, + chicken €3, + salmon €5 |
+| **without** a base price | choices, price = full price | exactly one (required) | Red curry with rice: chicken €11.50, beef €13.50, tofu €10.00 |
+
+- **Order page:** The options are listed with their prices below the item; items with choices show "from €…" (the cheapest option). Once a quantity is set, there is one row of buttons per dish (choices: radio, extras: checkboxes) with a "Comment" button (see *Comments per dish*); each row can be removed on its own with ×. If a dish is missing its choice, the browser blocks saving and marks the row red.
+- **Form fields:** `qty_<item>` = number of dishes, `opt_<item>_<n>` = option(s) picked for dish `n` (from 0), `comment_<item>_<n>` = comment on dish `n`. The server (`OrderService.saveSelection` → `linesFor`) checks that items without a base price have exactly one of their own options per dish (otherwise `InvalidSelectionException`, a message on the page, nothing saved), ignores options of other items and merges identical dishes into one line with a quantity. What was picked is put back on reload as JSON in `data-initial` (model `itemUnits`).
+- **Phone order:** `OrderService.getOrderLines` adds up identical dishes across all participants ("2× Red curry with rice (Chicken)"), in the order of the categories (see above); every variant has a line of its own with the category and, if needed, "Picked by …".
+- **Editing:** An item without a price and without options can't be saved (`OrderService.checkItem`). Once ordered, an item can't switch between "with base price" and "without", since the prices of existing orders would change (field locked; the server refuses it with `InvalidItemException`). Ordered options can be renamed and repriced but not removed (lock instead of ×). As with the base price, price changes also apply to existing orders and therefore have to be confirmed (see *New prices for ordered items*).
+- **Database:** Hibernate creates the tables `item_option` and `selection_item_option`; `DatabaseMigration` allows `NULL` in `item.price`.
+- The menu import doesn't recognise options; add them in the item form after importing.
+
+### Comments per dish
+
+Every dish of a selection can have its own comment for the kitchen (`SelectionItem.comment`), e.g. three kebabs with veal: the first "no onions", the second "no tomatoes", the third without a comment.
+
+- **Order page:** Once a quantity is set, every dish has a row of its own, also for items without options. "Comment" shows the input; a field left empty disappears again when you leave it. Comments are put back on reload (`itemUnits`: per dish `{"o": [option ids], "c": "comment"}`).
+- **Saving:** `OrderController.saveSelection` builds a list of `OrderService.Dish` (option ids + comment) per item. `linesFor` merges dishes with the same options **and** the same comment (after `normalizeComment`) into one line; three different wishes make three lines with quantity 1.
+- **Display:** The comment is shown with a speech bubble below the dish in "Your Order", "My Summary" and "All Participants". In the phone order it stands out (`.phone-order-comment`: bold, framed in the theme's accent colour) so it isn't missed on the call; the category above it is deliberately faint (`.phone-order-category`). There, `getOrderLines` adds up identical dishes with the same comment across all participants; dishes without a comment come before those with one.
+- **Not to be confused with:** notes (see *Notes*) are for the whole order, comments for a single dish.
+
+### New prices for ordered items
+
+When the price of an item or option someone has already ordered changes, the totals of existing orders, the payments and the statistics change with it. So such a change has to be confirmed:
+
+1. **Noticing:** In the form, the base price and ordered options carry their old price in `data-original`. If an amount differs from it (to the cent) on saving, the script in `item-edit.html` holds the submit.
+2. **Signing in blood:** A dialog lists the changed prices (old → new) and says how many dishes in how many orders are affected, and how many of those orders are closed (`OrderService.getItemUsage` → `ItemUsage`). "🩸 Sign" only becomes active once your own name is in the signature field (case doesn't matter).
+3. **Really sure?** A second dialog asks once more. Only "Yes, I know what I'm doing" sets the hidden field `priceChangeConfirmed=true` and saves. "Save with the old prices" puts the old prices back and saves the rest.
+4. **Server:** `OrderService.updateItem` checks with `changesOrderedPrices` (base price or price of an ordered option changed, by `compareTo`) and refuses without confirmation with `InvalidItemException`. Renames, new options and prices of options nobody ordered need no signature.
 
 ### Menu import
 
@@ -676,7 +731,7 @@ A year-end review in story format (like Spotify Wrapped): slides to tap through 
 | Tip in total | sum of `tipAmount` of item orders |
 | Ø tip per order | tip in total ÷ number of item orders (including those without a tip), plus its share of the item value in percent |
 | People | number of distinct participants |
-| Most popular dishes | top 3 by quantity. Items with the same name (ignoring case) are added up across menu lists; shown with the restaurant the dish came from most often |
+| Most popular dishes | top 3 by quantity. Items with the same name (ignoring case) are added up across menu lists, and so are all variants of an item (options, comments). The first place comes with the restaurant the dish came from most often and, for items with options, the variant picked most ("usually with Kalbfleisch", for extras e.g. "Chicken and Salmon"); if the dish was mostly ordered without extras, there is none |
 | Favourite place, busiest weekday | by number of orders (`placeName` or `orderDate`) |
 | Biggest feast | the order with the most participants |
 
@@ -803,10 +858,13 @@ Unit tests for weekdays, categories (grouping, adding, moving, deleting, sorting
 Yatta-Yam-Yam/
 ├── pom.xml
 ├── src/test/java/com/nameapp/              # Unit tests (mvn test)
+│   ├── model/ItemOptionsTest.java          # Prices and names with extras and choices
 │   ├── model/WeekdaysTest.java
 │   ├── model/MenuSectionTest.java
 │   ├── service/ItemCategoryServiceTest.java
 │   ├── service/MenuAttachmentServiceTest.java
+│   ├── service/OrderServiceOptionsTest.java # Saving selections and comments, phone order, item and price checks
+│   ├── service/WrappedVariantTest.java     # Wrapped: top dishes with the variant picked most
 │   └── service/menuimport/                 # Prices, text parser, address check, Claude request, categories in the import
 └── src/main/
     ├── java/com/nameapp/
@@ -835,11 +893,12 @@ Yatta-Yam-Yam/
     │   │   ├── Item.java                     # Single menu item
     │   │   ├── ItemCategory.java             # Category of a list ("Lunch menu") with note and position
     │   │   ├── ItemList.java                 # Menu list (collection of items)
+    │   │   ├── ItemOption.java               # Extra (with a base price) or choice (without one) of an item
     │   │   ├── MenuAttachment.java           # Kept restaurant menu: PDF, picture or link
     │   │   ├── MenuSection.java              # Items grouped by category (display, not an entity)
     │   │   ├── OrderNote.java                # A user's note on an order (private or public)
     │   │   ├── PaymentEvent.java             # Change of a payment status (for "Last transactions")
-    │   │   ├── SelectionItem.java            # Links UserOrderSelection to Item + quantity
+    │   │   ├── SelectionItem.java            # Links UserOrderSelection to Item + picked options + comment + quantity
     │   │   ├── UserOrderSelection.java       # User's selection for an order
     │   │   └── Weekdays.java                 # An item's weekdays: store, read, "Mon–Fri"
     │   ├── repository/
@@ -905,9 +964,11 @@ Yatta-Yam-Yam/
         │   └── js/
         │       ├── christmas.js              # Christmas visitors: Santa and the reindeer
         │       ├── easter.js                 # Easter visitors: the Easter bunny and a chick
+        │       ├── file-size.js              # checkFileSize(): warns about images that are too large before uploading
         │       ├── garlic.js                 # Garlic visitors: garlic bulb, bat, vampire
         │       ├── gta.js                    # GTA visitors: car chase, helicopter, speedboat, flamingo, bag of cash
         │       ├── halloween.js              # Halloween visitors: witch, skeleton, ghost, spider, cat
+        │       ├── item-options.js           # Options in the item form: add/remove rows, hints, checks
         │       ├── kaching.js                # Ka-ching! on confirming a payment: coin burst, coin heap for cash, PAID stamp
         │       ├── mario.js                  # Mario visitors: pixel chef, broccoli, bird with pizza, brick block
         │       ├── money.js                  # Money visitors: winged banknotes, piggy bank, rolling coin, coin on a line, empty wallet
@@ -938,7 +999,7 @@ Yatta-Yam-Yam/
             ├── order-detail.html             # Order detail & item selection
             ├── order-edit.html               # Edit order
             ├── order-close.html              # Close order
-            ├── item-edit.html                # Edit item (incl. description and weekdays)
+            ├── item-edit.html                # Edit item (incl. description, weekdays, options, signature for new prices)
             ├── menu-import.html              # Menu import: choose source, review result
             ├── contacts.html                 # Contact book (list with location filter)
             ├── contact-edit.html             # Create / edit contact
@@ -951,6 +1012,7 @@ Yatta-Yam-Yam/
             ├── wrapped.html                  # Year-end review "Wrapped" (story slides of one year)
             ├── wrapped-years.html            # Wrapped: overview of all past years
             └── fragments/
+                ├── item-options.html         # Edit an item's options (name + price per row)
                 ├── open-debt-badge.html      # Red badge with the open amount next to the name
                 ├── payment-calculator.html   # "Payment calculator" dialog on the dashboard
                 ├── payment-method.html       # Badge for a payment method (PayPal, Wero, Cash)

@@ -55,7 +55,7 @@
                         <li th:each="si : ${dayPicks}"
                             th:attr="data-days=${#strings.setJoin(si.item.availableDaySet, ',')}">
                             <strong th:text="${si.selection.user.id == user.id} ? 'You' : ${si.selection.user.name}">Name</strong>:
-                            <span th:text="${si.quantity} + 'x ' + ${si.item.name}">1x Item</span>
+                            <span th:text="${si.quantity} + 'x ' + ${si.displayName}">1x Item</span>
                             <span th:replace="~{fragments/weekdays :: daysTag(${si.item}, null)}"></span>
                         </li>
                     </ul>

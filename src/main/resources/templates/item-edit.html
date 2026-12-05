@@ -29,9 +29,17 @@
         <h3 class="fw-bold mb-1">✏️ Edit Item</h3>
         <p class="text-muted mb-4" th:text="'In list: ' + ${itemList.name}">List</p>
 
+        <div th:if="${itemError != null}" class="alert alert-danger py-2 small">
+            <i class="bi bi-exclamation-triangle"></i>
+            <span th:text="${itemError}">Error</span> Nothing was changed.
+        </div>
+
         <form th:action="@{'/orders/itemlist/' + ${itemList.id} + '/items/' + ${item.id} + '/edit'}"
-              method="post" enctype="multipart/form-data">
+              method="post" enctype="multipart/form-data" id="itemForm"
+              th:attr="data-user-name=${user.name}">
             <input type="hidden" name="orderId" th:value="${orderId}"/>
+            <!-- Set once new prices of an ordered item were signed for (see the dialogs below) -->
+            <input type="hidden" name="priceChangeConfirmed" id="priceChangeConfirmed" value="false"/>
 
             <div class="mb-3">
                 <label class="form-label fw-semibold">Item Name</label>
@@ -39,13 +47,35 @@
                        th:value="${item.name}" required maxlength="100"/>
             </div>
 
+            <!-- Once ordered, the item can't switch between a base price and choices without one:
+                 the orders would suddenly be priced differently -->
             <div class="mb-3">
-                <label class="form-label fw-semibold">Price</label>
+                <label class="form-label fw-semibold" for="itemPrice">
+                    Price
+                    <span class="text-muted fw-normal small">(leave empty if guests choose from the options below)</span>
+                </label>
                 <div class="input-group">
                     <span class="input-group-text">€</span>
-                    <input type="number" name="price" class="form-control form-control-lg"
-                           th:value="${item.price}" step="0.01" min="0" required/>
+                    <input type="number" name="price" id="itemPrice" class="form-control form-control-lg"
+                           th:value="${item.price}" step="0.01" min="0"
+                           th:attr="data-original=${itemOrdered ? item.price : null}"
+                           th:required="${itemOrdered and item.price != null}"
+                           th:disabled="${itemOrdered and item.price == null}"/>
                 </div>
+                <small th:if="${itemOrdered and item.price != null}" class="text-muted d-block mt-1">
+                    <i class="bi bi-lock"></i> Already ordered, so it keeps a price. Extras can still be added.
+                </small>
+                <small th:if="${itemOrdered and item.price == null}" class="text-muted d-block mt-1">
+                    <i class="bi bi-lock"></i> Already ordered with a choice, so the price stays with the options.
+                </small>
+            </div>
+
+            <div class="mb-3">
+                <label class="form-label fw-semibold mb-1">
+                    Options
+                    <span class="text-muted fw-normal small">(extras or choices)</span>
+                </label>
+                <div th:replace="~{fragments/item-options :: editor(${item.options}, ${orderedOptionIds})}"></div>
             </div>
 
             <div class="mb-3">
@@ -121,6 +151,164 @@
     <div class="version-footer"><a th:href="@{/version}" th:text="'v' + ${@environment.getProperty('spring.application.version')}">v?</a></div>
 </div>
 
+<!-- Ordered item, new prices: sign in blood first, then confirm once more.
+     Prices are read live from the item, so they change existing orders and statistics. -->
+<th:block th:if="${itemOrdered}">
+    <div class="modal fade" id="bloodModal" tabindex="-1" aria-labelledby="bloodModalTitle">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title fw-bold" id="bloodModalTitle">🩸 Sign in blood</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <p>
+                        <strong th:text="${item.name}">Item</strong> has already been ordered
+                        <span th:text="${itemUsage.dishes == 1 ? 'once' : itemUsage.dishes + ' times'} + ' in ' + ${itemUsage.orders == 1 ? '1 order' : itemUsage.orders + ' orders'}">12 times in 5 orders</span><span
+                            th:text="${itemUsage.closedOrders == 0 ? ', none of them closed yet' : (itemUsage.closedOrders == itemUsage.orders ? (itemUsage.orders == 1 ? ', which is already closed' : ', all of them already closed') : ', ' + itemUsage.closedOrders + ' of them already closed')}">, 3 of them already closed</span>.
+                    </p>
+                    <p class="small">
+                        Orders don't keep their own prices, so new prices rewrite history: the totals of those
+                        orders, what people still owe or have already paid, the payment calculator and
+                        everyone's Wrapped statistics all change with them.
+                    </p>
+                    <ul class="small price-change-list mb-3" id="priceChangeList"></ul>
+                    <label for="bloodSignature" class="form-label small fw-semibold mb-1">
+                        Sign here — blood preferred, your name will do:
+                    </label>
+                    <input type="text" id="bloodSignature" class="form-control blood-signature"
+                           autocomplete="off" spellcheck="false" th:placeholder="${user.name}"/>
+                    <small class="text-muted">
+                        Type your name as you're logged in: <strong th:text="${user.name}">Name</strong>
+                    </small>
+                </div>
+                <div class="modal-footer justify-content-between">
+                    <button type="button" class="btn btn-outline-secondary" id="keepOldPrices">
+                        Save with the old prices
+                    </button>
+                    <button type="button" class="btn btn-danger" id="signInBlood" disabled>
+                        🩸 Sign
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal fade" id="reallySureModal" tabindex="-1" aria-labelledby="reallySureModalTitle">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title fw-bold" id="reallySureModalTitle">Are you really sure?</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <p>Last chance. Once saved, the old prices are gone — the only way back is to change them
+                        again by hand (and sign again).</p>
+                    <p class="small text-muted mb-0">Nobody is told that their amount changed, and people
+                        who already paid the old price won't get a refund or a reminder on their own.</p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-primary" data-bs-dismiss="modal" id="takeMeBack">
+                        No, take me back
+                    </button>
+                    <button type="button" class="btn btn-outline-danger" id="reallyChangePrices">
+                        Yes, I know what I'm doing
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+</th:block>
+
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script th:src="@{/js/file-size.js}"></script>
+<script th:src="@{/js/item-options.js}"></script>
+<script th:if="${itemOrdered}">
+    // Saving new prices for an ordered item (base price or an ordered option) goes through
+    // both dialogs above; anything else is saved right away
+    (function () {
+        const form = document.getElementById('itemForm');
+        const confirmed = document.getElementById('priceChangeConfirmed');
+        const bloodModal = bootstrap.Modal.getOrCreateInstance(document.getElementById('bloodModal'));
+        const sureModalEl = document.getElementById('reallySureModal');
+        const sureModal = bootstrap.Modal.getOrCreateInstance(sureModalEl);
+        const signature = document.getElementById('bloodSignature');
+        const signButton = document.getElementById('signInBlood');
+
+        const cents = function (value) { return Math.round(parseFloat(value) * 100); };
+        const euro = function (value) { return '€' + (cents(value) / 100).toFixed(2); };
+
+        // Price fields of ordered things whose value differs from the original
+        function changedPrices() {
+            return Array.from(form.querySelectorAll('input[data-original]')).filter(function (input) {
+                return input.value.trim() !== '' && cents(input.value) !== cents(input.dataset.original);
+            });
+        }
+
+        function label(input) {
+            const row = input.closest('.option-row');
+            return row ? (row.querySelector('[name="optionName"]').value.trim() || 'Option') : 'Price';
+        }
+
+        form.addEventListener('submit', function (e) {
+            if (confirmed.value === 'true') return;
+            const changed = changedPrices();
+            if (changed.length === 0) return;
+            e.preventDefault();
+            const list = document.getElementById('priceChangeList');
+            list.replaceChildren();
+            changed.forEach(function (input) {
+                const li = document.createElement('li');
+                li.textContent = label(input) + ': ' + euro(input.dataset.original) + ' → ' + euro(input.value);
+                list.appendChild(li);
+            });
+            signature.value = '';
+            signButton.disabled = true;
+            bloodModal.show();
+        });
+
+        document.getElementById('bloodModal').addEventListener('shown.bs.modal', function () {
+            signature.focus();
+        });
+
+        signature.addEventListener('input', function () {
+            signButton.disabled = signature.value.trim().toLowerCase()
+                !== form.dataset.userName.trim().toLowerCase();
+        });
+        signature.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                if (!signButton.disabled) signButton.click();
+            }
+        });
+
+        // Signed: on to the last question once the first dialog is gone
+        signButton.addEventListener('click', function () {
+            document.getElementById('bloodModal').addEventListener('hidden.bs.modal', function () {
+                sureModal.show();
+            }, { once: true });
+            bloodModal.hide();
+        });
+        sureModalEl.addEventListener('shown.bs.modal', function () {
+            document.getElementById('takeMeBack').focus();
+        });
+
+        document.getElementById('reallyChangePrices').addEventListener('click', function () {
+            confirmed.value = 'true';
+            sureModal.hide();
+            form.submit();
+        });
+
+        // Changed my mind: put the old prices back and save everything else
+        document.getElementById('keepOldPrices').addEventListener('click', function () {
+            changedPrices().forEach(function (input) {
+                input.value = (cents(input.dataset.original) / 100).toFixed(2);
+                input.dispatchEvent(new Event('input', { bubbles: true }));
+            });
+            bloodModal.hide();
+            form.submit();
+        });
+    })();
+</script>
 </body>
 </html>
