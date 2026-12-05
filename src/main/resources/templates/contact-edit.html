@@ -157,6 +157,7 @@
 </template>
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script th:src="@{/js/file-size.js}"></script>
 <script>
     function addPhone() {
         const row = document.getElementById('phoneRowTemplate').content.cloneNode(true);
@@ -172,22 +173,6 @@
             btn.closest('.phone-row').remove();
         } else {
             btn.closest('.phone-row').querySelector('input').value = '';
-        }
-    }
-
-    function checkFileSize(input, maxMB) {
-        const error = document.getElementById('fileSizeError');
-        const submitBtn = input.closest('form').querySelector('button[type="submit"]');
-        if (input.files.length > 0) {
-            const sizeMB = input.files[0].size / (1024 * 1024);
-            if (sizeMB > maxMB) {
-                error.style.display = 'block';
-                input.value = '';
-                if (submitBtn) submitBtn.disabled = true;
-            } else {
-                error.style.display = 'none';
-                if (submitBtn) submitBtn.disabled = false;
-            }
         }
     }
 </script>

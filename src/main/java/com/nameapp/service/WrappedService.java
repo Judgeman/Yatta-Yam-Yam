@@ -2,6 +2,7 @@ package com.nameapp.service;
 
 import com.nameapp.model.AppUser;
 import com.nameapp.model.FoodOrder;
+import com.nameapp.model.ItemOption;
 import com.nameapp.model.SelectionItem;
 import com.nameapp.model.UserOrderSelection;
 import com.nameapp.repository.FoodOrderRepository;
@@ -161,7 +162,7 @@ public class WrappedService {
                 people.add(sel.getUser().getId());
                 for (SelectionItem si : sel.getItems()) {
                     stats.dishCount += si.getQuantity();
-                    products.add(si.getItem().getName(), si.getQuantity(), f.order.getPlaceName());
+                    products.add(si.getItem().getName(), si.getQuantity(), f.order.getPlaceName(), variantOf(si));
                 }
             }
             if (stats.biggestOrder == null || f.participants.size() > stats.biggestOrderPeople) {
@@ -237,7 +238,7 @@ public class WrappedService {
             months.add(monthName(order.getOrderDate()), 1, null);
             for (SelectionItem si : mine.getItems()) {
                 me.dishCount += si.getQuantity();
-                items.add(si.getItem().getName(), si.getQuantity(), order.getPlaceName());
+                items.add(si.getItem().getName(), si.getQuantity(), order.getPlaceName(), variantOf(si));
             }
         }
 
@@ -313,15 +314,24 @@ public class WrappedService {
 
     /**
      * Counts names case-insensitively (the first spelling seen is shown) and, per
-     * name, a detail such as the restaurant. Ties keep the order of first appearance,
-     * i.e. the earlier one wins.
+     * name, a detail such as the restaurant and, for dishes, the variant picked most
+     * ("Kalbfleisch" for a kebab). Ties keep the order of first appearance, i.e. the
+     * earlier one wins.
      */
-    private static class Tally {
+    static class Tally {
         private final Map<String, String> display = new HashMap<>();
         private final Map<String, Long> counts = new LinkedHashMap<>();
         private final Map<String, Map<String, Long>> details = new HashMap<>();
+        // Per name: variant key ("" = without options) → count, and how a variant is shown
+        private final Map<String, Map<String, Long>> variants = new HashMap<>();
+        private final Map<String, String> variantDisplay = new HashMap<>();
 
         void add(String name, long amount, String detail) {
+            add(name, amount, detail, null);
+        }
+
+        /** variant: the options of a dish as shown, "" for a dish without any, null if it doesn't apply. */
+        void add(String name, long amount, String detail, String variant) {
             if (name == null || name.isBlank()) return;
             String key = name.trim().toLowerCase(Locale.ROOT);
             display.putIfAbsent(key, name.trim());
@@ -329,13 +339,19 @@ public class WrappedService {
             if (detail != null && !detail.isBlank()) {
                 details.computeIfAbsent(key, k -> new LinkedHashMap<>()).merge(detail.trim(), amount, Long::sum);
             }
+            if (variant != null) {
+                String variantKey = variant.trim().toLowerCase(Locale.ROOT);
+                variantDisplay.putIfAbsent(variantKey, variant.trim());
+                variants.computeIfAbsent(key, k -> new LinkedHashMap<>()).merge(variantKey, amount, Long::sum);
+            }
         }
 
         List<Ranked> top(int limit) {
             return counts.entrySet().stream()
                     .sorted(Map.Entry.<String, Long>comparingByValue().reversed())
                     .limit(limit)
-                    .map(e -> new Ranked(display.get(e.getKey()), e.getValue(), topDetail(e.getKey())))
+                    .map(e -> new Ranked(display.get(e.getKey()), e.getValue(), topDetail(e.getKey()),
+                            topVariant(e.getKey())))
                     .collect(Collectors.toList());
         }
 
@@ -353,6 +369,33 @@ public class WrappedService {
                     .findFirst()
                     .orElse(null);
         }
+
+        // The variant ordered most; null if that was the dish without any options
+        // (also for every dish that has none)
+        private String topVariant(String key) {
+            Map<String, Long> v = variants.get(key);
+            if (v == null) return null;
+            String top = v.entrySet().stream()
+                    .sorted(Map.Entry.<String, Long>comparingByValue().reversed())
+                    .map(Map.Entry::getKey)
+                    .findFirst()
+                    .orElse("");
+            return top.isEmpty() ? null : variantDisplay.get(top);
+        }
+    }
+
+    /**
+     * The options of a dish for "usually with …": "Kalbfleisch" for a choice,
+     * "Chicken and Salmon" for extras; "" for a dish without options.
+     */
+    static String variantOf(SelectionItem si) {
+        List<String> names = si.getOptions().stream()
+                .map(ItemOption::getName)
+                .filter(n -> n != null && !n.isBlank())
+                .map(String::trim)
+                .collect(Collectors.toList());
+        if (names.size() <= 1) return names.isEmpty() ? "" : names.get(0);
+        return String.join(", ", names.subList(0, names.size() - 1)) + " and " + names.get(names.size() - 1);
     }
 
     // ── Results (read by wrapped.html and wrapped-years.html) ─────────────────
@@ -501,21 +544,27 @@ public class WrappedService {
         public FoodOrder.Location getHomeLocation() { return homeLocation; }
     }
 
-    /** A name with how often it came up, e.g. a dish and the restaurant it mostly came from. */
+    /**
+     * A name with how often it came up, e.g. a dish, the restaurant it mostly came from
+     * and the variant usually picked (null for dishes mostly ordered without options).
+     */
     public static class Ranked {
         private final String name;
         private final long count;
         private final String detail;
+        private final String variant;
 
-        Ranked(String name, long count, String detail) {
+        Ranked(String name, long count, String detail, String variant) {
             this.name = name;
             this.count = count;
             this.detail = detail;
+            this.variant = variant;
         }
 
         public String getName() { return name; }
         public long getCount() { return count; }
         public String getDetail() { return detail; }
+        public String getVariant() { return variant; }
     }
 
     /** One line of the location comparison; leader is the index of the highest value, -1 on a tie. */

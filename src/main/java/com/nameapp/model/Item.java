@@ -4,7 +4,9 @@ import jakarta.persistence.*;
 import java.math.BigDecimal;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.List;
 import java.util.Set;
 
 @Entity
@@ -18,7 +20,9 @@ public class Item {
     @Column(nullable = false)
     private String name;
 
-    @Column(nullable = false, precision = 10, scale = 2)
+    // Base price. Null for items where one of the options has to be chosen,
+    // each option then carrying the full price (see ItemOption).
+    @Column(precision = 10, scale = 2)
     private BigDecimal price;
 
     // Optional short description, e.g. the toppings of a pizza
@@ -36,6 +40,16 @@ public class Item {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "item_list_id")
     private ItemList itemList;
+
+    // Extras (with a base price) or choices (without one), see ItemOption
+    @OneToMany(mappedBy = "item", cascade = CascadeType.ALL, orphanRemoval = true)
+    @OrderBy("position ASC, id ASC")
+    private List<ItemOption> options = new ArrayList<>();
+
+    // Section of the list the item is shown under, e.g. "Lunch menu"; null = none
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "category_id")
+    private ItemCategory category;
 
     public Item() {
 
@@ -123,5 +137,58 @@ public class Item {
 
     public void setItemList(ItemList itemList) {
         this.itemList = itemList;
+    }
+
+    public List<ItemOption> getOptions() {
+        return options;
+    }
+
+    public void setOptions(List<ItemOption> options) {
+        this.options = options;
+    }
+
+    // ── Option helpers (not mapped: the entity uses field access) ────────────
+
+    public boolean hasOptions() {
+        return !options.isEmpty();
+    }
+
+    /** No base price: exactly one option has to be picked per dish, at the option's price. */
+    public boolean isChoiceRequired() {
+        return price == null && hasOptions();
+    }
+
+    /** Base price plus options: optional extras, any number per dish. */
+    public boolean isWithExtras() {
+        return price != null && hasOptions();
+    }
+
+    /** The base price, or zero for items whose price comes from the chosen option. */
+    public BigDecimal getBasePrice() {
+        return price != null ? price : BigDecimal.ZERO;
+    }
+
+    /** What the item costs at least: the base price, or the cheapest choice. */
+    public BigDecimal getStartingPrice() {
+        if (price != null) return price;
+        return options.stream()
+                .map(ItemOption::getPrice)
+                .min(BigDecimal::compareTo)
+                .orElse(BigDecimal.ZERO);
+    }
+
+    /** Whether the cheapest choice is not the only price, so the price is shown as "from €…". */
+    public boolean isStartingPriceOnly() {
+        return isChoiceRequired() && options.stream()
+                .map(ItemOption::getPrice)
+                .anyMatch(p -> p.compareTo(getStartingPrice()) != 0);
+    }
+
+    public ItemCategory getCategory() {
+        return category;
+    }
+
+    public void setCategory(ItemCategory category) {
+        this.category = category;
     }
 }

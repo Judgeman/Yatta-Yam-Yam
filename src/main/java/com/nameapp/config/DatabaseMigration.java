@@ -21,6 +21,13 @@ public class DatabaseMigration implements ApplicationRunner {
         for (String table : new String[]{"FOOD_ORDER", "CONTACT", "PAYMENT_EVENT", "MENU_ATTACHMENT"}) {
             dropCheckConstraints(table);
         }
+        // Items without a base price (the price comes from the chosen option). Hibernate's
+        // schema update never relaxes the NOT NULL the column was created with.
+        try {
+            jdbcTemplate.execute("ALTER TABLE ITEM ALTER COLUMN PRICE SET NULL");
+        } catch (Exception ignored) {
+            // Table doesn't exist yet on first run
+        }
     }
 
     private void dropCheckConstraints(String table) {

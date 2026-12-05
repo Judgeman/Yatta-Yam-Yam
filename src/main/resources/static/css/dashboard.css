@@ -241,10 +241,173 @@
     font-size: 11px;
 }
 
-/* Picked before the order date changed, not on the menu that day */
-.item-days-badge.item-days-off {
-    background: var(--yy-badge-closed-bg);
-    color: var(--yy-badge-closed-fg);
+/* ── Picks from another day's menu: picked before the order date (or the item's days)
+   changed, so not on the menu of the order's weekday. Flagged on the item card, in the
+   summary (#offDayAlert + tags) and in the phone dialog. ── */
+.item-card.item-card-offday {
+    border: 2px solid var(--bs-warning);
+    background: var(--yy-warn-bg);
+}
+
+.offday-flag {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    margin-bottom: 4px;
+    padding: 2px 8px;
+    border-radius: 6px;
+    background: var(--bs-warning);
+    color: #000;
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 1.4;
+}
+
+.offday-note {
+    margin-top: 2px;
+    font-size: 12px;
+    line-height: 1.35;
+    color: var(--bs-warning-text-emphasis);
+}
+
+/* Inline tag next to an item name, e.g. "Mon only" */
+.offday-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 0 6px;
+    border-radius: 4px;
+    background: var(--bs-warning);
+    color: #000;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1.5;
+    white-space: nowrap;
+    vertical-align: 1px;
+}
+
+.offday-alert-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 4px;
+    font-weight: 700;
+}
+
+.offday-alert-list {
+    margin: 0 0 6px;
+    padding-left: 18px;
+}
+
+.offday-alert-list li + li {
+    margin-top: 3px;
+}
+
+/* Phone dialog: row of an item from another day's menu */
+.table tr.offday-row > * {
+    --bs-table-bg-type: var(--yy-warn-bg);
+}
+
+.offday-pickers {
+    margin-top: 2px;
+    font-size: 11px;
+    color: var(--bs-warning-text-emphasis);
+}
+
+/* ── Categories: the order page groups the items under headings ── */
+.menu-section-nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.menu-section-link {
+    font-size: 12px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--bs-border-color);
+    background: var(--yy-surface);
+    color: var(--bs-body-color);
+    text-decoration: none;
+}
+
+.menu-section-link:hover,
+.menu-section-link:focus-visible {
+    border-color: var(--yy-accent);
+    color: var(--yy-accent-text);
+}
+
+.menu-section-header {
+    margin-bottom: 12px;
+    padding-bottom: 6px;
+    border-bottom: 2px solid var(--yy-border-soft);
+    scroll-margin-top: 72px;    /* below the sticky navbar when jumped to */
+}
+
+.menu-section-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    font-weight: 700;
+}
+
+.menu-section-count {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: var(--yy-surface-muted);
+    color: var(--bs-secondary-color);
+}
+
+/* The category's note, e.g. "Mon–Fri 11:30–14:30 only": meant to be noticed */
+.menu-section-note {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 6px;
+    margin-top: 6px;
+    padding: 2px 10px;
+    font-size: 13px;
+    border-radius: 6px;
+    background: var(--yy-warn-bg);
+    border: 1px solid var(--yy-warn-border);
+}
+
+.item-category-badge {
+    background: var(--yy-surface-muted);
+    color: var(--bs-secondary-color);
+    border: 1px solid var(--yy-border-soft);
+    font-weight: 500;
+    font-size: 11px;
+}
+
+/* Category management on the order page (#categories) */
+.category-row + .category-row {
+    margin-top: 8px;
+}
+
+/* One box per category, so its buttons clearly belong to it when they wrap */
+.category-box {
+    border: 1px solid var(--yy-border-soft);
+    border-radius: 10px;
+    padding: 8px;
+}
+
+/* Separated from the existing categories above it */
+.category-row + .category-add {
+    padding-top: 8px;
+    border-top: 1px dashed var(--bs-border-color);
+}
+
+#categories {
+    scroll-margin-top: 72px;
+}
+
+.category-assign-select {
+    width: auto;
+    max-width: 45%;
+    flex-shrink: 0;
 }
 
 .weekday-toggles {
@@ -320,6 +483,19 @@
 
 .import-price {
     max-width: 130px;
+}
+
+.import-sections {
+    border: 1px solid var(--yy-border-soft);
+    border-radius: 10px;
+    padding: 10px 12px;
+    background: var(--yy-surface-muted);
+}
+
+.import-bulk-category {
+    width: auto;
+    flex: 1 1 220px;
+    max-width: 320px;
 }
 
 .import-busy {
@@ -408,6 +584,206 @@
 .qty-input::-webkit-outer-spin-button,
 .qty-input::-webkit-inner-spin-button { -webkit-appearance: none; }
 
+/* ── Item options: extras (with a base price) and choices (without one) ── */
+.item-options-info {
+    font-size: 12px;
+    color: var(--bs-secondary-color);
+    line-height: 1.35;
+}
+
+/* Once dishes are picked, the chips below show the same */
+.item-card.has-units .item-options-info { display: none; }
+
+.item-units {
+    flex-basis: 100%;
+    border-top: 1px dashed var(--yy-border-soft);
+    padding-top: 8px;
+}
+
+.item-units[hidden] { display: none; }
+
+.item-units-hint {
+    font-size: 12px;
+    color: var(--bs-secondary-color);
+    margin-bottom: 4px;
+}
+
+.item-unit {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    padding: 4px 0;
+}
+
+.item-unit + .item-unit { border-top: 1px solid var(--yy-border-soft); }
+
+.item-unit-no {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--bs-secondary-color);
+    min-width: 18px;
+    padding-top: 4px;
+}
+
+.item-unit-no:empty { display: none; }
+
+.item-unit-options {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.item-option-chip {
+    border: 1px solid var(--bs-border-color);
+    border-radius: 999px;
+    color: var(--bs-body-color);
+    font-size: 12px;
+    padding: 2px 10px;
+}
+
+.item-option-chip:hover { border-color: var(--yy-accent); color: var(--bs-body-color); }
+
+.item-option-price { opacity: 0.75; }
+
+.btn-check:checked + .item-option-chip {
+    background: var(--yy-accent);
+    border-color: var(--yy-accent);
+    color: #fff;
+}
+
+.btn-check:focus-visible + .item-option-chip {
+    box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.35);
+}
+
+.item-unit-remove {
+    border: 0;
+    background: none;
+    color: var(--bs-secondary-color);
+    font-size: 12px;
+    padding: 5px 4px;
+    line-height: 1;
+}
+
+.item-unit-remove:hover { color: var(--bs-danger); }
+
+/* Per-dish comment ("no onions"): a small button until it's needed */
+.item-unit-body {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.item-unit-comment-btn {
+    border: 1px dashed var(--bs-border-color);
+    border-radius: 999px;
+    background: none;
+    color: var(--bs-secondary-color);
+    font-size: 12px;
+    padding: 2px 10px;
+}
+
+.item-unit-comment-btn:hover,
+.item-unit-comment-btn:focus-visible {
+    border-color: var(--yy-accent);
+    color: var(--bs-body-color);
+}
+
+.item-unit-comment { font-size: 13px; }
+
+/* A dish's comment in summaries, participant list and phone order */
+.dish-comment {
+    display: block;
+    font-size: 12px;
+    font-style: italic;
+    color: var(--bs-secondary-color);
+    word-break: break-word;
+}
+
+/* Phone order: the wish for a dish must not get lost on the call ("no onions"),
+   the category is only a hint which menu it's from */
+.phone-order-comment {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    width: fit-content;
+    max-width: 100%;
+    margin-top: 4px;
+    padding: 3px 10px 3px 8px;
+    /* A pale frame in the accent colour of the theme, strong on the left */
+    border: 1px solid rgba(var(--bs-primary-rgb), 0.35);
+    border-color: color-mix(in srgb, var(--bs-primary) 35%, transparent);
+    border-left: 4px solid var(--bs-primary);
+    border-radius: 6px;
+    background: var(--bs-body-bg);
+    color: var(--bs-emphasis-color);
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.35;
+    word-break: break-word;
+}
+
+.phone-order-comment .bi {
+    color: var(--bs-primary);
+    font-size: 12px;
+    flex-shrink: 0;
+}
+
+.phone-order-category {
+    display: block;
+    font-size: 11px;
+    line-height: 1.3;
+    color: var(--bs-tertiary-color);
+}
+
+/* Saving was tried while a dish still misses its choice */
+.was-validated .item-unit:has(.btn-check:invalid) .item-option-chip { border-color: var(--bs-danger); }
+.was-validated .item-units:has(.btn-check:invalid) .item-units-hint { color: var(--bs-danger); }
+
+/* Signing new prices of an ordered item "in blood" */
+/* Signature for new prices of ordered items. ".modal .form-control" so it stays
+   blood red in the seasonal themes, which restyle every focused input. */
+.modal .form-control.blood-signature {
+    font-family: "Segoe Script", "Bradley Hand", "Brush Script MT", cursive;
+    font-size: 1.5rem;
+    color: var(--bs-danger-text-emphasis);
+    border: 0;
+    border-bottom: 2px solid var(--bs-danger);
+    border-radius: 0;
+    background: transparent;
+}
+
+.modal .form-control.blood-signature:focus {
+    box-shadow: none;
+    border-bottom-color: var(--bs-danger);
+    background: transparent;
+    color: var(--bs-danger-text-emphasis);
+}
+
+.price-change-list li { font-variant-numeric: tabular-nums; }
+
+/* Options editor of the add/edit item forms */
+.option-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 6px;
+}
+
+.option-row .option-name { flex: 1 1 auto; min-width: 0; }
+.option-row .option-price { flex: 0 0 120px; width: 120px; }
+
+.option-row .option-remove,
+.option-row .option-locked {
+    flex: 0 0 32px;
+    text-align: center;
+}
+
+.option-hint { margin-top: 4px; }
+
 /* ── Summary cards ── */
 .summary-card {
     background: var(--yy-surface);
@@ -423,6 +799,17 @@
 
 .participant-row:last-of-type {
     border-bottom: none;
+}
+
+/* Still owes money on a closed order: light red block with a red bar on the
+   left, so the open amounts stand out when scrolling through the list */
+.participant-row.participant-unpaid {
+    margin: 4px -10px;
+    padding: 10px 10px 10px 13px;
+    border-radius: 10px;
+    border-bottom-color: transparent;
+    background: var(--bs-danger-bg-subtle);
+    box-shadow: inset 3px 0 0 var(--bs-danger);
 }
 
 /* ── Order notes ── */

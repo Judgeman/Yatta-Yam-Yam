@@ -1,6 +1,6 @@
 # Yatta-Yam-Yam – Technische Dokumentation
 
-**Version:** 1.14.0  
+**Version:** 1.15.0  
 **Stand:** Dezember 2026
 
 ---
@@ -110,9 +110,12 @@ FoodOrder ──── 1:n ──► UserOrderSelection ──── 1:n ──�
   │                                                       │
   │ n:1                                               n:1 │
   ▼                                                       ▼
-ItemList ──── 1:n ──────────────────────────────────► Item
-  │
+ItemList ──── 1:n ──────────────────────────────────► Item ──── 1:n ──► ItemOption
+  │                                                   │
+  ├─── 1:n ──► ItemCategory ◄─────────────────────────┘   (Kategorie, optional: „Mittagsmenü“, „Pizza“)
   └─── 1:n ──► MenuAttachment  (Speisekarte: PDF, Bild oder Link)
+
+SelectionItem ──── n:m ──► ItemOption   (gewählte Option bzw. Extras)
 
 FoodOrder ──── 1:n ──► OrderNote ◄── n:1 ──── AppUser   (höchstens eine Notiz pro Nutzer und Bestellung)
 
@@ -163,7 +166,20 @@ OPEN ──► ORDERED ──► CLOSED ──► ARCHIVED
 | `creator` | AppUser   | Ersteller der Liste            |
 | `visible` | boolean   | Ob die Liste beim Anlegen einer neuen Bestellung angeboten wird (Standard `true`); versehentlich erstellte Listen können über die versteckte Menülisten-Seite ausgeblendet werden |
 | `items`   | List<Item>| Enthaltene Speisepositionen    |
+| `categories` | List<ItemCategory> | Kategorien der Liste (z. B. „Mittagsmenü“, „Pizza“), sortiert nach `position` |
 | `attachments` | List<MenuAttachment> | Hinterlegte Original-Speisekarte (Dateien und Links), sortiert nach Reihenfolge des Hinzufügens |
+
+### ItemCategory
+
+Eine Kategorie (Abschnitt) einer Menüliste (Tabelle `item_category`), z. B. „Mittagsmenü“ oder „Pizza“. Die Bestellseite gruppiert die Artikel danach.
+
+| Feld       | Typ       | Beschreibung                               |
+|------------|-----------|--------------------------------------------|
+| `id`       | Long (PK) |                                            |
+| `itemList` | ItemList  | Zugehörige Menüliste                       |
+| `name`     | String    | Name, eindeutig innerhalb der Liste (ohne Groß-/Kleinschreibung), max. 100 Zeichen |
+| `note`     | String    | Optionaler Hinweis unter der Überschrift, z. B. „Mon–Fri 11:30–14:30 only“ (max. 200 Zeichen) |
+| `position` | int       | Reihenfolge auf der Bestellseite (kleinste zuerst) |
 
 ### MenuAttachment
 
@@ -188,11 +204,27 @@ Die Original-Speisekarte des Restaurants zu einer Menüliste (Tabelle `menu_atta
 |------------|-----------|--------------------------------------------|
 | `id`       | Long (PK) |                                            |
 | `name`     | String    | Bezeichnung des Gerichts                   |
-| `price`    | BigDecimal| Preis in Euro                              |
+| `price`    | BigDecimal| Grundpreis in Euro; `null` bei Artikeln, bei denen eine Option gewählt werden muss (der Preis kommt dann von der Option) |
 | `description` | String | Optionale Beschreibung, z. B. Zutaten (max. 500 Zeichen) |
 | `imageUrl` | String    | Bild-URL oder Pfad zu hochgeladenem Bild   |
 | `availableDays` | String | Wochentage, an denen der Artikel angeboten wird, z. B. `MONDAY,TUESDAY`; `null` = jeden Tag (auch für alle Artikel von vor 1.14.0). Lesen/Schreiben über `getAvailableDaySet()` / `setAvailableDaySet()`, Hilfsklasse `Weekdays` |
 | `itemList` | ItemList  | Zugehörige Menüliste                       |
+| `options`  | List<ItemOption> | Extras oder Auswahlmöglichkeiten, sortiert nach `position` |
+| `category` | ItemCategory | Kategorie der Liste, unter der der Artikel steht; `null` = keine (auch für alle Artikel von vor der Einführung) |
+
+Hilfsmethoden: `isChoiceRequired()` (kein Grundpreis, aber Optionen), `isWithExtras()` (Grundpreis und Optionen), `getBasePrice()` (Grundpreis oder 0), `getStartingPrice()` (Grundpreis bzw. günstigste Option, angezeigt als „from €…“, wenn die Optionen unterschiedlich kosten: `isStartingPriceOnly()`).
+
+### ItemOption
+
+Etwas, das zu einem Artikel gewählt wird. Was der Preis bedeutet, hängt vom Artikel ab (siehe *Extras und Auswahl* in Abschnitt 7):
+
+| Feld       | Typ        | Beschreibung                                         |
+|------------|------------|------------------------------------------------------|
+| `id`       | Long (PK)  |                                                      |
+| `name`     | String     | Bezeichnung, z. B. „Hähnchen“ (max. 100 Zeichen)     |
+| `price`    | BigDecimal | Artikel mit Grundpreis: Aufpreis; ohne Grundpreis: voller Preis |
+| `position` | int        | Reihenfolge der Anzeige                              |
+| `item`     | Item       | Zugehöriger Artikel                                  |
 
 ### UserOrderSelection
 
@@ -208,7 +240,7 @@ Verknüpft einen Nutzer mit einer Bestellung und enthält seine Artikelauswahl s
 | `markedPaidByOwner` | boolean        | Ersteller hat Zahlung bestätigt                    |
 | `paymentMethod`     | PaymentMethod  | CASH, PAYPAL oder WERO                             |
 
-`getSubtotal()` berechnet die Summe aller `(Preis × Menge)` der Artikel.
+`getSubtotal()` berechnet die Summe aller Zeilensummen (`SelectionItem.getLineTotal()`).
 
 ### Contact
 
@@ -231,6 +263,10 @@ Eintrag im Kontaktbuch (z. B. Restaurant oder Lieferdienst). Unabhängig von den
 | `selection` | UserOrderSelection   | Zugehörige Auswahl        |
 | `item`      | Item                 | Ausgewähltes Gericht      |
 | `quantity`  | int                  | Bestellte Menge           |
+| `options`   | Set<ItemOption>      | Gewählte Option bzw. Extras (Tabelle `selection_item_option`); leer bei Artikeln ohne Optionen |
+| `comment`   | String (max. 200)    | Wunsch zu diesem Gericht, z. B. „ohne Zwiebeln“; `null` = keiner |
+
+Eine Zeile steht für eine Sorte Gericht: Zwei Currys mit Hähnchen sind eine Zeile mit Menge 2, ein Curry mit Hähnchen und eins mit Tofu zwei Zeilen, ebenso ein Döner ohne Zwiebeln und einer ohne Kommentar. `normalizeComment()` fasst Leerraum zusammen, kürzt auf 200 Zeichen und macht aus Leerem `null`. `getUnitPrice()` = Grundpreis (oder 0) + Preise der gewählten Optionen, `getLineTotal()` = Stückpreis × Menge, `getDisplayName()` = Name wie am Telefon: „Rot-Curry (Hähnchen)“ bzw. „Gemischter Salat + Hähnchen + Lachs“.
 
 ### OrderNote
 
@@ -316,6 +352,10 @@ Nach erfolgreicher Eingabe leitet Spring Security auf die ursprünglich aufgeruf
 
 Remember-Me ist immer aktiv (verstecktes Feld `remember-me=true`) und hat eine Token-Gültigkeit von einem Jahr. Pro Browser muss das Passwort also nur einmal im Jahr eingegeben werden. Die Oberfläche hat keinen Logout-Button; „Switch Account" löscht nur den Namens-Cookie aus Stufe 2, nicht die Passwort-Anmeldung.
 
+Der Remember-Me-Cookie ist mit Benutzername, Ablaufzeit, gespeichertem Passwort und dem Schlüssel aus `YATTA_YAM_YAM_REMEMBER_ME_KEY` (`yatta.remember-me.key`) signiert. Er übersteht daher Neustarts, solange Passwort und Schlüssel gleich bleiben; ein neues Passwort oder ein neuer Schlüssel beendet jede Remember-Me-Anmeldung, und alle müssen das Passwort einmal eingeben. Dafür legt `SecurityConfig.userDetailsService()` das Konto aus `spring.security.user.*` selbst an und speichert das Passwort als `{noop}passwort`. Vorher übernahm das der Benutzerspeicher von Spring Boot, und weil der auch Passwörter ändern kann, ersetzte Spring Security das Passwort beim ersten Login nach jedem Start durch einen bcrypt-Hash mit zufälligem Salt. Die Cookies waren mit diesem Hash signiert, also waren nach jedem Neustart alle ungültig, und alle mussten sich neu anmelden (im Log: `Invalid remember-me cookie: Cookie contained signature '…' but expected '…'`). Ein Passwort, das seine Kodierung schon nennt (z. B. `{bcrypt}$2a$10$…`), wird wie bei Spring Boot unverändert übernommen.
+
+Der Schlüssel sollte ein zufälliges Geheimnis sein, z. B. aus `openssl rand -base64 32`. Ohne die Variable (oder mit leerem Wert) nimmt `SecurityConfig` einen eingebauten Schlüssel und warnt beim Start im Log. Dieser Schlüssel steht im öffentlichen Repository; mit ihm könnte jemand mit einem gestohlenen Cookie das gemeinsame Passwort offline erraten, indem er Passwörter gegen die Signatur ausprobiert. Wird die Variable zum ersten Mal gesetzt, endet ebenfalls jede Remember-Me-Anmeldung einmal.
+
 Der CSRF-Schutz ist für `POST /login` abgeschaltet (`csrf.ignoringRequestMatchers("/login")`). Das CSRF-Token liegt in der serverseitigen Session; war diese beim Absenden abgelaufen (Timeout, Neustart, wiederhergestellter Tab), wurde der Login stillschweigend abgelehnt und der Nutzer landete erneut auf `/login`. Da es nur ein gemeinsames Konto gibt, bringt Login-CSRF einem Angreifer nichts. Alle übrigen Formulare bleiben CSRF-geschützt.
 
 ### Stufe 2: Namens-Login (Cookie)
@@ -392,11 +432,23 @@ Artikel hinzufügen, bearbeiten, löschen und Listen umbenennen darf nur der Ers
 |---------|---------------------------------------------------------|-------------------------------------|
 | GET     | `/orders/itemlists`                                     | Alle Menülisten auflisten + Sichtbarkeit umschalten (versteckte Seite, nirgends verlinkt) |
 | POST    | `/orders/itemlists/{listId}/visibility`                 | Menüliste ein-/ausblenden           |
-| POST    | `/orders/itemlist/{listId}/items/add`                   | Artikel hinzufügen (`name`, `price`, optional `description`, `days` = Wochentage, Bild) |
+| POST    | `/orders/itemlist/{listId}/items/add`                   | Artikel hinzufügen (`name`, `price` (leer = Preis kommt von der Option), optional `description`, `days` = Wochentage, `categoryId`, Bild, Optionen als parallele Listen `optionId`/`optionName`/`optionPrice`) |
 | GET     | `/orders/itemlist/{listId}/items/{itemId}/edit`         | Artikel bearbeiten (Formular)       |
-| POST    | `/orders/itemlist/{listId}/items/{itemId}/edit`         | Artikel aktualisieren (Felder wie beim Hinzufügen) |
+| POST    | `/orders/itemlist/{listId}/items/{itemId}/edit`         | Artikel aktualisieren (Felder wie beim Hinzufügen; `optionId` der bestehenden Optionen) |
 | POST    | `/orders/itemlist/{listId}/items/{itemId}/delete`       | Artikel löschen (nur wenn unbestellt)|
 | POST    | `/orders/itemlist/{listId}/rename`                      | Menüliste umbenennen                |
+
+### Kategorien (`ItemCategoryController`, nur für den Ersteller der Liste)
+
+Nach jeder Aktion öffnet die Bestellseite das Kategorien-Panel wieder (Flash-Attribut `openCategories`, Sprung zu `#categories`); Fehler wie ein doppelter Name kommen als `categoryError`.
+
+| Methode | Pfad                                                       | Beschreibung                        |
+|---------|------------------------------------------------------------|-------------------------------------|
+| POST    | `/orders/itemlist/{listId}/categories/add`                 | Kategorie am Ende anlegen (`name`, optional `note`; `orderId`) |
+| POST    | `/orders/itemlist/{listId}/categories/{categoryId}/edit`   | Umbenennen, Hinweis ändern (`name`, `note`) |
+| POST    | `/orders/itemlist/{listId}/categories/{categoryId}/move`   | Eine Stelle nach oben/unten (`direction=up|down`) |
+| POST    | `/orders/itemlist/{listId}/categories/{categoryId}/delete` | Kategorie löschen; ihre Artikel bleiben, ohne Kategorie |
+| POST    | `/orders/itemlist/{listId}/categories/assign`              | Viele Artikel auf einmal einsortieren (`cat_{itemId}` = Kategorie-ID oder leer) |
 
 ### Menü-Import (`MenuImportController`, nur für den Ersteller der Liste)
 
@@ -404,7 +456,7 @@ Artikel hinzufügen, bearbeiten, löschen und Listen umbenennen darf nur der Ers
 |---------|----------------------------------------------|-------------------------------------|
 | GET     | `/orders/itemlist/{listId}/import`           | Import-Seite: PDF/Foto hochladen oder Webadresse eingeben (`orderId` für den Rückweg) |
 | POST    | `/orders/itemlist/{listId}/import/scan`      | Speisekarte lesen (`file` oder `url`) und Ergebnis zur Prüfung anzeigen – speichert noch nichts |
-| POST    | `/orders/itemlist/{listId}/import/save`      | Angehakte Zeilen (`rows[i].include/name/price/description/days`) als Artikel anlegen, zurück zur Bestellung |
+| POST    | `/orders/itemlist/{listId}/import/save`      | Angehakte Zeilen (`rows[i].include/name/price/description/days/category`) als Artikel anlegen, fehlende Kategorien mit Hinweis aus `sections[i].name/note` anlegen, zurück zur Bestellung |
 
 `/import/scan` nimmt außerdem `keep=true` an („Datei bzw. Adresse auch als Speisekarte behalten“, standardmäßig angehakt): Die Datei oder der Link wird dann vor dem Lesen als `MenuAttachment` hinterlegt, also auch dann, wenn die Erkennung scheitert (z. B. ein Foto ohne API-Key).
 
@@ -496,10 +548,10 @@ ARCHIVED
    - Beim direkten Anlegen einer neuen Liste steuert eine Checkbox „Diese Artikelliste nächstes Mal verwenden" (vorausgewählt, aber abwählbar), ob die Liste für zukünftige Bestellungen sichtbar bleibt.
    - Mit „Fill it from a menu right away" geht es nach dem Anlegen direkt zum Menü-Import für die neue Liste.
    - Bei Listen mit tagesabhängigen Artikeln zeigt ein Badge, wie viele Artikel es am gewählten Datum gibt („4 on Monday“).
-2. **Teilnehmer wählen Speisen** — Jeder Nutzer wählt Menüpositionen mit Mengen aus, und zwar aus dem Angebot des Wochentags der Bestellung (siehe *Tagesabhängige Menüs*). Die Auswahl wird als `UserOrderSelection` mit `SelectionItem`-Einträgen gespeichert.
+2. **Teilnehmer wählen Speisen** — Jeder Nutzer wählt Menüpositionen mit Mengen aus, und zwar aus dem Angebot des Wochentags der Bestellung (siehe *Tagesabhängige Menüs*), bei Artikeln mit Optionen pro Gericht auch die Auswahl bzw. Extras (siehe *Extras und Auswahl*). Die Auswahl wird als `UserOrderSelection` mit `SelectionItem`-Einträgen gespeichert.
 3. **Als bestellt markieren** (ORDERED) — Ersteller gibt an, wer telefonisch bestellt hat. Nutzer sehen eine Warnung, wenn sie danach noch ihre Auswahl ändern.
 4. **Bestellung schließen** (CLOSED) — Ersteller gibt optional das Gesamttrinkgeld **oder** den insgesamt bezahlten Betrag ein (das jeweils andere Feld wird berechnet: Trinkgeld = Gesamtbetrag − Bestellsumme) und kann „Paid By" sowie PayPal- und Wero-Link ergänzen oder korrigieren. Das Trinkgeld wird gleichmäßig auf alle Teilnehmer mit mindestens einem Artikel aufgeteilt.
-5. **Zahlungen verwalten** — Nutzer markieren sich selbst als bezahlt; Ersteller kann Zahlungen bestätigen oder widerrufen.
+5. **Zahlungen verwalten** — Nutzer markieren sich selbst als bezahlt; Ersteller kann Zahlungen bestätigen oder widerrufen. In „All Participants“ fällt bei geschlossenen oder archivierten Bestellungen auf, wer noch zahlen muss: hellrote Zeile mit rotem Balken links, Betrag in Rot und rotes Badge „UNPAID“ (`.participant-unpaid` in `dashboard.css`). Zeilen ohne Artikel bei einer normalen Bestellung schulden nichts und behalten das graue Badge, ebenso alle Zeilen, solange die Bestellung noch offen oder bestellt ist.
 6. **Archivieren** (ARCHIVED) — Bestellung verschwindet aus dem Dashboard und landet im Archiv.
 
 ### Trinkgeldberechnung
@@ -530,9 +582,58 @@ splitShare = splitTotal / anzahl_teilnehmer
 Eine Menüliste kann Artikel enthalten, die es nur an bestimmten Wochentagen gibt – etwa ein Mittagstisch mit Schnitzel und Burger am Montag und Pizza am Dienstag. Die Wochentage werden pro Artikel beim Hinzufügen, Bearbeiten oder Importieren über die Knöpfe Mo–So gewählt; ist keiner gewählt, gibt es den Artikel jeden Tag.
 
 - Die Bestellseite zeigt nur Artikel, die am **Wochentag des Bestelldatums** angeboten werden (`OrderController.buildOrderDetailModel` → `menuItems`), mit einem Badge „Tuesday menu“ neben der Überschrift, sobald die Liste tagesabhängige Artikel hat.
-- Wird das Datum geändert, wechselt das Angebot automatisch. Artikel, die der Nutzer schon gewählt hat, bleiben für ihn sichtbar (mit gelbem Tage-Badge), damit sie beim nächsten Speichern nicht unbemerkt verschwinden.
+- Wird das Datum geändert, wechselt das Angebot automatisch. Artikel, die der Nutzer schon gewählt hat, bleiben für ihn sichtbar, damit sie beim nächsten Speichern nicht unbemerkt verschwinden: ganz vorne, als Karte mit gelbem Rahmen, dem Hinweis „Not on Wednesday's menu“ und „Normally only offered on Tue“.
 - Der Ersteller sieht darunter aufklappbar „Not on Tuesday“ mit den übrigen Artikeln der Liste zum Bearbeiten oder Löschen.
 - Telefonbestellung, Summen und Zahlungen rechnen weiter mit allen gewählten Artikeln.
+- **Auswahl vom Menü eines anderen Tages** (gewählt, bevor sich das Datum oder die Tage des Artikels geändert haben; `offDayItemIds`, `offDayPicks`, `offDayPickers` im Model):
+  - Solange die Bestellung offen oder bestellt ist, steht über der Zusammenfassung ein gelbes Banner „Not on Wednesday's menu“ mit jeder betroffenen Auswahl (wer, wie viele, was, an welchen Tagen; die eigene zuerst). Der Ersteller bekommt den Hinweis, vor dem Anruf beim Restaurant nachzufragen.
+  - Im Telefon-Bestell-Popup erscheint dasselbe Banner; die betroffenen Zeilen sind gelb hinterlegt, mit Tag-Badge und „Picked by …“. Das Datum zeigt dort den Wochentag.
+  - In „My Summary“, „All Participants“ und „Your Order“ trägt jede solche Zeile ein gelbes Badge wie „Tue only“ (Fragment `fragments/weekdays :: offDayTag`, Darstellung `daysTag`).
+  - **Schon beim Ändern des Datums** (`order-edit.html`, offene oder bestellte Bestellung) erscheint unter dem Datumsfeld eine Warnung „Not on Thursday's menu“ mit allen Auswahlen, die es am Wochentag des gewählten Datums nicht gibt. Sie aktualisiert sich bei jeder Datumsänderung im Browser (die Auswahlen mit Tagen kommen als `dayPicks` aus `OrderController.editForm`, die Tage stehen in `data-days`); passt alles, verschwindet sie. Gespeichert wird trotzdem, die Warnung blockiert nichts.
+
+### Kategorien
+
+Eine Menüliste lässt sich in Kategorien gliedern, etwa „Mittagsmenü“ und „Menu“ oder „Pizza“, „Pasta“, „Getränke“. Jede Kategorie kann einen Hinweis haben, der auf der Bestellung direkt unter ihrer Überschrift steht – typischerweise, wann es sie gibt („Mon–Fri 11:30–14:30 only“). Der Hinweis ist reiner Text; das Bestelldatum oder die Uhrzeit werden nicht dagegen geprüft.
+
+- **Bestellseite:** Hat die Liste Kategorien, stehen die Artikel des Tages darunter gruppiert (`MenuSection.group`): Überschrift mit Anzahl, Hinweis farbig hinterlegt, Kategorien in ihrer Reihenfolge, Artikel ohne Kategorie zuletzt unter „Other items“. Kategorien ohne Artikel an diesem Tag entfallen. Eigene Auswahlen vom Menü eines anderen Tages stehen ohne Überschrift vor der ersten Kategorie (`MenuSection.dayMenu`, Abschnitt mit `offDay`), ohne Kategorien wie bisher vorne im Raster. Ab drei Abschnitten mit Überschrift gibt es oben Sprunglinks. Ohne Kategorien sieht die Seite aus wie bisher.
+- **Verwalten** (nur der Ersteller der Liste): Knopf „Categories“ im Kopf der Liste öffnet ein Panel zum Anlegen, Umbenennen, Hinweis ändern, Verschieben (↑/↓) und Löschen. Löschen entfernt nur die Kategorie; ihre Artikel bleiben in der Liste. „Sort the items into categories“ zeigt alle Artikel der Liste (auch die anderer Wochentage) mit je einer Auswahl, um viele auf einmal einzusortieren.
+- **Artikel:** „Add Item“ und die Bearbeiten-Seite haben eine Auswahl „Category“, sobald die Liste Kategorien hat.
+- **Telefonbestellung:** Die Zeilen stehen in Kategorie-Reihenfolge, unter dem Namen steht die Kategorie (z. B. „Mittagsmenü“), damit am Telefon klar ist, von welcher Karte ein Gericht ist.
+- Kategorien gehören zur Liste: Wer die Liste eines anderen für seine Bestellung nutzt, sieht die Gruppierung, kann sie aber nicht ändern. Höchstens 50 Kategorien pro Liste.
+
+### Extras und Auswahl
+
+Ein Artikel kann Optionen haben (`ItemOption`, im Artikelformular unter „Options“ als Zeilen aus Name und Preis). Ob der Artikel einen Grundpreis hat, entscheidet, was sie bedeuten:
+
+| Artikel | Optionen sind | Pro Gericht | Beispiel |
+|---------|---------------|-------------|----------|
+| **mit** Grundpreis | Extras, Preis = Aufpreis | beliebig viele (auch keins) | Gemischter Salat €7, + Hähnchen €3, + Lachs €5 |
+| **ohne** Grundpreis | Auswahl, Preis = voller Preis | genau eine (Pflicht) | Rot-Curry mit Reis: Hähnchen €11.50, Rind €13.50, Tofu €10.00 |
+
+- **Bestellseite:** Unter dem Artikel stehen die Optionen mit Preisen; Artikel mit Auswahl zeigen „from €…“ (günstigste Option). Sobald eine Menge gesetzt ist, erscheint pro Gericht eine Zeile mit Knöpfen (Auswahl: Radio, Extras: Checkboxen) und dem Knopf „Comment“ (siehe *Kommentare pro Gericht*); jede Zeile lässt sich mit × einzeln entfernen. Fehlt bei einem Gericht die Auswahl, blockiert der Browser das Speichern und markiert die Zeile rot.
+- **Formularfelder:** `qty_<item>` = Anzahl Gerichte, `opt_<item>_<n>` = gewählte Option(en) für Gericht `n` (ab 0), `comment_<item>_<n>` = Kommentar zu Gericht `n`. Der Server (`OrderService.saveSelection` → `linesFor`) prüft, dass Artikel ohne Grundpreis pro Gericht genau eine eigene Option haben (sonst `InvalidSelectionException`, Hinweis auf der Seite, nichts gespeichert), ignoriert Optionen anderer Artikel und fasst gleiche Gerichte zu einer Zeile mit Menge zusammen. Was gewählt war, steht beim Neuladen als JSON in `data-initial` (Model `itemUnits`).
+- **Telefonbestellung:** `OrderService.getOrderLines` zählt gleiche Gerichte über alle Teilnehmer zusammen („2× Rot-Curry mit Reis (Hähnchen)“), in der Reihenfolge der Kategorien (siehe oben); jede Variante steht in einer eigenen Zeile mit Kategorie und ggf. „Picked by …“.
+- **Bearbeiten:** Ohne Preis und ohne Optionen lässt sich ein Artikel nicht speichern (`OrderService.checkItem`). Wurde der Artikel schon bestellt, kann er nicht mehr zwischen „mit Grundpreis“ und „ohne“ wechseln, weil sich sonst die Preise bestehender Bestellungen ändern würden (Feld gesperrt; der Server lehnt es mit `InvalidItemException` ab). Bestellte Optionen lassen sich umbenennen und neu bepreisen, aber nicht entfernen (Schloss statt ×). Wie beim Grundpreis gelten Preisänderungen auch für bestehende Bestellungen und müssen deshalb bestätigt werden (siehe *Neue Preise für bestellte Artikel*).
+- **Datenbank:** Die Tabellen `item_option` und `selection_item_option` legt Hibernate an; `DatabaseMigration` erlaubt `NULL` in `item.price`.
+- Der Menü-Import erkennt keine Optionen; sie werden nach dem Import im Artikelformular ergänzt.
+
+### Kommentare pro Gericht
+
+Jedes Gericht einer Auswahl kann einen eigenen Kommentar für die Küche haben (`SelectionItem.comment`), z. B. drei Döner mit Kalbfleisch: der erste „ohne Zwiebeln“, der zweite „ohne Tomaten“, der dritte ohne Anmerkung.
+
+- **Bestellseite:** Sobald eine Menge gesetzt ist, steht jedes Gericht in einer eigenen Zeile, auch bei Artikeln ohne Optionen. „Comment“ blendet das Eingabefeld ein; ein leer gelassenes Feld verschwindet beim Verlassen wieder. Kommentare werden beim Neuladen wieder eingesetzt (`itemUnits`: pro Gericht `{"o": [Options-IDs], "c": "Kommentar"}`).
+- **Speichern:** `OrderController.saveSelection` baut pro Artikel eine Liste von `OrderService.Dish` (Options-IDs + Kommentar). `linesFor` fasst Gerichte mit gleichen Optionen **und** gleichem Kommentar (nach `normalizeComment`) zu einer Zeile zusammen; drei verschiedene Wünsche ergeben drei Zeilen mit Menge 1.
+- **Anzeige:** Der Kommentar steht mit Sprechblase unter dem Gericht in „Your Order“, „My Summary“ und „All Participants“. In der Telefonbestellung ist er hervorgehoben (`.phone-order-comment`: fett, Rahmen in der Akzentfarbe des Themes), damit er beim Anruf nicht untergeht; die Kategorie darüber ist bewusst blass (`.phone-order-category`). `getOrderLines` zählt dort gleiche Gerichte mit gleichem Kommentar über alle Teilnehmer zusammen; Gerichte ohne Kommentar stehen vor denen mit.
+- **Abgrenzung:** Notizen (siehe *Notizen*) gelten für die ganze Bestellung, Kommentare für ein einzelnes Gericht.
+
+### Neue Preise für bestellte Artikel
+
+Ändert sich der Preis eines Artikels oder einer Option, die schon jemand bestellt hat, ändern sich auch die Summen bestehender Bestellungen, die Zahlungen und die Statistik. Deshalb muss so eine Änderung bestätigt werden:
+
+1. **Erkennen:** Im Formular tragen Grundpreis und bestellte Optionen ihren alten Preis in `data-original`. Weicht beim Speichern ein Betrag (auf den Cent) davon ab, hält das Skript in `item-edit.html` das Absenden an.
+2. **Mit Blut unterschreiben:** Ein Dialog listet die geänderten Preise (alt → neu) und sagt, wie viele Gerichte in wie vielen Bestellungen betroffen sind, davon wie viele schon abgeschlossen (`OrderService.getItemUsage` → `ItemUsage`). „🩸 Sign“ wird erst aktiv, wenn der eigene Name im Unterschriftsfeld steht (Groß-/Kleinschreibung egal).
+3. **Wirklich sicher?** Ein zweiter Dialog fragt noch einmal nach. Erst „Yes, I know what I'm doing“ setzt das versteckte Feld `priceChangeConfirmed=true` und speichert. „Save with the old prices“ setzt die alten Preise wieder ein und speichert den Rest.
+4. **Server:** `OrderService.updateItem` prüft mit `changesOrderedPrices` (Grundpreis oder Preis einer bestellten Option per `compareTo` geändert) und lehnt ohne Bestätigung mit `InvalidItemException` ab. Umbenennen, neue Optionen und Preise nie bestellter Optionen brauchen keine Unterschrift.
 
 ### Menü-Import
 
@@ -540,10 +641,10 @@ Eine Menüliste kann Artikel enthalten, die es nur an bestimmten Wochentagen gib
 
 1. **Quelle wählen** — PDF oder Foto hochladen (auf dem Handy direkt mit der Kamera) oder eine Webadresse angeben. Webseiten lädt `WebPageFetcher` serverseitig; nur öffentliche http(s)-Adressen, auch nach Weiterleitungen (localhost, private und link-lokale Netze werden abgelehnt), höchstens 20 MB. Verweist die Adresse auf ein PDF oder Bild, wird dieses gelesen; PDF-Links auf der Seite werden zum direkten Einlesen angeboten.
 2. **Erkennen** (`MenuImportService`):
-   - **Mit API-Key (`ANTHROPIC_API_KEY`)** liest `ClaudeMenuReader` die Karte mit Claude (Standardmodell `claude-opus-5-5`, Effort `medium`): PDFs werden als Dokument geschickt (auch gescannte), Fotos verkleinert als JPEG, Webseiten als Text. Die Antwort ist per Structured Output an das Schema `ScannedMenu` gebunden (Name mit Menünummer, Beschreibung, Preis, Wochentage; Größen als eigene Einträge). Die Anfrage wird gestreamt, damit lange Karten nicht in ein Timeout laufen. Lehnt ein Sicherheitsfilter die Anfrage ab, wiederholt die API sie dank `fallbacks: "default"` (Beta `server-side-fallback-2026-07-01`) auf dem empfohlenen Ausweichmodell; abschaltbar mit `yatta.menu-import.fallbacks=false`.
-   - **Ohne API-Key** (oder wenn Claude nicht erreichbar ist) arbeitet `MenuTextParser`: Zeilen mit Preis am Ende („Pizza ...... 8,50 €“), Name und Preis in getrennten Zeilen, Beschreibungszeilen und Wochentags-Überschriften („Montag, 30.11.“, „Mo - Fr:“). Öffnungszeiten zählen nicht als Überschrift, eine einzelne Tagesüberschrift gilt nicht als Wochenkarte. Gescannte PDFs und Fotos brauchen den API-Key.
-3. **Prüfen** — Alle Treffer erscheinen als editierbare Zeilen (Häkchen, Name, Preis, Beschreibung, Wochentage). Zeilen ohne Preis und Artikel, die schon in der Liste stehen, sind nicht angehakt; eigene Zeilen lassen sich ergänzen.
-4. **Übernehmen** — Nur angehakte Zeilen mit Name und gültigem Preis werden über `OrderService.addItems` angelegt; die Bestellung zeigt danach, wie viele Artikel hinzugekommen sind.
+   - **Mit API-Key (`ANTHROPIC_API_KEY`)** liest `ClaudeMenuReader` die Karte mit Claude (Standardmodell `claude-opus-5-5`, Effort `medium`): PDFs werden als Dokument geschickt (auch gescannte), Fotos verkleinert als JPEG, Webseiten als Text. Die Antwort ist per Structured Output an das Schema `ScannedMenu` gebunden (Name mit Menünummer, Beschreibung, Preis, Wochentage, Abschnitt der Karte als Kategorie; Größen als eigene Einträge). Abschnitte kommen mit kurzem Namen ohne Datum („Mittagskarte KW 49“ → „Mittagskarte“), damit die Karte der nächsten Woche in derselben Kategorie landet, und mit dem Hinweis, der auf der Karte steht („Mo–Fr 11:30–14:30“). Die Anfrage wird gestreamt, damit lange Karten nicht in ein Timeout laufen. Lehnt ein Sicherheitsfilter die Anfrage ab, wiederholt die API sie dank `fallbacks: "default"` (Beta `server-side-fallback-2026-07-01`) auf dem empfohlenen Ausweichmodell; abschaltbar mit `yatta.menu-import.fallbacks=false`.
+   - **Ohne API-Key** (oder wenn Claude nicht erreichbar ist) arbeitet `MenuTextParser`: Zeilen mit Preis am Ende („Pizza ...... 8,50 €“), Name und Preis in getrennten Zeilen, Beschreibungszeilen und Wochentags-Überschriften („Montag, 30.11.“, „Mo - Fr:“). Öffnungszeiten zählen nicht als Überschrift, eine einzelne Tagesüberschrift gilt nicht als Wochenkarte. Gescannte PDFs und Fotos brauchen den API-Key. Kategorien erkennt nur Claude.
+3. **Prüfen** — Alle Treffer erscheinen als editierbare Zeilen (Häkchen, Name, Preis, Beschreibung, Kategorie, Wochentage). Zeilen ohne Preis und Artikel, die schon in der Liste stehen, sind nicht angehakt; eigene Zeilen lassen sich ergänzen. Das Kategoriefeld schlägt die Kategorien der Liste und die erkannten Abschnitte vor; „Category for all ticked“ + „Set“ setzt eine Kategorie für alle angehakten Zeilen (leer = keine), z. B. „Mittagsmenü“ für die neue Wochenkarte. Erkannte Abschnitte stehen oben mit ihrem Hinweis, der sich dort noch ändern lässt.
+4. **Übernehmen** — Nur angehakte Zeilen mit Name und gültigem Preis werden über `OrderService.addItems` angelegt; die Bestellung zeigt danach, wie viele Artikel hinzugekommen sind. Die Kategorie einer Zeile ist die gleichnamige der Liste (ohne Groß-/Kleinschreibung) oder wird mit dem Hinweis des Abschnitts neu angelegt (`ItemCategoryService.findOrCreate`); eine vorhandene Kategorie ohne Hinweis bekommt ihn, ein vorhandener Hinweis bleibt.
 
 ### Speisekarte (Buch-Symbol)
 
@@ -585,6 +686,18 @@ Unterstützte Zahlungsmethoden (`PaymentMethod`-Enum):
 - **Für den Ersteller:** Rote Warnung mit Anzahl und Summe offener Zahlungen
 - **Für andere Nutzer:** Graue Info-Box mit offenen Beträgen in der Bestellung
 - **Für alle:** Ist ein Bezahler (`paidByName`) eingetragen, zeigt die Kachel „Paid by <Name>“ unter dem Ersteller
+
+### Ka-ching! beim Bezahlen (ein Witz)
+
+Wer sein Essen bezahlt, bekommt auf der Bestellseite eine kleine Show:
+- **Öffnen des PayPal- oder Wero-Dialogs** schaltet die App in den **Money-Look** (`?theme=money`, siehe „Saisonale Looks“, nur per Link) – als Vorschau für diesen Tab, an Ort und Stelle ohne Neuladen: geldgrüne Menüleiste mit Goldmünzen, Goldmünzen-Avatare, herabfallende Münzen und Scheine, ein Goldrahmen um den Dialog, und das Badge mit dem offenen Betrag wird golden und pulsiert. 3 Sekunden später kommt ein Besucher (geflügelte Geldscheine, ein Sparschwein, …). Wer den Dialog ohne Zahlung schließt, behält den Look – als Erinnerung –, bis der Tab geschlossen oder die Zahlung bestätigt wird.
+- **Bestätigen der Zahlung** („✓ Yes, I paid!“ im Dialog oder der **Cash**-Knopf) spielt vor dem Absenden eine kurze Show:
+  - *PayPal / Wero:* Münzen und Geldscheine schießen aus dem Knopf und fallen wieder herunter.
+  - *Cash:* Der Knopf hüpft wie ein Jackpot, ein Schwall Goldmünzen springt in hohen Bögen heraus und landet als Haufen unten am Bildschirmrand unter dem Knopf, jede Münze mit einem kleinen Aufprall-Hüpfer.
+  - Beide: „Ka-ching!“ steigt aus dem Knopf auf, ein roter PAID-Stempel knallt auf den Bildschirm (Dialog bzw. Seite wackeln vom Schlag) mit einem zufälligen Spruch darunter („Lunch karma +1“, „Cash is king.“, …), und das Badge mit dem offenen Betrag in der Menüleiste dreht sich wie eine Münze und verschwindet (die nächste Seite zeigt, was gegebenenfalls noch offen ist). Danach geht das Formular wie gewohnt ab – nach 1,7 s, bei Bar nach 2,4 s; die Zahlung wird genau wie vorher gespeichert. Ein zweiter Klick während der Show bewirkt nichts.
+  - Das Absenden beendet die Money-Vorschau, die Seite nach der Zahlung zeigt also wieder den gewohnten Look (in einer Saison den Saison-Look).
+- Bei „Bewegung reduzieren“ im Betriebssystem gibt es keine Show, das Formular geht sofort ab; der Money-Look schaltet sich trotzdem ein, nur bewegt sich nichts.
+- Markup in `order-detail.html`: `data-yy-preview-on-open="money"` an den beiden Bezahldialogen (in `theme.js` über Bootstraps `show.bs.modal` ausgewertet), `data-yy-preview-end="money"` und `data-yy-kaching` (`="cash"` am Cash-Knopf) an den drei Formularen, mit denen man den eigenen Anteil als bezahlt markiert. Die Show steckt in `static/js/kaching.js` und `static/css/kaching.css`, die nur die Bestellseite lädt. Die Knöpfe des Erstellers, mit denen er andere als bezahlt markiert, haben keine Show.
 
 ### Offene Beträge in der Menüleiste
 
@@ -660,7 +773,7 @@ Ein Jahresrückblick im Story-Format (wie Spotify Wrapped): Folien zum Durchtipp
 | Trinkgeld gesamt | Summe `tipAmount` der Artikelbestellungen |
 | Ø Trinkgeld pro Bestellung | Trinkgeld gesamt ÷ Anzahl Artikelbestellungen (auch die ohne Trinkgeld), dazu der Anteil am Artikelwert in Prozent |
 | Personen | Anzahl verschiedener Teilnehmer |
-| Beliebteste Gerichte | Top 3 nach Menge. Artikel mit gleichem Namen (ohne Beachtung der Groß-/Kleinschreibung) werden über Menülisten hinweg zusammengezählt; dazu das Restaurant, aus dem das Gericht am häufigsten kam |
+| Beliebteste Gerichte | Top 3 nach Menge. Artikel mit gleichem Namen (ohne Beachtung der Groß-/Kleinschreibung) werden über Menülisten hinweg zusammengezählt, ebenso alle Varianten eines Artikels (Optionen, Kommentare). Zum ersten Platz das Restaurant, aus dem das Gericht am häufigsten kam, und bei Artikeln mit Optionen die häufigste Variante („usually with Kalbfleisch“, bei Extras z. B. „Chicken and Salmon“); wurde das Gericht meist ohne Extras bestellt, entfällt sie |
 | Lieblingsrestaurant, stärkster Wochentag | nach Anzahl Bestellungen (`placeName` bzw. `orderDate`) |
 | Größte Runde | Bestellung mit den meisten Teilnehmern |
 
@@ -705,6 +818,7 @@ Alle Einstellungen befinden sich in `src/main/resources/application.properties`.
 | `spring.h2.console.enabled`              | `false` (H2-Konsole abgeschaltet, siehe unten)         |
 | `spring.security.user.name`              | `yatta`                                                |
 | `spring.security.user.password`          | Aus Umgebungsvariable `YATTA_YAM_YAM_PASSWORD`         |
+| `yatta.remember-me.key`                  | Aus `YATTA_YAM_YAM_REMEMBER_ME_KEY`; leer = eingebauter Schlüssel (öffentlich, siehe Abschnitt 5) |
 | `spring.servlet.multipart.max-file-size` | `100MB`                                                |
 | `spring.thymeleaf.cache`                 | `false`                                                |
 | `yatta.menu-import.api-key`              | Aus `ANTHROPIC_API_KEY`; leer = Menü-Import nur mit einfacher Texterkennung |
@@ -718,6 +832,7 @@ Alle Einstellungen befinden sich in `src/main/resources/application.properties`.
 | Variable                   | Pflicht | Beschreibung               |
 |----------------------------|---------|----------------------------|
 | `YATTA_YAM_YAM_PASSWORD`   | Ja      | Gemeinsames Zugangspasswort für alle Nutzer (Spring Security) |
+| `YATTA_YAM_YAM_REMEMBER_ME_KEY` | Nein, aber empfohlen | Geheimer Schlüssel, der die Remember-Me-Cookies signiert (z. B. `openssl rand -base64 32`). Ein neuer Schlüssel meldet alle ab. Ohne ihn gilt ein eingebauter, öffentlicher Schlüssel |
 | `ANTHROPIC_API_KEY`        | Nein    | API-Key für den Menü-Import mit Claude (gescannte PDFs, Fotos, bessere Erkennung). Ohne Key nur einfache Texterkennung |
 | `YATTA_MENU_IMPORT_MODEL`  | Nein    | Anderes Claude-Modell für den Menü-Import (Standard `claude-opus-5-5`) |
 
@@ -770,7 +885,7 @@ Anwendung erreichbar unter: `http://localhost:38443`
 
 ```bash
 mvn package
-java -DYATTA_YAM_YAM_PASSWORD=deinPasswort -jar target/yatta-yam-yam-1.14.0.jar
+java -DYATTA_YAM_YAM_PASSWORD=deinPasswort -jar target/yatta-yam-yam-1.15.0.jar
 ```
 
 ### Tests
@@ -779,7 +894,7 @@ java -DYATTA_YAM_YAM_PASSWORD=deinPasswort -jar target/yatta-yam-yam-1.14.0.jar
 mvn test
 ```
 
-Unit-Tests für Wochentage, Preis- und Texterkennung, die Adressprüfung des Web-Imports sowie `ClaudeMenuReader` gegen einen lokalen Ersatz-Server (ohne Netz und ohne API-Key).
+Unit-Tests für Wochentage, Kategorien (Gruppierung, Anlegen, Verschieben, Löschen, Einsortieren, Import), Preis- und Texterkennung, die Adressprüfung des Web-Imports sowie `ClaudeMenuReader` gegen einen lokalen Ersatz-Server (ohne Netz und ohne API-Key).
 
 ---
 
@@ -789,10 +904,16 @@ Unit-Tests für Wochentage, Preis- und Texterkennung, die Adressprüfung des Web
 Yatta-Yam-Yam/
 ├── pom.xml
 ├── src/test/java/com/nameapp/              # Unit-Tests (mvn test)
+│   ├── config/SecurityConfigRememberMeTest.java # Remember-Me übersteht Neustarts
+│   ├── model/ItemOptionsTest.java          # Preise und Namen mit Extras und Auswahl
 │   ├── model/WeekdaysTest.java
+│   ├── model/MenuSectionTest.java
+│   ├── service/ItemCategoryServiceTest.java
 │   ├── service/MenuAttachmentServiceTest.java
+│   ├── service/OrderServiceOptionsTest.java # Auswahl und Kommentare speichern, Telefonbestellung, Artikel- und Preisprüfung
 │   ├── service/SongServiceTest.java
-│   └── service/menuimport/                 # Preise, Textparser, Adressprüfung, Claude-Anfrage
+│   ├── service/WrappedVariantTest.java     # Wrapped: Top-Gerichte mit häufigster Variante
+│   └── service/menuimport/                 # Preise, Textparser, Adressprüfung, Claude-Anfrage, Kategorien im Import
 └── src/main/
     ├── java/com/nameapp/
     │   ├── YattaYamYamApplication.java       # Spring Boot Entry Point
@@ -806,6 +927,7 @@ Yatta-Yam-Yam/
     │   ├── controller/
     │   │   ├── ChatController.java           # Chat der Symbolics-Kommandozeile (JSON)
     │   │   ├── ContactController.java        # Kontaktbuch: Liste, Anlegen, Bearbeiten, Löschen
+    │   │   ├── ItemCategoryController.java   # Kategorien einer Liste: anlegen, ändern, verschieben, löschen, einsortieren
     │   │   ├── LoginController.java          # Cookie-Login, Nutzer-Flow, /users, /version, /themes, /links
     │   │   ├── MenuAttachmentController.java # Speisekarte hinterlegen: Dateien hochladen, Links, entfernen
     │   │   ├── MenuImportController.java     # Menü-Import: hochladen/URL, prüfen, übernehmen
@@ -818,11 +940,14 @@ Yatta-Yam-Yam/
     │   │   ├── Contact.java                  # Kontakt (Name, Standort, Adresse, Telefonnummern, Bild)
     │   │   ├── FoodOrder.java                # Bestellungs-Entität (inkl. Status- und Standort-Enum)
     │   │   ├── Item.java                     # Einzelner Menüartikel
+    │   │   ├── ItemCategory.java             # Kategorie einer Liste („Mittagsmenü“) mit Hinweis und Reihenfolge
     │   │   ├── ItemList.java                 # Menüliste (Sammlung von Items)
+    │   │   ├── ItemOption.java               # Extra (mit Grundpreis) oder Auswahl (ohne) eines Artikels
     │   │   ├── MenuAttachment.java           # Hinterlegte Speisekarte: PDF, Bild oder Link
+    │   │   ├── MenuSection.java              # Artikel nach Kategorie gruppiert (Anzeige, keine Entität)
     │   │   ├── OrderNote.java                # Notiz eines Nutzers zu einer Bestellung (privat oder öffentlich)
     │   │   ├── PaymentEvent.java             # Änderung des Zahlungsstatus (für „Last transactions“)
-    │   │   ├── SelectionItem.java            # Verbindet UserOrderSelection mit Item + Menge
+    │   │   ├── SelectionItem.java            # Verbindet UserOrderSelection mit Item + gewählten Optionen + Kommentar + Menge
     │   │   ├── Song.java                     # Song für die Jukebox (Titel, Datum, Zähler)
     │   │   ├── UserOrderSelection.java       # Nutzerauswahl für eine Bestellung
     │   │   └── Weekdays.java                 # Wochentage eines Artikels: speichern, lesen, „Mon–Fri“
@@ -831,6 +956,7 @@ Yatta-Yam-Yam/
     │   │   ├── ChatMessageRepository.java
     │   │   ├── ContactRepository.java
     │   │   ├── FoodOrderRepository.java
+    │   │   ├── ItemCategoryRepository.java
     │   │   ├── ItemListRepository.java
     │   │   ├── ItemRepository.java
     │   │   ├── MenuAttachmentRepository.java
@@ -843,6 +969,7 @@ Yatta-Yam-Yam/
     │       ├── AppUserService.java           # Nutzer anlegen, umbenennen, Statistiken
     │       ├── ChatService.java              # Chat: Nachrichten, Limits, Aufräumen, wer online ist
     │       ├── ContactService.java           # Kontakte speichern (inkl. Bild-Upload), löschen
+    │       ├── ItemCategoryService.java      # Kategorien: anlegen, umbenennen, Reihenfolge, löschen, einsortieren
     │       ├── MenuAttachmentService.java    # Speisekarten-Dateien prüfen und speichern, Links, Duplikate
     │       ├── OrderNoteService.java         # Notizen: speichern, löschen, Sichtbarkeit
     │       ├── OrderService.java             # Bestelllogik, Kostenberechnung, Zahlungen
@@ -872,7 +999,9 @@ Yatta-Yam-Yam/
         │   │   ├── gta.css                   # GTA-VI-Hommage (nur per Link, ohne Saison)
         │   │   ├── halloween.css             # Halloween-Look (ohne Wirkung außerhalb der Saison)
         │   │   ├── jukebox.css               # Jukebox unten rechts (?music=…)
+        │   │   ├── kaching.css               # Ka-ching!-Show beim Bestätigen einer Zahlung (nur Bestellseite)
         │   │   ├── mario.css                 # Super-Mario-Hommage (MAR10-Tag, 10. März)
+        │   │   ├── money.css                 # Money-Look (nur per Link; außerdem über die Bezahldialoge)
         │   │   ├── muertos.css               # Día-de-los-Muertos-Look (ohne Wirkung außerhalb der Saison)
         │   │   ├── pasta.css                 # Pasta-Look (nur per Link, ohne Saison)
         │   │   ├── pelmeni.css               # Pelmeni-Look (nur per Link, ohne Saison)
@@ -888,11 +1017,15 @@ Yatta-Yam-Yam/
         │   └── js/
         │       ├── christmas.js              # Weihnachts-Besucher: Weihnachtsmann und Rentiere
         │       ├── easter.js                 # Oster-Besucher: Osterhase und Küken
+        │       ├── file-size.js              # checkFileSize(): warnt vor zu großen Bildern vor dem Hochladen
         │       ├── garlic.js                 # Knoblauch-Besucher: Knolle, Fledermaus, Vampir
         │       ├── gta.js                    # GTA-Besucher: Verfolgungsjagd, Hubschrauber, Speedboot, Flamingo, Geldsack
         │       ├── halloween.js              # Halloween-Besucher: Hexe, Skelett, Gespenst, Spinne, Katze
+        │       ├── item-options.js           # Optionen im Artikelformular: Zeilen hinzufügen/entfernen, Hinweise, Prüfung
         │       ├── jukebox.js                # Jukebox: Playlist aus ?music=…, bleibt im Tab, zählt Wiedergaben
+        │       ├── kaching.js                # Ka-ching! beim Bestätigen einer Zahlung: Münzregen, Münzhaufen bei Bar, PAID-Stempel
         │       ├── mario.js                  # Mario-Besucher: Pixel-Koch, Brokkoli, Vogel mit Pizza, Ziegelblock
+        │       ├── money.js                  # Money-Besucher: geflügelte Scheine, Sparschwein, rollende Münze, Münze an der Schnur, leeres Portemonnaie
         │       ├── muertos.js                # Día-de-los-Muertos-Besucher: Monarchfalter, Catrina, Skelett mit Gitarre
         │       ├── music-links.js            # /music: Link-Generator, immer nur ein Song gleichzeitig
         │       ├── pasta.js                  # Pasta-Besucher: Farfalle, Fleischbällchen, Nudel-Parade
@@ -921,7 +1054,7 @@ Yatta-Yam-Yam/
             ├── order-detail.html             # Bestelldetail & Artikelauswahl
             ├── order-edit.html               # Bestellung bearbeiten
             ├── order-close.html              # Bestellung schließen
-            ├── item-edit.html                # Artikel bearbeiten (inkl. Beschreibung und Wochentage)
+            ├── item-edit.html                # Artikel bearbeiten (inkl. Beschreibung, Wochentage, Optionen, Unterschrift bei neuen Preisen)
             ├── menu-import.html              # Menü-Import: Quelle wählen, Ergebnis prüfen
             ├── contacts.html                 # Kontaktbuch (Liste mit Standortfilter)
             ├── contact-edit.html             # Kontakt anlegen / bearbeiten
@@ -935,11 +1068,12 @@ Yatta-Yam-Yam/
             ├── wrapped.html                  # Jahresrückblick „Wrapped“ (Story-Folien eines Jahres)
             ├── wrapped-years.html            # Wrapped: Übersicht aller vergangenen Jahre
             └── fragments/
+                ├── item-options.html         # Optionen eines Artikels bearbeiten (Name + Preis pro Zeile)
                 ├── open-debt-badge.html      # Rotes Badge mit offenem Betrag neben dem Namen
                 ├── payment-calculator.html   # Pop-up „Payment calculator“ auf dem Dashboard
                 ├── payment-method.html       # Badge für eine Zahlungsart (PayPal, Wero, Cash)
                 ├── theme.html                # Einbindung im <head>: Theme-Skripte und -Styles, die Jukebox, im Januar der Wrapped-Hinweis
-                └── weekdays.html             # Wochentag-Knöpfe Mo–So für Artikel
+                └── weekdays.html             # Wochentag-Knöpfe Mo–So für Artikel, Badge „Tue only“
 ```
 
 ---
@@ -986,9 +1120,11 @@ Zu sieben Zeiten im Jahr zieht sich die App von selbst um. `theme.js` prüft daf
 
 **Pokémon-Hommage** („A Wild Lunch Appeared!“, `?theme=pokemon`): eine Verbeugung vor den 151 und der Roten, Blauen und Gelben Edition für den Game Boy, als eigene Pixel-Grafik – keine Pokémon, kein Poké Ball, keine Logos, Sprites, Musik oder Slogans aus den Spielen. Die vier Grüntöne des alten Handheld-Bildschirms (Pixel scharf gerendert), dunkelgrüne Menüleiste mit roten, blauen und gelben Spielmodulen an einem Link-Kabel, Buttons in der Farbe der A/B-Knöpfe, jeder Avatar wird zum kleinen grünen Handheld-Bildschirm mit der Initiale, herabfallende Pixel-Herzen, -Sterne, -Noten und -Blätter, hohes Pixel-Gras mit Blumen in den drei Editionsfarben am unteren Rand (40 px Abstand unten), ein 🎮 neben dem App-Namen; Paletten „Schulbusfenster“ / „unter der Bettdecke mit Taschenlampe“. Das (i)-Fenster enthält eine Hommage aus Sicht eines 90er-Kindes. Styles: `static/css/pokemon.css`.
 
+**Money** („Payday“, `?theme=money`): geldgrüne Menüleiste mit feinem Banknoten-Guilloche, Goldkante und Goldmünzen an einer Kette, grüne Buttons, jeder Avatar wird zur Goldmünze (die Initiale darauf geprägt), herabfallende Euromünzen und Geldscheine, Münzstapel, Geldbündel und Goldbarren am unteren Rand (52 px Abstand unten), ein 💰 neben dem App-Namen; das „Du schuldest noch“-Badge in der Menüleiste wird golden und pulsiert, Dialoge bekommen einen Goldrahmen; Paletten „druckfrische Scheine“ / „Tresor bei Nacht“. Außer per Link schaltet er sich als Witz selbst ein, wenn jemand auf einer Bestellung den PayPal- oder Wero-Dialog öffnet, und das Bestätigen der Zahlung beendet ihn wieder (siehe „Ka-ching! beim Bezahlen“ in Abschnitt 8); seine Karte auf `/themes` sagt das (`linkWhen` in `theme-info.js`). Styles: `static/css/money.css`.
+
 **Übersicht `/themes`:** Eine versteckte Seite (nirgends verlinkt, nur nach Login) listet alle Looks als Karten: Saison-Looks in der Reihenfolge, in der sie als Nächstes kommen, mit Regel, aktuellem bzw. nächstem Zeitraum (aus `theme.js` berechnet), Zahl der Besucher und Rufwort; danach die Link-Looks, Symbolics und der Standard-Look. Jede Karte hat einen Knopf, der das Dashboard mit `?theme=…` in einem neuen Tab öffnet, und den Link zum Kopieren. Die Karten entstehen im Browser aus `window.yyTheme` (`theme.js`), `window.yyThemeInfo` (`theme-info.js`) und `yyVisitors.castOf()` (`visitors.js`) – ein neuer Look erscheint dort also von selbst.
 
-- **Vorschau per Link:** `?theme=pizza`, `?theme=mario`, `?theme=easter`, `?theme=garlic`, `?theme=halloween`, `?theme=muertos` bzw. `?theme=christmas` (und die Link-Looks `?theme=pelmeni`, `?theme=pasta`, `?theme=gta`, `?theme=pokemon`) an die URL einer beliebigen Seite hängen (z. B. `/orders/dashboard?theme=pizza`, bzw. `&theme=pizza`). Der Parameter übersteht beide Login-Schritte und wird danach aus der Adressleiste entfernt. Die Vorschau gilt nur für diesen Browser-Tab, bis er geschlossen wird (`sessionStorage`, `yy-theme-preview` = Name des Looks) – eine vergessene Vorschau bleibt also nicht über den Anlass hinaus hängen. `?theme=default` beendet sie vorher.
+- **Vorschau per Link:** `?theme=pizza`, `?theme=mario`, `?theme=easter`, `?theme=garlic`, `?theme=halloween`, `?theme=muertos` bzw. `?theme=christmas` (und die Link-Looks `?theme=pelmeni`, `?theme=pasta`, `?theme=gta`, `?theme=pokemon`, `?theme=money`) an die URL einer beliebigen Seite hängen (z. B. `/orders/dashboard?theme=pizza`, bzw. `&theme=pizza`). Der Parameter übersteht beide Login-Schritte und wird danach aus der Adressleiste entfernt. Die Vorschau gilt nur für diesen Browser-Tab, bis er geschlossen wird (`sessionStorage`, `yy-theme-preview` = Name des Looks) – eine vergessene Vorschau bleibt also nicht über den Anlass hinaus hängen. `?theme=default` beendet sie vorher.
 - **Info-Knopf:** Solange ein besonderer Look aktiv ist (auch der Symbolics-Modus), steht in der Menüleiste ganz vorne in der rechten Gruppe ein (i)-Knopf. Er öffnet ein Bootstrap-Modal mit dem Anlass in ein paar Sätzen, dem Zeitraum, einem Hinweis auf die Besucher samt Rufwort und – bei einer Vorschau – dem Hinweis, wie sie endet. `static/js/theme-info.js` setzt den Knopf per Skript in jede Seite mit Menüleiste (Formularseiten, deren Leiste nur den App-Namen zeigt, bekommen rechts eine eigene Gruppe) und blendet ihn ein, aus oder um, sobald sich `data-yy-theme` ändert. Die Texte stehen in `INFO` in derselben Datei; Seiten ohne Menüleiste (Login, Namenseingabe, Startseite, Release Notes) haben keinen Knopf.
 - **Hinweis im Symbolics-Modus:** Symbolics verdeckt die Saison-Looks. Damit auch diese Nutzer sie mitbekommen, erscheint auf jeder Seite unten rechts (über der Kommandozeile) ein Fenster „Incoming message“, solange Symbolics an ist und das Datum einen Saison-Look vorsieht – mit dem Anlass und dem Knopf „Switch to the standard look“. Der schaltet Symbolics an Ort und Stelle ab (ohne Neuladen, Eingaben bleiben erhalten; ohne JavaScript führt der Link auf `?theme=default`), danach ist der Saison-Look zu sehen; `symbolics` tippen bringt den Modus zurück. „Not now“ (×) blendet den Hinweis für den Rest dieses Anlasses aus (`localStorage`, `yy-season-hint-dismissed` = z. B. `christmas:2026`, bei Knoblauch mit Monat, weil er zweimal im Jahr kommt); beim nächsten Anlass erscheint er wieder. Derselbe Weg zurück steht im (i)-Fenster des Symbolics-Modus. Umgesetzt in `theme-info.js` (über `window.yyTheme` aus `theme.js`), Styles in `symbolics.css`.
 - **Vorrang:** Vorschau in diesem Tab › eingeschalteter Symbolics-Modus › Look des Tages (einzelne Aktionstage vor mehrwöchigen Festen) › normaler Look. Wer Symbolics an hat, behält es also auch in der Saison; Ausschalten (`symbolics` tippen oder `?theme=default`) führt zum Look des Tages zurück. Einen Schalter, um einen Look abzuwählen, gibt es nicht.
@@ -1011,11 +1147,12 @@ Während eines Looks kommt alle 1–5 Minuten (zufällig) ein Besucher über den
 | Pelmeni, nur per Link (`pelmeni.js`) | Pelmen surft auf einem Holzlöffel | Parade aus Gyoza, Ravioli und Pelmen; Pelmen mit Dillfrisur tanzt | Gabel mit aufgespießtem Pelmen | Pelmen mit Smetana-Häubchen | `pelmeni` |
 | GTA-VI-Hommage, nur per Link (`gta.js`) | Hubschrauber mit Suchscheinwerfer | Verfolgungsjagd Sportwagen und Polizeiauto (doppelt so häufig); Speedboot | Geldsack am Seil | Flamingo mit Sonnenbrille | `vicecity` |
 | Pokémon-Hommage, nur per Link (`pokemon.js`) | Donut mit Flügeln | wilder BURGLIN mit Textbox „A wild BURGLIN appeared!“; tanzender Taco; hüpfendes, dampfendes Grillhähnchen („A wild BROILER appeared!“, goldbraun wie mit dem Super Game Boy eingefärbt) | Spielmodul (rot, blau oder gelb) am Link-Kabel | Reisbällchen | `pokemon` |
+| Money, nur per Link (`money.js`) | Schwarm Geldscheine mit Flügeln (doppelt so häufig) | Sparschwein trabt, über dem Schlitz hüpft eine Münze; große Münze rollt vorbei | Münze mit Klebeband an der Angelschnur, wird wieder hochgerissen | leeres Portemonnaie mit Motte und Kassenbon „€0.00“ | `kaching` |
 | Pasta, nur per Link (`pasta.js`) | Schwarm Farfalle | Fleischbällchen mit Spaghetti-Haaren tanzt; Parade aus Penne, Fusilli und Muschelnudel | Fleischbällchen an einem Spaghetti | Fleischbällchen | `pasta` |
 
 - Zeitplan, Bewegungen und Rufwort steuert `static/js/visitors.js`; die Skripte der Looks (`static/js/*.js` aus der Tabelle) zeichnen nur die Figuren und melden sie mit `yyVisitors.add(...)` an (alle laden mit `defer`, `visitors.js` zuerst).
 - Das Rufwort tippt man außerhalb eines Formularfelds; es ruft sofort einen Besucher, aber nur während des passenden Looks.
-- Der nächste Termin steht in `sessionStorage` (`yy-visitor-next`), damit der Rhythmus über Seitenwechsel hinweg weiterläuft statt bei jedem Klick neu zu starten; ist er beim Laden einer Seite schon fällig, kommt der Besuch 3 Sekunden später. Fällt er in eine Zeit, in der der Tab im Hintergrund ist, kommt er 3 Sekunden nach der Rückkehr. Beim ersten Aufruf einer Vorschau (`?theme=…`) erscheint der erste Besucher schon nach 3 Sekunden.
+- Der nächste Termin steht in `sessionStorage` (`yy-visitor-next`), damit der Rhythmus über Seitenwechsel hinweg weiterläuft statt bei jedem Klick neu zu starten; ist er beim Laden einer Seite schon fällig, kommt der Besuch 3 Sekunden später. Fällt er in eine Zeit, in der der Tab im Hintergrund ist, kommt er 3 Sekunden nach der Rückkehr. Beim ersten Aufruf einer Vorschau (`?theme=…`) erscheint der erste Besucher schon nach 3 Sekunden, ebenso wenn sich ein Look ohne Seitenwechsel einschaltet (der Money-Look beim Öffnen eines Bezahldialogs, ein Saison-Look beim Ausschalten von Symbolics).
 - Die Figuren sind Inline-SVGs, fangen keine Klicks ab (`pointer-events: none`) und werden danach wieder entfernt. Bewegung über die Web Animations API, Arme, Beine, Ohren und Flügel per CSS (`.yy-v-*` in `static/css/visitors.css`); der Faden beim Herablassen ist `.yy-visitor-drop::before` (Farbe und Stärke pro Besucher).
 
 ### Easter Egg: Symbolics-Modus

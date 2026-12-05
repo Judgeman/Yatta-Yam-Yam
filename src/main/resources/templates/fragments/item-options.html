@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<body>
+
+<!-- Options of an item, edited as rows of name + price (see /js/item-options.js).
+     Their meaning follows the item's price field in the same form:
+     with a price they are optional extras on top, without one guests pick exactly one,
+     at the option's full price.
+     options: the item's current options (or null for a new item),
+     orderedIds: ids of options someone already ordered; they can be changed but not removed. -->
+<th:block th:fragment="editor(options, orderedIds)">
+    <div class="item-options-editor" data-option-editor>
+        <div class="option-rows">
+            <div th:each="opt : ${options}" class="option-row"
+                 th:with="ordered=${orderedIds != null and orderedIds.contains(opt.id)}">
+                <input type="hidden" name="optionId" th:value="${opt.id}"/>
+                <input type="text" name="optionName" class="form-control form-control-sm option-name"
+                       th:value="${opt.name}" maxlength="100" placeholder="e.g. Chicken" aria-label="Option"/>
+                <div class="input-group input-group-sm option-price">
+                    <span class="input-group-text option-price-prefix">€</span>
+                    <!-- data-original: the price of an ordered option, to ask before it changes -->
+                    <input type="number" name="optionPrice" class="form-control"
+                           th:value="${opt.price}" step="0.01" min="0" placeholder="0.00" aria-label="Option price"
+                           th:attr="data-original=${ordered ? opt.price : null}"/>
+                </div>
+                <button th:unless="${ordered}" type="button" class="btn btn-outline-danger btn-sm option-remove"
+                        title="Remove option" aria-label="Remove option" data-remove-option>
+                    <i class="bi bi-x-lg"></i>
+                </button>
+                <span th:if="${ordered}" class="option-locked text-muted"
+                      title="Already ordered — can be renamed or repriced, but not removed">
+                    <i class="bi bi-lock"></i>
+                </span>
+            </div>
+        </div>
+        <template>
+            <div class="option-row">
+                <input type="hidden" name="optionId" value=""/>
+                <input type="text" name="optionName" class="form-control form-control-sm option-name"
+                       maxlength="100" placeholder="e.g. Chicken" aria-label="Option"/>
+                <div class="input-group input-group-sm option-price">
+                    <span class="input-group-text option-price-prefix">€</span>
+                    <input type="number" name="optionPrice" class="form-control"
+                           step="0.01" min="0" placeholder="0.00" aria-label="Option price"/>
+                </div>
+                <button type="button" class="btn btn-outline-danger btn-sm option-remove"
+                        title="Remove option" aria-label="Remove option" data-remove-option>
+                    <i class="bi bi-x-lg"></i>
+                </button>
+            </div>
+        </template>
+        <button type="button" class="btn btn-outline-primary btn-sm" data-add-option>
+            <i class="bi bi-plus"></i> Add option
+        </button>
+        <div class="form-text option-hint" data-option-hint></div>
+    </div>
+</th:block>
+
+</body>
+</html>

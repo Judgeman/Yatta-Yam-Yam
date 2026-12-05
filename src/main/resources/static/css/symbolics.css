@@ -361,6 +361,12 @@ html[data-yy-theme="symbolics"] .stat-card-warning {
     box-shadow: 0 0 10px rgba(var(--neo-yellow-rgb), 0.35);
 }
 
+/* Picked from another day's menu (dashboard.css .item-card-offday) */
+html[data-yy-theme="symbolics"] .item-card.item-card-offday {
+    border: 2px solid var(--neo-yellow) !important;
+    box-shadow: 0 0 10px rgba(var(--neo-yellow-rgb), 0.35);
+}
+
 html[data-yy-theme="symbolics"] .split-stat-value,
 html[data-yy-theme="symbolics"] .stat-value {
     color: var(--neo-magenta);
@@ -527,6 +533,12 @@ html[data-yy-theme="symbolics"] .list-group {
 html[data-yy-theme="symbolics"] .participant-row,
 html[data-yy-theme="symbolics"] .note-row {
     border-bottom: 1px dashed rgba(var(--neo-cyan-rgb), 0.3);
+}
+
+/* Still owes money: red glow instead of the black "subtle" danger background */
+html[data-yy-theme="symbolics"] .participant-row.participant-unpaid {
+    border-bottom-color: transparent;
+    background: rgba(var(--neo-red-rgb), 0.1);
 }
 
 /* ── Modals ── */
