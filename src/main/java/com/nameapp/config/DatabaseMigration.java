@@ -18,13 +18,19 @@ public class DatabaseMigration implements ApplicationRunner {
     public void run(ApplicationArguments args) {
         // Tables with enum columns (status, location, payment method, action) whose check constraints
         // would otherwise block newly added enum values
-        for (String table : new String[]{"FOOD_ORDER", "CONTACT", "PAYMENT_EVENT", "MENU_ATTACHMENT"}) {
+        for (String table : new String[]{"FOOD_ORDER", "CONTACT", "PAYMENT_EVENT", "MENU_ATTACHMENT", "RESTAURANT"}) {
             dropCheckConstraints(table);
         }
-        // Items without a base price (the price comes from the chosen option). Hibernate's
-        // schema update never relaxes the NOT NULL the column was created with.
+        // Hibernate's schema update never relaxes the NOT NULL a column was created with.
+        // Items without a base price (the price comes from the chosen option):
+        relaxNotNull("ITEM", "PRICE");
+        // The place of an order is now its restaurant; the old text became an optional name
+        relaxNotNull("FOOD_ORDER", "PLACE_NAME");
+    }
+
+    private void relaxNotNull(String table, String column) {
         try {
-            jdbcTemplate.execute("ALTER TABLE ITEM ALTER COLUMN PRICE SET NULL");
+            jdbcTemplate.execute("ALTER TABLE " + table + " ALTER COLUMN " + column + " SET NULL");
         } catch (Exception ignored) {
             // Table doesn't exist yet on first run
         }

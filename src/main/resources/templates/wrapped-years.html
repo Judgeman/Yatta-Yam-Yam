@@ -12,8 +12,9 @@
 </head>
 <body class="wr-body">
 
-<!-- All past years with orders (WrappedService.getYearSummaries); each card plays
-     that year's story on /wrapped?year=… -->
+<!-- All years with a review and orders (WrappedService.getYearSummaries): past years,
+     and from 15 December the running one with its orders so far. Each card plays that
+     year's story on /wrapped?year=… -->
 <main class="wr-overview">
     <a th:href="@{/orders/dashboard}" class="wr-overview-close" aria-label="Close and go to the dashboard">&times;</a>
 
@@ -23,9 +24,9 @@
         <p class="wr-overview-lead">Your years in food. Pick a year to watch its story.</p>
     </header>
 
-    <!-- Test preview (WrappedPreview): this session acts as if it were already January -->
+    <!-- Test preview (WrappedPreview): this session acts as if it were already 15 December -->
     <div th:if="${preview}" class="wr-preview-note">
-        <strong>Preview</strong> &ndash; as if it were already January:
+        <strong>Preview</strong> &ndash; as if it were already 15 December:
         <span th:text="${realYear}">2026</span> shows the orders so far, and the hint appears on every page.
         <a th:href="@{/wrapped(preview='off')}">End preview</a>
     </div>
@@ -35,6 +36,7 @@
        th:aria-label="'Watch Wrapped ' + ${s.year}">
         <span class="wr-year-card-play" aria-hidden="true">▶</span>
         <div class="wr-year-card-year" th:text="${s.year}">2025</div>
+        <div th:if="${s.year >= realYear}" class="wr-pill">Orders so far &middot; final figures in January</div>
         <div class="wr-year-card-facts">
             <span th:text="${#numbers.formatInteger(s.overall.orderCount,1,'COMMA')} + (${s.overall.orderCount == 1} ? ' order' : ' orders')">0 orders</span>
             · <span th:text="'€' + ${#numbers.formatDecimal(s.overall.totalPaid,1,'COMMA',2,'POINT')}">€0.00</span>
@@ -43,14 +45,15 @@
              th:text="'#1 dish: ' + ${s.overall.topProduct.name}">#1 dish: Dish</div>
         <div class="wr-year-card-line" th:if="${!s.me.empty}"
              th:text="'You: ' + ${s.me.orderCount} + (${s.me.orderCount == 1} ? ' order' : ' orders') + ' · €' + ${#numbers.formatDecimal(s.me.spent,1,'COMMA',2,'POINT')}">You: 0 orders · €0.00</div>
-        <div class="wr-year-card-line" th:if="${s.me.empty}">You didn't order that year</div>
+        <div class="wr-year-card-line" th:if="${s.me.empty}"
+             th:text="${s.year >= realYear} ? 'You haven\'t ordered yet this year' : 'You didn\'t order that year'">You didn't order that year</div>
     </a>
 
-    <!-- No completed year yet -->
+    <!-- No year with orders yet: the next year to open (WrappedService.seasonStart) -->
     <div th:if="${summaries.empty}" class="wr-year-card wr-theme-night is-empty">
         <div class="wr-year-card-year" th:text="${nextYear}">2026</div>
-        <div class="wr-year-card-facts">Coming on 1 January <span th:text="${nextYear + 1}">2027</span></div>
-        <div class="wr-year-card-line">Once the year is over, its story will be waiting here.</div>
+        <div class="wr-year-card-facts">Coming on <span th:text="${#temporals.format(nextSeasonStart,'d MMMM yyyy',en)}">15 December 2026</span></div>
+        <div class="wr-year-card-line">Its story will be waiting here before Christmas, with the final figures in January.</div>
     </div>
 </main>
 

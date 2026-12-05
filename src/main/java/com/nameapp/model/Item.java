@@ -51,6 +51,12 @@ public class Item {
     @JoinColumn(name = "category_id")
     private ItemCategory category;
 
+    // Someone other than the list's creator put the dish on the list while ordering ("Suggest a
+    // dish"). Null for the creator's own items and for suggestions the creator accepted.
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "suggested_by_id")
+    private AppUser suggestedBy;
+
     public Item() {
 
     }
@@ -190,5 +196,23 @@ public class Item {
 
     public void setCategory(ItemCategory category) {
         this.category = category;
+    }
+
+    public AppUser getSuggestedBy() {
+        return suggestedBy;
+    }
+
+    public void setSuggestedBy(AppUser suggestedBy) {
+        this.suggestedBy = suggestedBy;
+    }
+
+    /** Put on the list by someone else than its creator, and not accepted yet. */
+    public boolean isSuggested() {
+        return suggestedBy != null;
+    }
+
+    /** Whether the user suggested this dish. */
+    public boolean isSuggestedBy(AppUser user) {
+        return suggestedBy != null && user != null && suggestedBy.getId().equals(user.getId());
     }
 }

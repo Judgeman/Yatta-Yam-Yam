@@ -11,13 +11,17 @@ An internal web app for ordering food together. Everyone picks their dishes from
 ## Features
 
 - **Group orders** from reusable menu lists, with options and extras per dish and a comment for the kitchen
+- **Suggest a dish**: anyone who orders along can put a dish the list is missing on it; the list's creator keeps or deletes it, the order's creator can take it off again
 - **Weekday menus**: an order only shows what the restaurant serves on its day (Monday schnitzel, Tuesday pizza …)
 - **Menu import** from a PDF, a photo or a website, with a review step before anything is saved (uses Claude if an API key is set, otherwise simple text recognition)
 - **Restaurant menu at hand**: keep the original menu (PDFs, photos, links) with a menu list to check items and prices
+- **Restaurants** to pick from instead of typing the place, linked to the contact book for address and phone numbers; an order can also get a name ("Christmas order")
+- **Menu lists per restaurant**: a new order offers the chosen restaurant's lists only; when prices change, start the next list as a copy of the old one, and the old orders keep their prices
 - **Phone-order view** for calling the restaurant, plus a contact book with addresses and phone numbers
 - **Cost split** orders: one person buys everything and the total is split evenly
 - **Payments**: tip split per person, who advanced the money, payment via cash, PayPal or Wero, and a badge for what you still owe
 - **Locations** (Kassel and Frankfurt), statistics per person and a year-end review ("Wrapped")
+- **Little moments**: say thanks to whoever organised the order or advanced the money, take "the usual" in one click, and a few celebrations that come when they're earned
 - **Dark mode** and seasonal looks around the holidays
 
 …and a few hidden extras. They are described in the technical docs, if you don't mind spoilers.

@@ -119,7 +119,7 @@
                             <span th:text="${e.payee}">Paul</span>
                         </div>
                         <a class="tx-order text-muted" th:href="@{'/orders/' + ${e.order.id}}"
-                           th:text="${e.order.placeName} + ' · ' + ${#temporals.format(e.order.orderDate,'dd MMM')}">Place · 01 Dec</a>
+                           th:text="${e.order.title} + ' · ' + ${#temporals.format(e.order.orderDate,'dd MMM')}">Place · 01 Dec</a>
                         <div class="d-md-none mt-1 small" th:insert="~{:: txStatus(${t})}"></div>
                     </td>
                     <td class="text-end">
@@ -162,7 +162,7 @@
                     <tbody>
                     <tr th:each="u : ${data.untracked}">
                         <td>
-                            <a th:href="@{'/orders/' + ${u.order.id}}" th:text="${u.order.placeName}">Place</a>
+                            <a th:href="@{'/orders/' + ${u.order.id}}" th:text="${u.order.title}">Place</a>
                             <div class="small text-muted" th:text="${#temporals.format(u.order.orderDate,'dd MMM yyyy')}">01 Dec 2026</div>
                         </td>
                         <td class="tx-who">

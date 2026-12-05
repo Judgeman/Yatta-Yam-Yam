@@ -26,7 +26,9 @@
         <div class="wr-content wr-center">
             <div class="wr-kicker">Yatta-Yam-Yam Wrapped</div>
             <div class="wr-year" th:text="${wrapped.year}">2026</div>
-            <div th:if="${preview and wrapped.year >= realYear}" class="wr-pill">Preview &middot; orders so far</div>
+            <!-- The running year (from 15 December, or in the test preview): figures so far -->
+            <div th:if="${wrapped.year >= realYear}" class="wr-pill"
+                 th:text="${preview} ? 'Preview · orders so far' : 'Orders so far · final figures in January'">Orders so far</div>
             <p class="wr-lead">
                 A year of ordering together. Let's see what everyone ate &mdash;
                 and what you did, <strong th:text="${user.name}">Name</strong>.
@@ -148,7 +150,7 @@
                             <span class="wr-fact-icon">🎉</span>
                             <div><div class="wr-fact-label">Biggest feast</div>
                                 <div class="wr-fact-value"><span th:text="${loc.biggestOrderPeople} + ' people'">0 people</span>
-                                    <span class="wr-fact-extra" th:text="'· ' + ${loc.biggestOrder.placeName} + ', ' + ${#temporals.format(loc.biggestOrder.orderDate,'d MMM',en)}">· Place, 1 Jan</span></div></div>
+                                    <span class="wr-fact-extra" th:text="'· ' + ${loc.biggestOrder.title} + ', ' + ${#temporals.format(loc.biggestOrder.orderDate,'d MMM',en)}">· Place, 1 Jan</span></div></div>
                         </div>
                     </div>
                 </div>
@@ -261,12 +263,12 @@
                     <li>
                         <div class="wr-fact-label">First order</div>
                         <div class="wr-fact-value" th:text="${#temporals.format(me.firstOrder.orderDate,'EEEE, d MMMM',en)}">Monday, 5 January</div>
-                        <div class="wr-fact-extra" th:text="${me.firstOrder.placeName}">Place</div>
+                        <div class="wr-fact-extra" th:text="${me.firstOrder.title}">Place</div>
                     </li>
                     <li th:if="${me.orderCount > 1}">
                         <div class="wr-fact-label">Last order</div>
                         <div class="wr-fact-value" th:text="${#temporals.format(me.lastOrder.orderDate,'EEEE, d MMMM',en)}">Friday, 19 December</div>
-                        <div class="wr-fact-extra" th:text="${me.lastOrder.placeName}">Place</div>
+                        <div class="wr-fact-extra" th:text="${me.lastOrder.title}">Place</div>
                     </li>
                 </ol>
                 <div class="wr-facts">
@@ -292,6 +294,45 @@
             </div>
         </section>
 
+        <!-- ── The people: lunch buddy, and who advanced the money ───────── -->
+        <section th:if="${me.lunchBuddy != null}" class="wr-slide wr-theme-berry" tabindex="-1" aria-label="Your lunch buddy">
+            <div class="wr-content wr-center">
+                <div class="wr-kicker">Your lunch buddy</div>
+                <div class="wr-emoji">🤝</div>
+                <div class="wr-hero" th:text="${me.lunchBuddy.name}">Nik</div>
+                <p class="wr-sub">
+                    <strong class="wr-accent" th:text="${me.lunchBuddy.count}">0</strong>
+                    orders together<th:block th:if="${me.lunchBuddy.detail != null}">, most often at
+                    <strong th:text="${me.lunchBuddy.detail}">Place</strong></th:block>
+                </p>
+                <p th:if="${me.sharedDish != null}" class="wr-lead">
+                    You both love <strong th:text="${me.sharedDish.name}">Pizza Margherita</strong> 💛
+                    <span class="wr-fact-extra d-block"
+                          th:text="'you ' + ${me.sharedDish.mine} + '×, ' + ${me.lunchBuddy.name} + ' ' + ${me.sharedDish.theirs} + '×'">you 3×, Nik 2×</span>
+                </p>
+                <p th:if="${me.companionCount > 1}" class="wr-note">
+                    All in all you shared lunch with <strong th:text="${me.companionCount}">0</strong> people
+                    in <span th:text="${wrapped.year}">2026</span>.
+                </p>
+            </div>
+        </section>
+
+        <section th:if="${!me.helpers.empty}" class="wr-slide wr-theme-sunset" tabindex="-1" aria-label="A little thank you">
+            <div class="wr-content wr-center">
+                <div class="wr-kicker">A little thank you</div>
+                <div class="wr-emoji">💛</div>
+                <h2 class="wr-title">They advanced the money for your lunch</h2>
+                <ul class="wr-ranks wr-ranks-plain text-start">
+                    <li th:each="h : ${me.helpers}">
+                        <span class="wr-rank-name" th:text="${h.name}">Nik</span>
+                        <span class="wr-rank-count"
+                              th:text="${h.count} + (${h.count == 1} ? ' time' : ' times') + ' · €' + ${#numbers.formatDecimal(h.amount,1,'COMMA',2,'POINT')}">0 times · €0.00</span>
+                    </li>
+                </ul>
+                <p class="wr-note">Without them nobody would have eaten. Thank you! 🙏</p>
+            </div>
+        </section>
+
         <section class="wr-slide wr-theme-ocean" tabindex="-1" aria-label="Behind the scenes">
             <div class="wr-content">
                 <div class="wr-kicker">Behind the scenes</div>
@@ -300,7 +341,7 @@
                         <span class="wr-fact-icon">💸</span>
                         <div><div class="wr-fact-label">Biggest order</div>
                             <div class="wr-fact-value"><span th:text="'€' + ${#numbers.formatDecimal(me.biggestOrderAmount,1,'COMMA',2,'POINT')}">€0.00</span>
-                                <span class="wr-fact-extra" th:text="'· ' + ${me.biggestOrder.placeName} + ', ' + ${#temporals.format(me.biggestOrder.orderDate,'d MMM',en)}">· Place, 1 Jan</span></div></div>
+                                <span class="wr-fact-extra" th:text="'· ' + ${me.biggestOrder.title} + ', ' + ${#temporals.format(me.biggestOrder.orderDate,'d MMM',en)}">· Place, 1 Jan</span></div></div>
                     </div>
                     <div class="wr-fact" th:if="${me.tipGiven.signum() > 0}">
                         <span class="wr-fact-icon">🙏</span>
@@ -311,6 +352,11 @@
                         <span class="wr-fact-icon">📋</span>
                         <div><div class="wr-fact-label">Orders you organised</div>
                             <div class="wr-fact-value" th:text="${me.ordersOrganised}">0</div></div>
+                    </div>
+                    <div class="wr-fact" th:if="${me.thanksReceived > 0}">
+                        <span class="wr-fact-icon">💛</span>
+                        <div><div class="wr-fact-label">Thank-yous you received</div>
+                            <div class="wr-fact-value" th:text="${me.thanksReceived}">0</div></div>
                     </div>
                     <div class="wr-fact" th:if="${me.paidUpfrontCount > 0}">
                         <span class="wr-fact-icon">💳</span>
@@ -347,6 +393,8 @@
                         <div class="wr-summary-value" th:text="${me.topItem.name} + ' · ' + ${me.topItem.count} + '×'">Dish · 0×</div></div>
                     <div th:if="${me.favouriteRestaurant != null}" class="wr-span-2"><div class="wr-tile-label">Favourite place</div>
                         <div class="wr-summary-value" th:text="${me.favouriteRestaurant.name}">Place</div></div>
+                    <div th:if="${me.lunchBuddy != null}" class="wr-span-2"><div class="wr-tile-label">Lunch buddy</div>
+                        <div class="wr-summary-value" th:text="${me.lunchBuddy.name} + ' · ' + ${me.lunchBuddy.count} + '×'">Nik · 0×</div></div>
                 </div>
 
                 <div class="wr-summary-locations" th:unless="${all.empty}">
@@ -366,7 +414,8 @@
                 <a th:href="@{/wrapped}" class="wr-btn wr-btn-solid">All years →</a>
             </div>
             <p class="wr-fine">
-                Closed and archived orders of <span th:text="${wrapped.year}">2026</span>.
+                Closed and archived orders of <span th:text="${wrapped.year}">2026</span><th:block
+                    th:if="${wrapped.year >= realYear}"> so far</th:block>.
                 Amounts include tip and cost shares, paid or not.
             </p>
         </div>

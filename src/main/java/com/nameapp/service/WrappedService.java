@@ -6,6 +6,7 @@ import com.nameapp.model.ItemOption;
 import com.nameapp.model.SelectionItem;
 import com.nameapp.model.UserOrderSelection;
 import com.nameapp.repository.FoodOrderRepository;
+import com.nameapp.repository.OrderThanksRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -23,6 +24,10 @@ import java.util.stream.Collectors;
  * Only orders dated in that year that are CLOSED or ARCHIVED count (their amounts
  * are final), and only if somebody took part: on item orders everyone with at least
  * one item, on cost splits everyone who joined (see OrderService.isParticipant).
+ *
+ * Places are counted by restaurant, not by the name an order was given. Orders from
+ * before restaurants existed count by the place typed in until they get a restaurant
+ * on the hidden page /restaurants/assign.
  */
 @Service
 @Transactional(readOnly = true)
@@ -33,29 +38,46 @@ public class WrappedService {
 
     private final FoodOrderRepository orderRepo;
     private final OrderService orderService;
+    private final OrderThanksRepository thanksRepo;
 
-    public WrappedService(FoodOrderRepository orderRepo, OrderService orderService) {
+    public WrappedService(FoodOrderRepository orderRepo, OrderService orderService,
+                          OrderThanksRepository thanksRepo) {
         this.orderRepo = orderRepo;
         this.orderService = orderService;
+        this.thanksRepo = thanksRepo;
     }
 
     // ── Season ────────────────────────────────────────────────────────────────
-    // A year's review is only offered once the year is over: Wrapped 2026 from
-    // 1 January 2027 on. The running year is never shown.
+    // A year's review opens before Christmas: Wrapped 2026 from
+    // 15 December 2026 on, with the orders so far. It stays through January,
+    // when its figures are final. The season is 15 December to 31 January.
 
-    /** The past year: the one the January hint links to. */
+    /** Day in December from which the running year's review is offered. */
+    static final int SEASON_START_DAY = 15;
+
+    /** The day the review of this year opens: 15 December of that year. */
+    public static LocalDate seasonStart(int year) {
+        return LocalDate.of(year, 12, SEASON_START_DAY);
+    }
+
+    /** The newest year with a review: the running one from 15 December, else the past one. */
     public static int defaultYear(LocalDate today) {
-        return today.getYear() - 1;
+        return today.isBefore(seasonStart(today.getYear())) ? today.getYear() - 1 : today.getYear();
     }
 
-    /** Whether the review of this year may be shown: only years that are over. */
+    /** Whether the review of this year may be shown: years that are over, the running one from 15 December. */
     public static boolean isAvailable(int year, LocalDate today) {
-        return year < today.getYear();
+        return year <= defaultYear(today);
     }
 
-    /** January: every page shows a small hint at the bottom right linking to the review. */
+    /** Whether the year is not over yet (its review shows the orders so far). */
+    public static boolean isRunning(int year, LocalDate today) {
+        return year >= today.getYear();
+    }
+
+    /** 15 December to 31 January: every page shows a small hint at the bottom right linking to the review. */
     public static boolean isSeason(LocalDate today) {
-        return today.getMonthValue() == 1;
+        return today.getMonthValue() == 1 || !today.isBefore(seasonStart(today.getYear()));
     }
 
     /** Whether the year has at least one closed or archived order. */
@@ -64,7 +86,7 @@ public class WrappedService {
                 LocalDate.of(year, 1, 1), LocalDate.of(year, 12, 31), COMPLETED);
     }
 
-    /** Past years with at least one closed or archived order, newest first. */
+    /** Years with a review (see isAvailable) and at least one closed or archived order, newest first. */
     public List<Integer> getYearsWithOrders(LocalDate today) {
         return orderRepo.findOrderDatesByStatusIn(COMPLETED).stream()
                 .map(LocalDate::getYear)
@@ -74,7 +96,7 @@ public class WrappedService {
                 .collect(Collectors.toList());
     }
 
-    /** One card per past year with orders for the overview on /wrapped, newest first. */
+    /** One card per year with a review and orders for the overview on /wrapped, newest first. */
     public List<YearSummary> getYearSummaries(AppUser user, LocalDate today) {
         List<YearSummary> summaries = new ArrayList<>();
         for (int year : getYearsWithOrders(today)) {
@@ -93,6 +115,7 @@ public class WrappedService {
         Wrapped wrapped = new Wrapped(year);
         wrapped.overall = groupStats("Yatta-Yam-Yam", facts);
         wrapped.me = personalStats(user, facts);
+        wrapped.me.thanksReceived = thanksReceived(year, user, facts);
 
         for (FoodOrder.Location location : FoodOrder.Location.values()) {
             List<OrderFacts> atLocation = facts.stream()
@@ -154,7 +177,7 @@ public class WrappedService {
                 itemOrders++;
                 itemOrderFood = itemOrderFood.add(f.food);
             }
-            places.add(f.order.getPlaceName(), 1, null);
+            places.add(f.order.getRestaurantName(), 1, null);
             weekdays.add(weekdayName(f.order.getOrderDate()), 1, null);
             months.add(monthName(f.order.getOrderDate()), 1, null);
 
@@ -162,7 +185,7 @@ public class WrappedService {
                 people.add(sel.getUser().getId());
                 for (SelectionItem si : sel.getItems()) {
                     stats.dishCount += si.getQuantity();
-                    products.add(si.getItem().getName(), si.getQuantity(), f.order.getPlaceName(), variantOf(si));
+                    products.add(si.getItem().getName(), si.getQuantity(), f.order.getRestaurantName(), variantOf(si));
                 }
             }
             if (stats.biggestOrder == null || f.participants.size() > stats.biggestOrderPeople) {
@@ -195,6 +218,11 @@ public class WrappedService {
         Tally months = new Tally();
         Map<FoodOrder.Location, Integer> locationCounts = new EnumMap<>(FoodOrder.Location.class);
         Map<Long, Integer> ordersPerUser = new HashMap<>();
+        // Everyone else in the user's orders (detail: the place they shared most) and
+        // whoever advanced the money for the user
+        Tally buddies = new Tally();
+        Set<Long> companions = new HashSet<>();
+        Map<String, Helper> helpers = new LinkedHashMap<>();
 
         for (OrderFacts f : facts) {
             FoodOrder order = f.order;
@@ -233,12 +261,21 @@ public class WrappedService {
             if (order.getLocation() != null) {
                 locationCounts.merge(order.getLocation(), 1, Integer::sum);
             }
-            places.add(order.getPlaceName(), 1, null);
+            places.add(order.getRestaurantName(), 1, null);
             weekdays.add(weekdayName(order.getOrderDate()), 1, null);
             months.add(monthName(order.getOrderDate()), 1, null);
             for (SelectionItem si : mine.getItems()) {
                 me.dishCount += si.getQuantity();
-                items.add(si.getItem().getName(), si.getQuantity(), order.getPlaceName(), variantOf(si));
+                items.add(si.getItem().getName(), si.getQuantity(), order.getRestaurantName(), variantOf(si));
+            }
+            for (UserOrderSelection other : f.participants) {
+                if (other == mine) continue;
+                companions.add(other.getUser().getId());
+                buddies.add(other.getUser().getName(), 1, order.getRestaurantName());
+            }
+            String payee = OrderService.getPayee(order);
+            if (!payee.equalsIgnoreCase(user.getName())) {
+                helpers.computeIfAbsent(payee.toLowerCase(Locale.ROOT), k -> new Helper(payee)).add(amount);
             }
         }
 
@@ -257,7 +294,65 @@ public class WrappedService {
         me.favouriteRestaurant = places.first();
         me.favouriteWeekday = weekdays.first();
         me.busiestMonth = months.first();
+
+        me.companionCount = companions.size();
+        Ranked buddy = buddies.first();
+        // A buddy is someone the user ate with at least twice
+        if (buddy != null && buddy.getCount() >= 2) {
+            me.lunchBuddy = buddy;
+            me.sharedDish = sharedDish(items, itemsOf(buddy.getName(), facts));
+        }
+        // Most often first, then the larger amount; on a tie whoever came first
+        me.helpers = helpers.values().stream()
+                .sorted(Comparator.comparingInt(Helper::getCount).reversed()
+                        .thenComparing(Helper::getAmount, Comparator.reverseOrder()))
+                .limit(3)
+                .collect(Collectors.toList());
         return me;
+    }
+
+    /** What one person ordered in the year (by name, case-insensitively). */
+    private static Tally itemsOf(String name, List<OrderFacts> facts) {
+        Tally items = new Tally();
+        for (OrderFacts f : facts) {
+            for (UserOrderSelection sel : f.participants) {
+                if (!sel.getUser().getName().equalsIgnoreCase(name)) continue;
+                for (SelectionItem si : sel.getItems()) {
+                    items.add(si.getItem().getName(), si.getQuantity(), null);
+                }
+            }
+        }
+        return items;
+    }
+
+    /**
+     * The dish two people both ordered most: the highest of the smaller of their two
+     * counts, then the one the first person ordered more often; null if they have
+     * none in common.
+     */
+    static SharedDish sharedDish(Tally mine, Tally theirs) {
+        SharedDish best = null;
+        for (Map.Entry<String, Long> e : mine.counts.entrySet()) {
+            Long other = theirs.counts.get(e.getKey());
+            if (other == null) continue;
+            SharedDish candidate = new SharedDish(mine.display.get(e.getKey()), e.getValue(), other);
+            if (best == null || candidate.score() > best.score()
+                    || (candidate.score() == best.score() && candidate.mine > best.mine)) {
+                best = candidate;
+            }
+        }
+        return best;
+    }
+
+    /** Thanks said for the user's work on the year's counted orders (see ThanksService.isRecipient). */
+    private int thanksReceived(int year, AppUser user, List<OrderFacts> facts) {
+        Set<Long> counted = facts.stream().map(f -> f.order.getId()).collect(Collectors.toSet());
+        return (int) thanksRepo.findByOrder_OrderDateBetween(LocalDate.of(year, 1, 1), LocalDate.of(year, 12, 31))
+                .stream()
+                .filter(t -> counted.contains(t.getOrder().getId()))
+                .filter(t -> !t.getUser().getId().equals(user.getId()))
+                .filter(t -> ThanksService.isRecipient(t.getOrder(), user))
+                .count();
     }
 
     /** Side-by-side comparison when at least two locations have orders. */
@@ -358,6 +453,11 @@ public class WrappedService {
         Ranked first() {
             List<Ranked> top = top(1);
             return top.isEmpty() ? null : top.get(0);
+        }
+
+        /** Number of different names counted. */
+        int size() {
+            return counts.size();
         }
 
         private String topDetail(String key) {
@@ -507,6 +607,11 @@ public class WrappedService {
         private int rank;
         private int rankOf;
         private FoodOrder.Location homeLocation;
+        private Ranked lunchBuddy;
+        private SharedDish sharedDish;
+        private int companionCount;
+        private List<Helper> helpers = new ArrayList<>();
+        private int thanksReceived;
 
         PersonalStats(String name) { this.name = name; }
 
@@ -542,6 +647,56 @@ public class WrappedService {
         /** The ranking is only shown to people in the top three or the top half. */
         public boolean isRankShown() { return rank > 0 && rankOf > 1 && (rank <= 3 || rank * 2 <= rankOf); }
         public FoodOrder.Location getHomeLocation() { return homeLocation; }
+        /**
+         * Whoever was in the most of the user's orders (at least two): name, number of
+         * orders together and the place they shared most; null if nobody.
+         */
+        public Ranked getLunchBuddy() { return lunchBuddy; }
+        /** The dish the user and the lunch buddy both ordered most; null if none in common. */
+        public SharedDish getSharedDish() { return sharedDish; }
+        /** Different people the user ate with. */
+        public int getCompanionCount() { return companionCount; }
+        /** Up to three people who advanced the money for the user, most often first. */
+        public List<Helper> getHelpers() { return helpers; }
+        /** Thanks other people said for orders the user organised or advanced the money for. */
+        public int getThanksReceived() { return thanksReceived; }
+    }
+
+    /** Someone who advanced the money for the user: how often, and the user's amounts in those orders. */
+    public static class Helper {
+        private final String name;
+        private int count;
+        private BigDecimal amount = BigDecimal.ZERO;
+
+        Helper(String name) { this.name = name; }
+
+        void add(BigDecimal value) {
+            count++;
+            amount = amount.add(value);
+        }
+
+        public String getName() { return name; }
+        public int getCount() { return count; }
+        public BigDecimal getAmount() { return amount; }
+    }
+
+    /** A dish two people both ordered, with how often each of them did. */
+    public static class SharedDish {
+        private final String name;
+        private final long mine;
+        private final long theirs;
+
+        SharedDish(String name, long mine, long theirs) {
+            this.name = name;
+            this.mine = mine;
+            this.theirs = theirs;
+        }
+
+        long score() { return Math.min(mine, theirs); }
+
+        public String getName() { return name; }
+        public long getMine() { return mine; }
+        public long getTheirs() { return theirs; }
     }
 
     /**

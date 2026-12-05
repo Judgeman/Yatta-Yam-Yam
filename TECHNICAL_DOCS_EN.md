@@ -20,6 +20,7 @@
 11. [Project Structure](#11-project-structure)
 12. [Colour Scheme (Dark Mode)](#12-colour-scheme-dark-mode)
 13. [Jukebox](#13-jukebox)
+14. [Little moments](#14-little-moments)
 
 ---
 
@@ -30,7 +31,7 @@ Yatta-Yam-Yam is an internal web application for collective food ordering. Users
 **Core features:**
 - Shared access password for the app, then name-based sign-in without a personal password (cookie)
 - Order management with a status lifecycle
-- Reusable menu lists with a visibility toggle (hidden lists are excluded from new orders)
+- Reusable menu lists with a visibility toggle (hidden lists are excluded from new orders) and a hidden page to edit any list without an order
 - Weekday menus: items can be limited to certain weekdays (Monday schnitzel and burgers, Tuesday pizza …); an order only shows what is on the menu on its weekday
 - Menu import: read a menu from a PDF, a photo or a website, check the result and add it to the menu list (with Claude; without an API key a simple text recognition)
 - Keep the restaurant's own menu with a menu list (PDFs, photos, links); everyone opens it with the book icon of an order to check items and prices
@@ -40,6 +41,8 @@ Yatta-Yam-Yam is an internal web application for collective food ordering. Users
 - "Cost split" order type: one person buys everything and the total is split equally among everyone who joins
 - Tracking of who advanced/fronted the money (with a quick self-fill button)
 - Payment tracking (Cash, PayPal, Wero)
+- Restaurants to pick from instead of a typed-in place, created right in the order form, optionally with address and phone numbers from the contact book; an order can get an extra name ("Christmas order")
+- Menu lists belong to a restaurant: the order form offers the chosen restaurant's lists only; a new list can start as a copy of an old one, e.g. for new prices, while the old orders keep theirs
 - Contact book (name, location, address, phone numbers, image) with a quick lookup in the phone-order dialog
 - User statistics (total spend, open amounts)
 - Red badge with the open amount next to your own name in the navbar
@@ -47,6 +50,7 @@ Yatta-Yam-Yam is an internal web application for collective food ordering. Users
 - Seasonal looks with occasional visitors: Pizza (6–12 February), Easter (two weeks before Easter until Easter Monday), Garlic (19 April and 6 October), Halloween (18–31 October), Día de los Muertos (1–7 November), Christmas (Monday after Totensonntag until 26 December)
 - Year-end review "Wrapped" with statistics per location and per person (`/wrapped`)
 - Jukebox: songs uploaded on a hidden page play in a small player at the bottom right that a link (`?music=1,2,3`) opens on any page; counts how often each song was played
+- Little moments: "Say thanks" to the creator and whoever advanced the money, "The usual?" (the usual dish in one click), milestones (1st, 10th, 25th, 50th … order), an anniversary card on the dashboard and a small celebration when everyone has paid back; in Wrapped the lunch buddy and a thank-you to everyone who advanced the money
 
 ---
 
@@ -117,7 +121,15 @@ ItemList ──── 1:n ──────────────────
 
 SelectionItem ──── n:m ──► ItemOption   (chosen option or extras)
 
+Item ──── n:1 ──► AppUser   (suggestedBy: who suggested the dish while ordering; null = from the list's creator)
+
 FoodOrder ──── 1:n ──► OrderNote ◄── n:1 ──── AppUser   (at most one note per user and order)
+
+FoodOrder ──── 1:n ──► OrderThanks ◄── n:1 ──── AppUser   ("Say thanks": at most one per user and order)
+
+FoodOrder ──── n:1 ──► Restaurant ──── n:1 ──► Contact   (both optional: older orders have none; address and phone numbers live in the contact)
+
+ItemList ──── n:1 ──► Restaurant   (a restaurant can have several lists, e.g. a new one after a price change; lists from before have none until assigned)
 
 Song ──── n:1 ──► AppUser   (addedBy: who uploaded it; songs for the jukebox)
 ```
@@ -128,14 +140,17 @@ Song ──── n:1 ──► AppUser   (addedBy: who uploaded it; songs for t
 |----------------|------------|------------------------------------------------|
 | `id`           | Long (PK)  | Auto-generated primary key                     |
 | `name`         | String     | Unique username (case-insensitive)             |
-| `registeredAt` | LocalDate  | Set automatically via `@PrePersist`            |
+| `registeredAt` | LocalDate  | Set automatically via `@PrePersist`; start of the [anniversary](#anniversary) |
+| `thanksSeenAt` | LocalDateTime | When the user last closed the thanks card on the dashboard; `null` = never |
+| `milestoneCelebrated` | Integer | Highest [milestone](#milestones) celebrated so far (number of participations); `null` = none yet |
 
 ### FoodOrder
 
 | Field              | Type             | Description                                          |
 |--------------------|------------------|------------------------------------------------------|
 | `id`               | Long (PK)        |                                                      |
-| `placeName`        | String           | Name of the restaurant                               |
+| `restaurant`       | Restaurant (FK)  | Where the order is from. Required for new orders; `null` on orders from before restaurants existed |
+| `placeName`        | String           | With a restaurant: optional name of the order ("Christmas order"), shown next to the restaurant. Without one: the place as it was typed in back then, kept until the order gets its restaurant |
 | `orderDate`        | LocalDate        |                                                      |
 | `creator`          | AppUser (FK)     | Creator / responsible person                         |
 | `itemList`         | ItemList (FK)    | Linked menu list (optional)                          |
@@ -164,6 +179,7 @@ OPEN ──► ORDERED ──► CLOSED ──► ARCHIVED
 | `id`      | Long (PK)   |                                 |
 | `name`    | String      | Name of the menu list           |
 | `creator` | AppUser     | Creator of the list             |
+| `restaurant` | Restaurant (FK) | The restaurant whose menu this is. Required for new lists; `null` on lists from before lists had a restaurant, until someone assigns one on `/orders/itemlists`. A restaurant can have several lists |
 | `visible` | boolean     | Whether the list is offered when creating a new order (default `true`); hidden lists can be created by mistake and toggled off via the hidden item-list page |
 | `items`   | List\<Item\>| Menu items contained in the list|
 | `categories` | List\<ItemCategory\> | The list's categories (e.g. "Lunch menu", "Pizza"), sorted by `position` |
@@ -211,8 +227,9 @@ The restaurant's own menu kept with a menu list (table `menu_attachment`), shown
 | `itemList` | ItemList   | Parent menu list                                |
 | `options`  | List\<ItemOption\> | Extras or choices, sorted by `position`  |
 | `category` | ItemCategory | Category of the list the item is shown under; `null` = none (also for all items from before categories existed) |
+| `suggestedBy` | AppUser | Who put the dish on the list with "Suggest a dish" (see *Suggested dishes*); `null` = the list's creator's own item, or a suggestion they kept |
 
-Helpers: `isChoiceRequired()` (no base price, but options), `isWithExtras()` (base price and options), `getBasePrice()` (base price or 0), `getStartingPrice()` (base price or the cheapest option, shown as "from €…" when the options cost different amounts: `isStartingPriceOnly()`).
+Helpers: `isChoiceRequired()` (no base price, but options), `isWithExtras()` (base price and options), `getBasePrice()` (base price or 0), `getStartingPrice()` (base price or the cheapest option, shown as "from €…" when the options cost different amounts: `isStartingPriceOnly()`), `isSuggested()` / `isSuggestedBy(user)` (suggested dish, suggested by this user).
 
 ### ItemOption
 
@@ -244,7 +261,7 @@ Links a user to an order and holds their item choices as well as payment status.
 
 ### Contact
 
-Contact book entry (e.g. a restaurant or delivery service). Independent of the other entities.
+Contact book entry (e.g. a restaurant or delivery service). A `Restaurant` can point to one; its address and phone numbers are then those of this entry. Deleting the entry only unlinks the restaurant.
 
 | Field          | Type          | Description                                         |
 |----------------|---------------|-----------------------------------------------------|
@@ -254,6 +271,21 @@ Contact book entry (e.g. a restaurant or delivery service). Independent of the o
 | `address`      | String        | Address (optional)                                  |
 | `phoneNumbers` | List<String>  | Any number of phone numbers, order is preserved (table `contact_phone_number`) |
 | `imageUrl`     | String        | Image URL or path to an uploaded image (optional)   |
+
+### Restaurant
+
+A place to order from (table `restaurant`). Picked in the order form instead of typing the place in, so the same restaurant always has the same name (e.g. for "Wrapped").
+
+| Field      | Type          | Description                                         |
+|------------|---------------|-----------------------------------------------------|
+| `id`       | Long (PK)     |                                                     |
+| `name`     | String        | Name (required, at most 100 characters); unique per location, ignoring case and extra spaces |
+| `location` | Location      | KASSEL or FRANKFURT (required for new ones). An order can only have a restaurant of its location (`isAt`); one without location fits everywhere |
+| `contact`  | Contact (FK)  | Contact book entry with address and phone numbers (optional) |
+
+`getAddress()` comes from the contact. `Restaurant.normalize` (trimmed, single spaces, lower case) is used to compare names.
+
+A restaurant has its menu lists (`ItemList.restaurant`), usually one, more after a price change (see *Copying a list*). A restaurant with orders or lists can't be deleted. `ItemList.fits(restaurant)`: the list is the restaurant's or has none yet; `ItemList.isOf(restaurant)`: it is the restaurant's. `FoodOrder.isListOfOtherRestaurant()`: the order was moved to another restaurant and its list stayed (see *Moving orders and their lists*).
 
 ### SelectionItem
 
@@ -308,6 +340,17 @@ One change of a participation's payment status, for the hidden page [Last transa
 | `amount`      | BigDecimal     | Own items + tip share or cost share at that moment              |
 | `method`      | PaymentMethod  | Payment method; on a take-back, the one taken back              |
 | `action`      | Action         | `PAID` (marked by the participant), `PAID_BY_OWNER` (marked by the creator), `UNDONE` (taken back by the participant), `UNDONE_BY_OWNER` (taken back by the creator) |
+
+### OrderThanks
+
+A thank-you for an order (table `order_thanks`, unique per `order_id` and `user_id`), see [Say thanks](#say-thanks). Whom it is for isn't stored but derived from the order (`ThanksService.recipientsOf`: the creator and, if someone else, the payee per `OrderService.getPayee`). If "Paid by" changes, it goes to the new payee.
+
+| Field       | Type           | Description                         |
+|-------------|----------------|-------------------------------------|
+| `id`        | Long (PK)      |                                     |
+| `order`     | FoodOrder (FK) | The order                           |
+| `user`      | AppUser (FK)   | Who said thanks                     |
+| `createdAt` | LocalDateTime  | Set automatically via `@PrePersist` |
 
 ### Song
 
@@ -398,7 +441,7 @@ Whoever adds a new hidden page or feature lists it in `links.html` too, so the o
 
 | Method | Path                 | Description                                         |
 |--------|----------------------|-----------------------------------------------------|
-| GET    | `/wrapped`           | Overview of all past years with orders              |
+| GET    | `/wrapped`           | Overview of all years with a review and orders      |
 | GET    | `/wrapped?year=2025` | That year's "Wrapped" story                         |
 
 ### Orders (`OrderController`, prefix `/orders`)
@@ -419,28 +462,42 @@ Whoever adds a new hidden page or feature lists it in `links.html` too, so the o
 | POST   | `/orders/{id}/reopen`        | Reopen order (status → OPEN)                     |
 | POST   | `/orders/{id}/mark-ordered`  | Mark as called in (status → ORDERED)             |
 | POST   | `/orders/{id}/select`        | Save user's item selection                       |
+| POST   | `/orders/{id}/suggest`       | Suggest a dish (status OPEN only, see *Suggested dishes*): `suggestName`, `suggestPrice`, optional `suggestDescription`, `suggestCategoryId`; `suggestAddToOrder` puts one in the user's order; with `carrySelection` the fields of the selection form (`qty_…`, `opt_…`, `comment_…`) are saved first |
+| POST   | `/orders/{id}/suggestions/{itemId}/delete` | Take a suggested dish off the list again (order creator or whoever suggested it); their own picks of it in this order go with it, picked by anyone else it stays |
 | POST   | `/orders/{id}/join`          | Cost split: join (status OPEN only)              |
 | POST   | `/orders/{id}/leave`         | Cost split: leave again (status OPEN only)       |
 | POST   | `/orders/{id}/note`          | Save own note (`text`, checkbox `publicNote`); an empty text deletes it |
 | POST   | `/orders/{id}/note/delete`   | Delete own note                                  |
+| POST   | `/orders/{id}/thanks`        | Say thanks (see *Say thanks*); back to the order (`#my-summary`) with `thanksSent` |
+| POST   | `/orders/thanks/seen`        | Close the thanks card on the dashboard (`AppUser.thanksSeenAt` = now) |
+
+To try out the [little moments](#14-little-moments): `GET /orders/dashboard?moment=anniversary` shows the anniversary card, `GET /orders/{id}?moment=milestone` the milestone celebration and `GET /orders/{id}?moment=paid-back` "everyone has paid you back", each right away and only for whoever opens the link.
+
+Creating and editing take the restaurant as `restaurantId` (id of a restaurant, or `new` together with `newRestaurantName`: an existing restaurant with that name at the order's location is reused, otherwise it is created) and the optional `orderName`. A name that is the same as the restaurant's is not stored. Without a restaurant the form comes back with `restaurantError`. On editing an order from before restaurants existed, the form suggests a matching restaurant, or fills in "New restaurant…" with the old place.
+
+The list (`itemListId`) has to fit the restaurant (`ItemList.fits`); otherwise the form comes back with `restaurantError` (the form only offers fitting ones, so this only catches stale or tampered forms). A new list (`itemListId=0` with `newListName`) becomes the restaurant's. With `copyFromListId` it starts as a copy of that list, which has to fit the restaurant as well (an empty name takes the old list's); `hideCopiedList=true` takes the old list off the form. On editing, an order moved to another restaurant takes its list along if no other restaurant's orders use it; otherwise the list stays and the order page says so (`listNotice`, `listWarning`; see *Moving orders and their lists*).
 
 ### Items & Menu Lists
 
-Only the list's creator may add, edit or delete items and rename the list; the item must also belong to the list in the URL. Items are managed on the order page: without an `orderId` these actions lead back to the dashboard.
+Lists are edited in two places (`ItemListAccess`): on the order page (the forms send the `orderId`) only by the list's creator, on the hidden page `/orders/itemlists/{listId}` (no `orderId`) by everyone. This applies to all actions of this and the next three sections; the item must also belong to the list in the URL. They go back to the order, or without an `orderId` to the list's page (`ItemListAccess.back`). On the order page, everyone who didn't make the list can also suggest a dish (see *Suggested dishes* and the routes under *Orders*).
 
 | Method | Path                                                    | Description                           |
 |--------|---------------------------------------------------------|---------------------------------------|
-| GET    | `/orders/itemlists`                                     | List all menu lists + toggle visibility (hidden page, not linked elsewhere) |
-| POST   | `/orders/itemlists/{listId}/visibility`                 | Show/hide a menu list                 |
+| GET    | `/orders/itemlists`                                     | All menu lists by restaurant with their use, a link to edit each, toggle visibility; lists without restaurant first, with a form to assign one (hidden page, not in the menu; only "All Item Lists" on a list's page leads here; `ItemListController`) |
+| GET    | `/orders/itemlists/{listId}`                            | Edit one menu list: name, restaurant, visibility, copy, items, categories, restaurant menu, orders using it (not in the menu, but linked from `/restaurants`; everyone may edit every list) |
+| POST   | `/orders/itemlists/{listId}/visibility`                 | Show/hide a menu list (`detail=true`: back to the list's page instead of the overview) |
+| POST   | `/orders/itemlists/{listId}/restaurant`                 | Give the list a restaurant (`restaurantId`; `detail=true`: back to the list's page). Its orders stay where they are |
+| POST   | `/orders/itemlists/{listId}/copy`                       | Copy the list (`name`, empty = the same name; `hideSource=true` hides the old one) and open the copy (see *Copying a list*) |
 | POST   | `/orders/itemlist/{listId}/items/add`                   | Add item (`name`, `price` (empty = price comes from the option), optional `description`, `days` = weekdays, `categoryId`, image, options as parallel lists `optionId`/`optionName`/`optionPrice`) |
 | GET    | `/orders/itemlist/{listId}/items/{itemId}/edit`         | Edit item (form)                      |
 | POST   | `/orders/itemlist/{listId}/items/{itemId}/edit`         | Update item (same fields as adding; `optionId` of the existing options) |
-| POST   | `/orders/itemlist/{listId}/items/{itemId}/delete`       | Delete item (only if not yet ordered) |
+| POST   | `/orders/itemlist/{listId}/items/{itemId}/delete`       | Delete item (only if not yet ordered; otherwise an error on the order page, or `itemError` on the list's page) |
+| POST   | `/orders/itemlist/{listId}/items/{itemId}/accept`       | Keep a suggested dish: it becomes one of the list's own items (`suggestedBy` → `null`) |
 | POST   | `/orders/itemlist/{listId}/rename`                      | Rename menu list                      |
 
-### Categories (`ItemCategoryController`, only for the list's creator)
+### Categories (`ItemCategoryController`)
 
-After each action the order page opens the categories panel again (flash attribute `openCategories`, jump to `#categories`); errors such as a duplicate name come as `categoryError`.
+After each action the order page or the list's page opens the categories panel again (flash attribute `openCategories`, jump to `#categories`); errors such as a duplicate name come as `categoryError`.
 
 | Method | Path                                                       | Description                           |
 |--------|------------------------------------------------------------|---------------------------------------|
@@ -450,19 +507,19 @@ After each action the order page opens the categories panel again (flash attribu
 | POST   | `/orders/itemlist/{listId}/categories/{categoryId}/delete` | Delete the category; its items stay, without a category |
 | POST   | `/orders/itemlist/{listId}/categories/assign`              | Sort many items at once (`cat_{itemId}` = category id or empty) |
 
-### Menu Import (`MenuImportController`, only for the list's creator)
+### Menu Import (`MenuImportController`)
 
 | Method | Path                                         | Description                           |
 |--------|----------------------------------------------|---------------------------------------|
 | GET    | `/orders/itemlist/{listId}/import`           | Import page: upload a PDF/photo or enter a web address (`orderId` for the way back) |
 | POST   | `/orders/itemlist/{listId}/import/scan`      | Read the menu (`file` or `url`) and show the result for review – saves nothing yet |
-| POST   | `/orders/itemlist/{listId}/import/save`      | Create items from the ticked rows (`rows[i].include/name/price/description/days/category`), add missing categories with the note from `sections[i].name/note`, back to the order |
+| POST   | `/orders/itemlist/{listId}/import/save`      | Create items from the ticked rows (`rows[i].include/name/price/description/days/category`), add missing categories with the note from `sections[i].name/note`, back to the order or the list's page |
 
 `/import/scan` also takes `keep=true` ("also keep the file / address as the menu", ticked by default): the file or link is then kept as a `MenuAttachment` before reading, so also when the recognition fails (e.g. a photo without an API key).
 
-### Restaurant Menu (`MenuAttachmentController`, only for the list's creator)
+### Restaurant Menu (`MenuAttachmentController`)
 
-Everyone can look; after each action the order page opens the menu dialog again (flash attribute `openMenuModal`).
+Everyone can look; after each action the order page opens the menu dialog again (flash attribute `openMenuModal`), the list's page jumps to `#menu`.
 
 | Method | Path                                                  | Description                           |
 |--------|-------------------------------------------------------|---------------------------------------|
@@ -482,6 +539,23 @@ Everyone can look; after each action the order page opens the menu dialog again 
 
 Each of the four POST actions stores a `PaymentEvent` when it changes the status.
 
+### Restaurants (`RestaurantController`, prefix `/restaurants`)
+
+| Method | Path                        | Description                                             |
+|--------|-----------------------------|---------------------------------------------------------|
+| GET    | `/restaurants`              | List with order count, item lists (linked to their pages under `/orders/itemlists/{listId}`), address and phone numbers, optionally filtered (`?location=KASSEL`) |
+| GET    | `/restaurants/new`          | Form: new restaurant (`returnTo`, optional `location`)   |
+| POST   | `/restaurants/new`          | Create restaurant                                        |
+| GET    | `/restaurants/{id}/edit`    | Form: edit restaurant                                    |
+| POST   | `/restaurants/{id}/edit`    | Update restaurant                                        |
+| POST   | `/restaurants/{id}/delete`  | Delete restaurant (only without orders and item lists; its contact stays) |
+| GET    | `/restaurants/assign`       | Give older orders their restaurant (hidden page, not linked anywhere; logged-in users only) |
+| POST   | `/restaurants/assign`       | Assign the ticked orders (`orderIds`) to a restaurant (`restaurantId` or `new` with `newRestaurantName` and `newRestaurantLocation`); `keepOldText` keeps the old place as the order's name |
+
+The list is reachable via the "Restaurants" button on the dashboard. Create and edit take `name`, `location`, `contactChoice` (`new`, the id of a contact, or `none` to unlink), `detailsFor`, `address`, `phoneNumbers` and `returnTo`. Address and phone numbers are stored in the contact: in the one picked (changing it there as well), or in a new one, which is only created when an address or a number was entered. `detailsFor` names the entry whose details the form showed, so details are never written to another entry by mistake. A second restaurant with the same name at the same location is refused.
+
+**Hidden page `/restaurants/assign`:** lists all orders without a restaurant, grouped by the place typed in. Spellings that only differ in case, spaces, punctuation or umlauts ("Döner Bude", "Doener-Bude") land in one group (`RestaurantService.groupKey`). Each group suggests a matching restaurant, otherwise "New restaurant…" with the most common spelling and location. All orders of a group are ticked; single ones can be unticked. With "Keep the old text as the order's name" the typed-in place stays as the name, unless it is the same as the restaurant's. Below, "By restaurant" lists every restaurant's orders, to move wrongly assigned ones; restaurants without orders can be deleted there. Moved orders take their list along where no other restaurant's orders use it any more; the message names those lists.
+
 ### Contacts (`ContactController`, prefix `/contacts`)
 
 | Method | Path                     | Description                                                |
@@ -493,7 +567,7 @@ Each of the four POST actions stores a `PaymentEvent` when it changes the status
 | POST   | `/contacts/{id}/edit`    | Update contact                                             |
 | POST   | `/contacts/{id}/delete`  | Delete contact                                             |
 
-The contact book is reachable via the "Contacts" button on the dashboard. In the phone-order dialog on the order detail page, the contact-book icon opens a read-only lookup pop-up (no edit) listing all contacts and their numbers; contacts at the order's location are listed first.
+The contact book is reachable via the "Contacts" button on the dashboard. In the phone-order dialog on the order detail page, the contact-book icon opens a read-only lookup pop-up (no edit) listing all contacts and their numbers; the order's restaurant's contact comes first, then contacts at the order's location. If the restaurant has a contact, the dialog also shows its numbers (as `tel:` links) and address right away. The list marks contacts used by restaurants with a badge; the edit form names those restaurants, and deleting such a contact only unlinks them.
 
 ### Chat (`ChatController`, prefix `/chat`)
 
@@ -541,11 +615,15 @@ ARCHIVED
 
 ### Detailed Flow
 
-1. **Create order** — Creator chooses restaurant, date, menu list, and optionally a location.
+1. **Create order** — Creator chooses a location, the restaurant, date and menu list.
+   - The restaurant is picked from a list that holds only the chosen location's restaurants (and those without location). While no location is chosen, all of them are there, grouped by location, and picking one fills in its location. When the location changes, the restaurant only stays if it fits there; otherwise it's back to "Choose a restaurant…" (`js/restaurant-select.js`, on the edit form too). "New restaurant…" creates one from the name typed in at the location; if that name already exists there, a hint offers to pick it instead. The server refuses a restaurant of another location ("Burger Barn is in Frankfurt. …").
+   - On the edit form the order's own restaurant stays selectable while its location stays, even if the restaurant is at another location (older orders). The server only checks the location there when the restaurant or the location changes, and otherwise sends the user back to the form with the message.
+   - Optionally the order gets a name ("Christmas order"), shown on the tile next to the restaurant.
    - "Paid By" as well as the PayPal and Wero links can optionally be entered right away if already known.
    - The PayPal and Wero links are pre-filled from the creator's most recent order and can be changed or cleared.
-   - Only **visible** menu lists are offered for selection.
-   - When creating a brand-new list inline, a "Use this item list next time" checkbox (preselected, but uncheckable) controls whether the list stays visible for future orders.
+   - Only **visible** menu lists are offered for selection, and only those of the chosen restaurant (plus lists nobody has given a restaurant yet, marked "no restaurant yet"). The script in `order-create.html` filters them when the restaurant changes: a restaurant with exactly one list gets it preselected, one without lists starts a new list. The script makes that choice again whenever the restaurant changes; a list picked by hand stays picked as long as it is shown. Before a restaurant is chosen, a hint asks for it.
+   - When creating a brand-new list inline, it becomes the restaurant's list, and a "Use this item list next time" checkbox (preselected, but uncheckable) controls whether the list stays visible for future orders.
+   - "Start with" makes the new list a copy of one of the restaurant's lists, hidden ones included (see *Copying a list*). "Don't offer "…" for new orders any more" (ticked) hides the old list. An empty name takes the old list's.
    - With "Fill it from a menu right away", creating the order leads straight to the menu import for the new list.
    - For lists with weekday items, a badge shows how many items there are on the chosen date ("4 on Monday").
 2. **Participants select dishes** — Each user picks menu items with quantities, from what is on the menu on the order's weekday (see *Weekday menus*), and for items with options the choice or extras per dish (see *Extras and choices*). The selection is saved as a `UserOrderSelection` with `SelectionItem` entries.
@@ -601,6 +679,18 @@ A menu list can be divided into categories, e.g. "Lunch menu" and "Menu", or "Pi
 - **Phone order:** the lines follow the order of the categories, with the category under the name (e.g. "Lunch menu"), so it's clear on the phone which menu a dish is from.
 - Categories belong to the list: someone using another person's list for their order sees the grouping but can't change it. At most 50 categories per list.
 
+### Suggested dishes
+
+The restaurant has a dish the list is missing, and whoever made the list isn't around: anyone else who orders along can put it on the list while the order is **open** ("Suggest a dish" next to "Select Your Items"; the list's creator uses "Add Item" instead).
+
+- **Dialog:** name and price (both required), optionally a description and, if the list has categories, a category. "Put one in my order" (ticked by default) adds one dish of it to the user's order. The dish goes on the list for this and later orders, offered every day and without options; the list's creator can refine it in the item form.
+- **Nothing gets lost:** the page reloads after suggesting, so the dialog sends along what is picked on it right now (`carrySelection` plus the fields of the selection form) and `OrderController.suggestItem` saves that first. If a dish is still missing its choice, the dialog doesn't send and the selection form shows the missing choice instead.
+- **Checks** (`OrderService.suggestItem`): name trimmed and cut at 100 characters, price between €0 and €9,999.99 (`checkSuggestion`); a dish with the same name (case and spaces ignored) on the menu of the order's day is refused (`findOnMenu`), one only offered on other days may be suggested. Not on cost splits, orders without a list or once the order is ordered, closed or archived. Errors open the dialog again with what was entered.
+- **Display:** the card carries "Suggested by Anna" (or "Suggested by you", `.item-suggested-badge`, dashed frame in the theme's accent colour). The phone order adds "Suggested by Anna, check the price" under the line. After suggesting, the page jumps to the new card (`#item-<id>`), which flashes briefly.
+- **Taking it off again** (`OrderService.mayRemoveSuggestion`): the order's creator and whoever suggested it, via the bin on the card (`/orders/{id}/suggestions/{itemId}/delete`). While the order is open, their own picks of it in this order go with it (`removeSuggestion`), e.g. after a typo; if anyone else picked it, in this or another order, or the order has been placed with it, it stays. The list's creator deletes suggested dishes like any other item.
+- **Keeping it:** the list's creator keeps a suggestion with the ✓ button on the card (`acceptSuggestion`): the badge goes, and from then on only they can delete it on the order page. The hidden list page shows the badge and the ✓ button, too; the edit page shows who suggested an item.
+- **Database:** Hibernate adds the column `item.suggested_by_id`; existing items stay `null`, i.e. the list's creator's own.
+
 ### Extras and choices
 
 An item can have options (`ItemOption`, entered under "Options" in the item form as rows of name and price). Whether the item has a base price decides what they mean:
@@ -614,7 +704,7 @@ An item can have options (`ItemOption`, entered under "Options" in the item form
 - **Form fields:** `qty_<item>` = number of dishes, `opt_<item>_<n>` = option(s) picked for dish `n` (from 0), `comment_<item>_<n>` = comment on dish `n`. The server (`OrderService.saveSelection` → `linesFor`) checks that items without a base price have exactly one of their own options per dish (otherwise `InvalidSelectionException`, a message on the page, nothing saved), ignores options of other items and merges identical dishes into one line with a quantity. What was picked is put back on reload as JSON in `data-initial` (model `itemUnits`).
 - **Phone order:** `OrderService.getOrderLines` adds up identical dishes across all participants ("2× Red curry with rice (Chicken)"), in the order of the categories (see above); every variant has a line of its own with the category and, if needed, "Picked by …".
 - **Editing:** An item without a price and without options can't be saved (`OrderService.checkItem`). Once ordered, an item can't switch between "with base price" and "without", since the prices of existing orders would change (field locked; the server refuses it with `InvalidItemException`). Ordered options can be renamed and repriced but not removed (lock instead of ×). As with the base price, price changes also apply to existing orders and therefore have to be confirmed (see *New prices for ordered items*).
-- **Database:** Hibernate creates the tables `item_option` and `selection_item_option`; `DatabaseMigration` allows `NULL` in `item.price`.
+- **Database:** Hibernate creates the tables `item_option` and `selection_item_option`; `DatabaseMigration` allows `NULL` in `item.price` (and in `food_order.place_name`, since orders with a restaurant may have no name).
 - The menu import doesn't recognise options; add them in the item form after importing.
 
 ### Comments per dish
@@ -656,7 +746,31 @@ Every menu list can keep the restaurant's own menu, so everyone can look things 
 - **Links** http/https only (`javascript:` and the like are refused); `https://` is added if missing. The server never opens links; they open in the users' browsers.
 - **Menu import:** checkbox "Also keep the file as the menu" or "… the address as a link" (see above).
 
-**Who may do what:** only the list's creator changes a list's items and menu (`isListOwner`). Someone who reuses another person's list for their order therefore sees no buttons to add, edit, import or upload, but can still edit the order itself.
+**Who may do what:** on the order page only the list's creator changes a list's items and menu. Someone who reuses another person's list for their order therefore sees no buttons there to add, edit, import or upload, but can still edit the order itself. On the list's hidden page (see *Managing menu lists*) everyone may change every list; so the rule keeps the order page tidy, it is no protection.
+
+**When:** the list is edited while the order is `OPEN` or `ORDERED` (`canEditList` = the list's creator and an active order). A closed or archived order only shows "Your Order", not the list's items, so it offers no renaming, categories, import, "Add Item" or uploading and removing menu files either. The menu can still be viewed. The list is maintained from an active order that uses it, or on its hidden page.
+
+### Managing menu lists (hidden pages)
+
+A menu list doesn't belong to any one order, yet for a long time it could only be maintained on the order page. Two pages that aren't in the menu take care of that (login required, listed on `/links`). A list's page is linked from the restaurants page `/restaurants`, the overview only through "All Item Lists" on a list's page:
+
+- **Overview `/orders/itemlists`:** all lists by restaurant (by location and name), newest first within a restaurant, with creator, number of items, categories and menu entries, use ("3 orders, last 05 Dec 2026" from `OrderService.getItemListUsage`) and the visibility switch. The name and the pencil open the list. Lists without restaurant come first under "No restaurant yet", each with a restaurant select and "Assign"; a yellow note counts them. The select already shows the restaurant all of the list's orders were at (`RestaurantService.suggestFor(ItemList)`; orders from before restaurants existed count by the place typed in), and nothing if that's unclear.
+- **A list's page `/orders/itemlists/{listId}`** (`itemlist-edit.html`): on the left all items of the list, not filtered by weekday, grouped by category as on the order (`MenuSection.group`), with price, description, options, days and buttons to edit and delete. Ordered items carry "ordered" and a lock instead of the bin (`OrderService.getOrderedItemIds`). Above them "Categories", "Import Menu" and "Add Item". The restaurant in the header leads back to the restaurants page, filtered by its location. On the right the name, the restaurant (select with "Save", or "Assign" with the suggestion for a list without one), visibility, "Copy", the restaurant menu and the orders that use the list (the ten newest, linked, with their status; "at another restaurant" for orders moved away from the list's restaurant).
+- **Who:** everyone may edit every list here, not only their own. A note at the top reminds that changes apply to every order with this list, closed ones included.
+- **Technical:** the forms are the order page's (`fragments/list-editor.html`: `addItemForm`, `categoryPanel`, `menuFiles`) and go to the same controllers, just without an `orderId`. That tells `ItemListAccess` not to check the creator, and `ItemListAccess.back` leads back to the list's page (categories with `#categories`, the menu with `#menu`). Editing an item and the menu import also come back here without an `orderId`.
+
+### Copying a list (new prices)
+
+Orders don't keep their own copy of the items: changing a price changes it for every order with the list, closed ones included (see *New prices for ordered items*). So when a restaurant changes its prices, the new prices go into a copy of the list, and new orders use the copy.
+
+- **Where:** in the order form ("Create new item list" → "Start with: A copy of …"), so whoever starts the next order can take over the new prices, or on the list's hidden page ("Copy").
+- **What** (`ItemListCopyService.copy`): the categories (name, note, position), every item with price, description, picture, weekdays, category and options (name, price, position), and the restaurant's menu. Menu files are copied as new files (`MenuAttachmentService.copyAll`), because deleting an entry deletes its file; links are copied as they are; who added an entry and when stays; files gone from the disk are left out. Pictures of items are shared, as deleting an item never deletes its picture. Suggested dishes stay suggestions, unless the one who suggested it is the copy's creator.
+- **Who:** whoever copies is the copy's creator and may change it on the order page right away; nothing in the copy is ordered yet, so new prices need no signature. The copy belongs to the old list's restaurant (in the order form: the order's).
+- **The old list** stays as it is. By default it is hidden for new orders (`hideCopiedList` / `hideSource`); the orders that use it keep it.
+
+### Moving orders and their lists
+
+A list belongs to one restaurant, and an order's list should be its restaurant's. When an order moves to another restaurant (order edit form, `/restaurants/assign`), `RestaurantService.moveListAlong` checks its list: if every order that uses the list (and has a restaurant) is now at one other restaurant, the list goes there too, e.g. a list made for an order whose restaurant was picked wrongly. A list other orders still use at its restaurant stays, and the order page warns about it ("The item list … stays with …"); the list's page marks the order with "at another restaurant". Lists without restaurant are never assigned automatically.
 
 ### Notes
 
@@ -753,13 +867,14 @@ The overview (`/`, `AppUserService.getStatsForUser`) and the `/users` page (`get
 - **Orders joined:** number of these participations
 - **Total spent** (`/users` only): sum of the paid participations, each own items + `getPerPersonCharge` (tip share or cost share)
 - **Open payments / Amount due:** from `getOpenDebts`, so the same figures as the badge in the navbar
+- **Thank-yous received** (`/` only, from the first one): how often others said thanks for the user's work (`ThanksService.countReceived`, see [Say thanks](#say-thanks))
 
 ### Year-end review "Wrapped"
 
-A year-end review in story format (like Spotify Wrapped): slides to tap through with one year's figures, first for everyone and per location, then for the logged-in user. Only completed years are offered: Wrapped 2026 is available from 1 January 2027 on (`WrappedService.isAvailable`).
+A year-end review in story format (like Spotify Wrapped): slides to tap through with one year's figures, first for everyone and per location, then for the logged-in user. Completed years are offered and, from mid-December, the running one: Wrapped 2026 is available from 15 December 2026 with the orders up to then ("so far"), and in January with the final figures (`WrappedService.isAvailable`, start `WrappedService.seasonStart`).
 
-- `GET /wrapped` (`wrapped-years.html`) lists all past years with orders as cards, newest first, each with orders, paid in total, most popular dish and the user's own orders and spending (`WrappedService.getYearSummaries`). A click plays that year's story. While there is no completed year with orders yet, one card announces the running year for 1 January. The × leads to the dashboard.
-- `GET /wrapped?year=2025` (`wrapped.html`) plays that year's story. The running, a future, an invalid or a missing year leads back to the overview. The × and the last slide ("All years") lead to the overview as well.
+- `GET /wrapped` (`wrapped-years.html`) lists all offered years with orders as cards, newest first, each with orders, paid in total, most popular dish and the user's own orders and spending (`WrappedService.getYearSummaries`). The running year's card says "Orders so far · final figures in January". A click plays that year's story. While there is no year with orders yet, one card announces the next year with its start day ("Coming on 15 December 2026"). The × leads to the dashboard.
+- `GET /wrapped?year=2025` (`wrapped.html`) plays that year's story. While the year is not over (from 15 December), the first slide says "Orders so far · final figures in January" and the summary "… of 2026 so far". The running year before 15 December, a future, an invalid or a missing year leads back to the overview. The × and the last slide ("All years") lead to the overview as well.
 
 **What counts** (`WrappedService`): orders dated in the chosen year with status CLOSED or ARCHIVED (their amounts are final) and at least one participant according to `OrderService.isParticipant`. Open and ordered orders only count once they are closed; orders without a location only count on the "together" slide.
 
@@ -774,7 +889,7 @@ A year-end review in story format (like Spotify Wrapped): slides to tap through 
 | Ø tip per order | tip in total ÷ number of item orders (including those without a tip), plus its share of the item value in percent |
 | People | number of distinct participants |
 | Most popular dishes | top 3 by quantity. Items with the same name (ignoring case) are added up across menu lists, and so are all variants of an item (options, comments). The first place comes with the restaurant the dish came from most often and, for items with options, the variant picked most ("usually with Kalbfleisch", for extras e.g. "Chicken and Salmon"); if the dish was mostly ordered without extras, there is none |
-| Favourite place, busiest weekday | by number of orders (`placeName` or `orderDate`) |
+| Favourite place, busiest weekday | by number of orders (restaurant or `orderDate`; orders without a restaurant count by the place typed in) |
 | Biggest feast | the order with the most participants |
 
 If at least two locations have orders, one slide compares them directly (orders, dishes, paid in total, Ø tip, people); the highest value gets a crown.
@@ -793,12 +908,15 @@ If at least two locations have orders, one slide compares them directly (orders,
 | Organised | counted orders the user created |
 | Advanced the money | counted orders the user is the payee of (`paidByName`, else the creator – as for open payments), with the total amount |
 | Ranking | place by number of orders among everyone who ordered that year (same number = same place); only shown in the top three or the top half |
+| Lunch buddy ("Your lunch buddy") | whoever was in the same counted orders most often, at least twice (on a tie whoever came first), with the restaurant where that happened most; plus the dish both had most (the highest of the two smaller counts, on a tie the one the user had more often), and with how many different people the user ate altogether |
+| Thank-you ("A little thank you") | up to three people who advanced the money for the user (payee per `getPayee`, never the user), by count, then by the user's amounts in those orders |
+| Thank-yous received | other people's `OrderThanks` for counted orders the user is a recipient of (`ThanksService.isRecipient`); only shown if there are any |
 
-On a tie, the entry that came up first in the year wins. The location where the user ordered most often comes first. Anyone who took part in no order that year gets a short note instead of the personal slides.
+On a tie, the entry that came up first in the year wins. The location where the user ordered most often comes first. Anyone who took part in no order that year gets a short note instead of the personal slides. The slides "Your lunch buddy" and "A little thank you" only show if there is a lunch buddy or someone who advanced the money; the summary names the lunch buddy.
 
-**Hint in January:** Throughout January, every page with a logged-in user (the overview `/` and all subpages, but not `/wrapped` itself and not the public `/version`) shows a small hint "🎁 Your 2026 Wrapped" at the bottom right, linking straight to the past year's story (`/wrapped?year=2026`). For this, `WrappedHintAdvice` (`@ControllerAdvice`) adds `wrappedYear` (the past year) to every model if that year has orders; outside January or without orders it is `null`. The fragment `fragments/theme.html` then renders the hint as a `<template>` in `<head>`, and `static/js/wrapped-hint.js` places it in `<body>`. The × shrinks it to the gift icon; the browser remembers that per year in `localStorage` (`yy-wrapped-hint-min`). Outside January, `/wrapped` stays reachable but is not linked anywhere.
+**Hint from 15 December to 31 January:** During this time, every page with a logged-in user (the overview `/` and all subpages, but not `/wrapped` itself and not the public `/version`) shows a small hint "🎁 Your 2026 Wrapped" at the bottom right, linking straight to the story (`/wrapped?year=2026`): in December the running year's (figures so far), in January the past year's (final figures). For this, `WrappedHintAdvice` (`@ControllerAdvice`) adds `wrappedYear` (`WrappedService.defaultYear`) to every model if that year has orders; outside this time (`WrappedService.isSeason`) or without orders it is `null`. It also adds `wrappedSoFar` (the year is still running). The fragment `fragments/theme.html` then renders the hint as a `<template>` in `<head>`, and `static/js/wrapped-hint.js` places it in `<body>`. The × shrinks it to the gift icon; the browser remembers that in `localStorage` (`yy-wrapped-hint-min`) per year, in December with the suffix `-so-far` (e.g. `2026-so-far`): whoever shrinks it in December sees it full-size again in January with the final figures. Outside this time, `/wrapped` stays reachable but is not linked anywhere.
 
-**Preview for testing:** `/wrapped?preview=on` makes the Wrapped rules act, for the user's own browser session, as if it were already 1 January of next year (`WrappedPreview`). The running year then shows up in the overview and as a story (with the orders so far, marked "Preview · orders so far"), and the January hint appears on every page. The overview shows a preview notice with "End preview" (`/wrapped?preview=off`); otherwise the preview ends with the session. Other users are not affected. The parameter survives the name entry.
+**Preview for testing:** `/wrapped?preview=on` makes the Wrapped rules act, for the user's own browser session, as if it were already 15 December of the running year (`WrappedPreview`; from 15 December on, the real date applies). The running year then shows up in the overview and as a story (with the orders so far, marked "Preview · orders so far"), and the hint appears on every page. The overview shows a preview notice with "End preview" (`/wrapped?preview=off`); otherwise the preview ends with the session. Other users are not affected. The parameter survives the name entry.
 
 **Release notes:** There the feature is deliberately only mentioned as "A secret statistics feature", without details.
 
@@ -894,7 +1012,7 @@ java -DYATTA_YAM_YAM_PASSWORD=yourPassword -jar target/yatta-yam-yam-1.16.0.jar
 mvn test
 ```
 
-Unit tests for weekdays, categories (grouping, adding, moving, deleting, sorting items, import), price and text recognition, the address check of the web import, and `ClaudeMenuReader` against a local stand-in server (no network, no API key).
+Unit tests for weekdays, categories (grouping, adding, moving, deleting, sorting items, import), who may edit menu lists where, restaurants and their lists, copying a list, price and text recognition, the address check of the web import, and `ClaudeMenuReader` against a local stand-in server (no network, no API key). Plus the little moments: saying thanks (who thanks whom, the dashboard card), milestones, the anniversary, "everyone has paid you back", "The usual?" and the Wrapped slides lunch buddy and thank-you.
 
 ---
 
@@ -905,13 +1023,23 @@ Yatta-Yam-Yam/
 ├── pom.xml
 ├── src/test/java/com/nameapp/              # Unit tests (mvn test)
 │   ├── config/SecurityConfigRememberMeTest.java # Remember-me survives restarts
+│   ├── controller/ItemListAccessTest.java  # Who may edit menu lists where, the way back
 │   ├── model/ItemOptionsTest.java          # Prices and names with extras and choices
 │   ├── model/WeekdaysTest.java
 │   ├── model/MenuSectionTest.java
+│   ├── model/ItemListRestaurantTest.java   # Which restaurant a list belongs to, orders moved away from it
+│   ├── model/RestaurantLocationTest.java   # Which restaurants fit an order's location
 │   ├── service/ItemCategoryServiceTest.java
+│   ├── service/ItemListCopyServiceTest.java # Copying a list: items, options, categories, menu files; the old one stays
 │   ├── service/MenuAttachmentServiceTest.java
+│   ├── service/MomentServiceTest.java      # Milestones, anniversary (also 29 February), "everyone has paid you back"
 │   ├── service/OrderServiceOptionsTest.java # Saving selections and comments, phone order, item and price checks
+│   ├── service/OrderServiceSuggestionTest.java # Suggest a dish: checks, who may remove it, one into the order
+│   ├── service/RestaurantServiceTest.java  # Restaurants, assigning older orders, the restaurants' lists
 │   ├── service/SongServiceTest.java
+│   ├── service/ThanksServiceTest.java      # Say thanks: who thanks whom, once per order, the dashboard card
+│   ├── service/UsualDishServiceTest.java   # "The usual?": most common dish, options, comment, today's menu, copied lists
+│   ├── service/WrappedBuddyTest.java       # Wrapped: lunch buddy, shared dish, who advanced the money, thanks received
 │   ├── service/WrappedVariantTest.java     # Wrapped: top dishes with the variant picked most
 │   └── service/menuimport/                 # Prices, text parser, address check, Claude request, categories in the import
 └── src/main/
@@ -922,17 +1050,20 @@ Yatta-Yam-Yam/
     │   │   ├── OpenDebtInterceptor.java      # The user's open amounts for the navbar badge
     │   │   ├── SecurityConfig.java           # Spring Security configuration
     │   │   ├── WebConfig.java                # Web configuration (e.g. static resources)
-    │   │   ├── WrappedHintAdvice.java        # wrappedYear in January for the Wrapped hint
+    │   │   ├── WrappedHintAdvice.java        # wrappedYear from 15 Dec to 31 Jan for the Wrapped hint
     │   │   └── WrappedPreview.java           # Wrapped preview for testing (?preview=on, per session)
     │   ├── controller/
     │   │   ├── ChatController.java           # Chat of the Symbolics command line (JSON)
     │   │   ├── ContactController.java        # Contact book: list, create, edit, delete
     │   │   ├── ItemCategoryController.java   # Categories of a list: add, change, move, delete, sort items
+    │   │   ├── ItemListAccess.java           # Who may change a menu list (order page: creator, hidden page: everyone) and the way back
+    │   │   ├── ItemListController.java       # Hidden pages /orders/itemlists: overview by restaurant, visibility, restaurant, copy, edit one list
     │   │   ├── LoginController.java          # Cookie login, user flow, /users, /version, /themes, /links
     │   │   ├── MenuAttachmentController.java # Restaurant menu: upload files, links, remove
     │   │   ├── MenuImportController.java     # Menu import: upload/URL, review, add
     │   │   ├── MusicController.java          # Jukebox: hidden page /music, song files, playlist, play count
     │   │   ├── OrderController.java          # Orders, selections, payments, item management
+    │   │   ├── RestaurantController.java     # Restaurants: list, create, edit, delete; hidden page /restaurants/assign
     │   │   └── WrappedController.java        # Year-end review /wrapped
     │   ├── model/
     │   │   ├── AppUser.java                  # User entity
@@ -941,12 +1072,14 @@ Yatta-Yam-Yam/
     │   │   ├── FoodOrder.java                # Order entity (incl. status and location enums)
     │   │   ├── Item.java                     # Single menu item
     │   │   ├── ItemCategory.java             # Category of a list ("Lunch menu") with note and position
-    │   │   ├── ItemList.java                 # Menu list (collection of items)
+    │   │   ├── ItemList.java                 # Menu list (collection of items) of a restaurant
     │   │   ├── ItemOption.java               # Extra (with a base price) or choice (without one) of an item
     │   │   ├── MenuAttachment.java           # Kept restaurant menu: PDF, picture or link
     │   │   ├── MenuSection.java              # Items grouped by category (display, not an entity)
     │   │   ├── OrderNote.java                # A user's note on an order (private or public)
+    │   │   ├── OrderThanks.java              # "Say thanks": who thanked for an order
     │   │   ├── PaymentEvent.java             # Change of a payment status (for "Last transactions")
+    │   │   ├── Restaurant.java               # Restaurant (name, location, contact book entry)
     │   │   ├── SelectionItem.java            # Links UserOrderSelection to Item + picked options + comment + quantity
     │   │   ├── Song.java                     # Song for the jukebox (title, date, play count)
     │   │   ├── UserOrderSelection.java       # User's selection for an order
@@ -961,7 +1094,9 @@ Yatta-Yam-Yam/
     │   │   ├── ItemRepository.java
     │   │   ├── MenuAttachmentRepository.java
     │   │   ├── OrderNoteRepository.java
+    │   │   ├── OrderThanksRepository.java
     │   │   ├── PaymentEventRepository.java
+    │   │   ├── RestaurantRepository.java
     │   │   ├── SelectionItemRepository.java
     │   │   ├── SongRepository.java
     │   │   └── UserOrderSelectionRepository.java
@@ -970,12 +1105,17 @@ Yatta-Yam-Yam/
     │       ├── ChatService.java              # Chat: messages, limits, cleanup, who is online
     │       ├── ContactService.java           # Save contacts (incl. image upload), delete
     │       ├── ItemCategoryService.java      # Categories: add, rename, order, delete, sort items
-    │       ├── MenuAttachmentService.java    # Check and store menu files, links, duplicates
+    │       ├── ItemListCopyService.java      # Copy a list (e.g. for new prices), the old one stays
+    │       ├── MenuAttachmentService.java    # Check and store menu files, links, duplicates, copy them to another list
+    │       ├── MomentService.java            # Milestones, anniversary, "everyone has paid you back"
     │       ├── OrderNoteService.java         # Notes: save, delete, visibility
     │       ├── OrderService.java             # Order logic, cost calculation, payments
     │       ├── PaymentCalculatorService.java # Data for the payment calculator (read-only)
+    │       ├── RestaurantService.java        # Restaurants: save with contact, duplicates, assign older orders, their item lists
     │       ├── SongService.java              # Songs: check and store files, playlist of a link, play count
+    │       ├── ThanksService.java            # Say thanks: who thanks whom, the dashboard card, counts
     │       ├── TransactionService.java       # Data for "Last transactions" (read-only)
+    │       ├── UsualDishService.java         # "The usual?": the usual dish for an open order
     │       ├── WrappedService.java           # Figures for the year-end review
     │       └── menuimport/                   # Menu import
     │           ├── MenuImportService.java    # Flow: source → Claude or text parser → review form → items
@@ -1001,6 +1141,7 @@ Yatta-Yam-Yam/
         │   │   ├── jukebox.css               # Jukebox at the bottom right (?music=…)
         │   │   ├── kaching.css               # Ka-ching! show on confirming a payment (order page only)
         │   │   ├── mario.css                 # Super Mario homage (MAR10 Day, 10 March)
+        │   │   ├── moments.css               # Little moments: thanks button, cards, "The usual?", celebration dialog, confetti
         │   │   ├── money.css                 # Money look (link-only; also switched on by the pay dialogs)
         │   │   ├── muertos.css               # Día de los Muertos look (inert outside the season)
         │   │   ├── pasta.css                 # Pasta look (link-only, no season)
@@ -1025,6 +1166,7 @@ Yatta-Yam-Yam/
         │       ├── jukebox.js                # Jukebox: playlist from ?music=…, kept for the tab, play count
         │       ├── kaching.js                # Ka-ching! on confirming a payment: coin burst, coin heap for cash, PAID stamp
         │       ├── mario.js                  # Mario visitors: pixel chef, broccoli, bird with pizza, brick block
+        │       ├── moments.js                # Little moments: celebrations one after another, closable cards, confetti and hearts
         │       ├── money.js                  # Money visitors: winged banknotes, piggy bank, rolling coin, coin on a line, empty wallet
         │       ├── muertos.js                # Día de los Muertos visitors: monarchs, Catrina, guitar skeleton
         │       ├── music-links.js            # /music: link generator, one song at a time
@@ -1033,13 +1175,14 @@ Yatta-Yam-Yam/
         │       ├── pelmeni.js                # Pelmeni visitors: spoon surfer, dumpling parade, fork
         │       ├── pokemon.js                # Pokémon visitors: made-up pixel lunch monsters, roast chicken, cartridge
         │       ├── pizza.js                  # Pizza visitors: flying pizza, pizza slice, pizzaiolo
+        │       ├── restaurant-select.js      # Restaurant choice in the order form: only the location's, "New restaurant…", duplicate hint
         │       ├── symbolics.js              # Symbolics mode: a working command line with Tab completion
         │       ├── symbolics-apps.js         # Programs of the command line: GREP, TOP, PS, NEOFETCH, VIM, SL, ...
         │       ├── symbolics-chat.js         # The #lunch chat (CHAT, WALL, WHO) and the kitchen bot (TALK)
         │       ├── theme-info.js             # (i) button in the menu bar with notes on the current look
         │       ├── theme.js                  # Light/dark from the OS setting, seasonal looks, Symbolics easter egg
         │       ├── visitors.js               # Visitors: schedule, motions, call words
-        │       ├── wrapped-hint.js           # January: hint for the year-end review at the bottom right
+        │       ├── wrapped-hint.js           # 15 Dec–31 Jan: hint for the year-end review at the bottom right
         │       └── wrapped.js                # Story navigation of the year-end review
         └── templates/                        # Thymeleaf HTML templates
             ├── index.html                    # Name input
@@ -1058,7 +1201,11 @@ Yatta-Yam-Yam/
             ├── menu-import.html              # Menu import: choose source, review result
             ├── contacts.html                 # Contact book (list with location filter)
             ├── contact-edit.html             # Create / edit contact
-            ├── itemlists.html                # Hidden page: all menu lists + visibility toggle
+            ├── restaurants.html              # Restaurants (list with location filter)
+            ├── restaurant-edit.html          # Create / edit restaurant (with contact book entry)
+            ├── restaurant-assign.html        # Hidden page: give older orders their restaurant
+            ├── itemlists.html                # Hidden page: all menu lists by restaurant with their use + visibility toggle, assign a restaurant
+            ├── itemlist-edit.html            # Hidden page: edit one menu list without an order
             ├── links.html                    # Hidden page: overview of all hidden pages and features
             ├── music.html                    # Hidden page: songs for the jukebox and the link generator
             ├── last-transactions.html        # Hidden page: latest markings as paid and take-backs
@@ -1066,13 +1213,15 @@ Yatta-Yam-Yam/
             ├── users.html                    # User statistics
             ├── version.html                  # Version info
             ├── wrapped.html                  # Year-end review "Wrapped" (story slides of one year)
-            ├── wrapped-years.html            # Wrapped: overview of all past years
+            ├── wrapped-years.html            # Wrapped: overview of all years
             └── fragments/
                 ├── item-options.html         # Edit an item's options (name + price per row)
+                ├── list-editor.html          # "Add Item", categories panel, restaurant menu: order page and list page
                 ├── open-debt-badge.html      # Red badge with the open amount next to the name
                 ├── payment-calculator.html   # "Payment calculator" dialog on the dashboard
                 ├── payment-method.html       # Badge for a payment method (PayPal, Wero, Cash)
-                ├── theme.html                # <head> include: theme scripts and styles, the jukebox, in January the Wrapped hint
+                ├── restaurant-select.html    # Restaurant choice (grouped by location, "New restaurant…")
+                ├── theme.html                # <head> include: theme scripts and styles, the jukebox, from 15 Dec to 31 Jan the Wrapped hint
                 └── weekdays.html             # Mon–Sun weekday buttons for items, "Tue only" badge
 ```
 
@@ -1168,7 +1317,7 @@ A hidden third look styled after symbolics.com, the first .com domain ever regis
   - **Help:** `HELP`, `--help`, `-h` and `/?` list the commands; `<command> --help` shows the short help (usage, purpose, other names), `MAN <command>` the manual page in the classic layout – also for commands `HELP` doesn't list. The commands live in a registry (`define()` with usage, purpose, manual text, a row for `HELP`, argument completion, `hidden` for the surprises); Tab completes every command that isn't hidden, your aliases and, for `MAN`, `THEME` and `DIR`, the argument as well.
   - **Shell comforts:** `|` sends one command's output to the next (`HISTORY | GREP OPEN`, `LS -LA | GREP LRWX`, `FORTUNE | COWSAY | LOLCAT`; commands that load data first are waited for). `HISTORY` (`-C` clears), `!!`, `!N`, `!-N`, `!text`; Ctrl+R searches the history backwards (`(REVERSE-I-SEARCH)`), Ctrl+L clears, Ctrl+C cancels the input or a running program (without selected text; with a selection it copies as usual). `ALIAS LL='LS -LA'`, `ALIAS`, `UNALIAS <name>`/`-A`; aliases stay in the browser (`localStorage`, `yy-terminal-aliases`).
   - **Programs** (`static/js/symbolics-apps.js`, through `window.yySymbolics.define()`; nothing new is needed from the server – what they show comes from the page or from pages of the app fetched in the background):
-    - Listed in `HELP`: `GREP <text>` (alias `FIND`; highlights every match with the CSS Custom Highlight API without touching the DOM, Enter on an empty line jumps on, `GREP` alone clears; after `|` it filters lines), `ORDER <place>` (opens "New Order" with the place filled in), `PS` and `TOP`/`HTOP` (the dashboard's orders as processes: PID = order number, %CPU = participants; `TOP` full screen, refreshed every 5 s, Up/Down select, Enter opens, K "kills", Q quits), `OWE` (what you still have to pay, from the list on the start page), `CALC <sum>` (alias `BC`; + - * / % ^ and brackets without `eval`, comma as decimal point; alone it opens the payment calculator), `THEME [LIST|<look>]` (previews a look via `?theme=`), `NEOFETCH` (system information with an ASCII logo).
+    - Listed in `HELP`: `GREP <text>` (alias `FIND`; highlights every match with the CSS Custom Highlight API without touching the DOM, Enter on an empty line jumps on, `GREP` alone clears; after `|` it filters lines), `ORDER <place>` (opens "New Order" with that restaurant picked, or "New restaurant…" with the name filled in), `PS` and `TOP`/`HTOP` (the dashboard's orders as processes: PID = order number, %CPU = participants; `TOP` full screen, refreshed every 5 s, Up/Down select, Enter opens, K "kills", Q quits), `OWE` (what you still have to pay, from the list on the start page), `CALC <sum>` (alias `BC`; + - * / % ^ and brackets without `eval`, comma as decimal point; alone it opens the payment calculator), `THEME [LIST|<look>]` (previews a look via `?theme=`), `NEOFETCH` (system information with an ASCII logo).
     - Hidden, for admins: `VIM`/`VI` (a full-screen editor with normal, insert and command mode; the only ways out are `:q!`, `:wq`, `ZZ`, `ZQ` – or a button on phones; wanderers get hints up to the Stack Overflow quote; `NANO`/`EMACS` open Vim too, with a jab), `SL` (a steam train crosses the screen, Ctrl+C has no effect), `CMATRIX` (matrix rain with "WAKE UP, …"), `REBOOT` (a BIOS boot screen, then the page reloads), `SHUTDOWN` (shuts down to "It's now safe to turn off your computer."), `UPTIME`, `PING <host>` (round trips in minutes, Ctrl+C stops), `KILL`, `RM`, `MAKE` (`make love` → "NOT WAR?", `make coffee` → 418), `SSH`, `FORTUNE`, `COWSAY`, `LOLCAT`, `JUKEBOX` (see [Jukebox](#easter-egg-type-jukebox)), plus `XYZZY` and `HELLO`.
     - Screensaver: after 10 minutes without input (tab visible, no dialog open, not with `prefers-reduced-motion`) the matrix rain comes; any key, mouse or touch movement ends it.
     - Full-screen programs are a layer above everything inside the command line, get the keys (the page and the `symbolics` call word don't) and hand the focus back to the line when they close.
@@ -1212,7 +1361,7 @@ A hidden music corner: songs are uploaded on the hidden page `/music`, and a lin
 - **×** or `?music=off` closes it for the tab, **−** shrinks it to a pill with a small record and the title (a click opens it again).
 - Controls: play/pause, previous (back to the start of the song unless it has just begun), next, seek bar, the song list, mute and volume. The volume is kept per browser (`localStorage`, `yy-jukebox-volume`); on touch screens there is only mute, the device's buttons do the rest. After the last song it goes back to the first and stops; a song that can't be played is skipped while playing. Media keys and the lock screen work through the Media Session API.
 - Songs need both login steps: before that (and on `/login`) the jukebox waits for the next page.
-- Position: fixed at the bottom right, below dialogs (`z-index` 1035). In January it sits above the Wrapped hint; in Symbolics mode above the command line, and it pushes the season hint up (`--yy-jukebox-space`, set from its height via `ResizeObserver`). Not printed.
+- Position: fixed at the bottom right, below dialogs (`z-index` 1035). From 15 December to 31 January it sits above the Wrapped hint; in Symbolics mode above the command line, and it pushes the season hint up (`--yy-jukebox-space`, set from its height via `ResizeObserver`). Not printed.
 
 ### The look
 
@@ -1233,3 +1382,48 @@ A play counts once per song start after 30 seconds of listening, or after 90% of
 ### Files
 
 Songs are stored as `<uuid>.<ext>` under `music/` in the working directory (see [File Uploads](#file-uploads)), the original name only lives on as the title. `/music/{id}/audio` and `/music/{id}/download` deliver them with the type found at upload, range requests (206) for seeking, an ETag (SHA-256) and `Cache-Control: private, max-age=30 days`; a file name pointing outside the folder is never served.
+
+---
+
+## 14. Little moments
+
+Small surprises meant to feel good: rare, earned, and never comparing anyone with others or showing anyone up. Milestones and anniversaries mention no amounts. Every moment can be tried out through a link (see [Trying them out](#trying-them-out)).
+
+### Say thanks
+
+`ThanksService`. Anyone who ate along (`OrderService.isParticipant`) can click "🙏 Say thanks to …" once under "My Summary" from the moment the order is placed (status ORDERED, CLOSED or ARCHIVED; `POST /orders/{id}/thanks`). The thanks go to the creator, who phoned the order through, and, if someone else advanced the money (`OrderService.getPayee`), to that person as well; never to oneself. Whoever did everything themselves doesn't see the button. Right after marking oneself as paid, the button lights up for a moment ("Paid and done. Make their day:"). On a click a few hearts float up, then the form goes off; afterwards it says "You said thanks to …". Under "All Participants" a 🙏 shows next to the names of those who said thanks.
+
+The people thanked find a card "A little thank you" on the dashboard: per order, who said thanks ("Paula, Lea and 3 others say thank you for Pizzeria Roma"), newest first. "💛 Aww, thanks!" closes it (`POST /orders/thanks/seen` sets `AppUser.thanksSeenAt`); later thanks bring it back. If it isn't closed, thanks drop off after 14 days (`ThanksService.CARD_DAYS`). The overview (`/`) counts all thanks received ("Thank-yous received"), Wrapped those of the year.
+
+### The usual?
+
+`UsualDishService`. When someone opens an open item order (not a cost split) they haven't picked anything in yet, a card above the menu offers the dish they had most often from this restaurant (for orders from before restaurants existed: from this list), exactly as they had it, with options and comment. A dish counts once per order; on a tie the one ordered more recently wins. If they had every dish only once, the card asks "Same as last time?" instead of "The usual?".
+
+Only what is on the menu on the order's weekday is offered: the same item, else one with the same name (e.g. after the list was copied for new prices), with every option it had (by id or name); for a required choice exactly one. If the most common dish no longer fits, the next one is offered. "Yes, please" sets quantity, options and comment in the selection form and saves it the normal way (`/orders/{id}/select`, with all checks). The × closes the card for this order (remembered in the browser: `localStorage` `yy-card-usual-<id>`).
+
+### Milestones
+
+`MomentService.celebrateMilestone`. When someone joins an order (first dish saved, a suggested dish put into their own order, or a cost split joined), the server counts how many orders they now take part in (`isParticipant`, any status). If that is the 1st, 10th, 25th, 50th, 100th, 150th, 200th, 250th, 300th, 400th, 500th, 750th or 1000th (after that every 250th) and it hasn't been celebrated yet (`AppUser.milestoneCelebrated`), the order page shows a celebration with confetti: "Your 10th order!", when, with what and where it all started, the favourite dish (if had more than once) and how many different restaurants it has been so far. The first order is just a welcome ("Welcome to the table"). Changing a selection triggers nothing, and taking everything out and putting it back doesn't celebrate again.
+
+### Anniversary
+
+`MomentService.anniversary`. A year (two, three …) after the day someone joined Yatta-Yam-Yam (`AppUser.registeredAt`; for users from before that column: the date of their first order), the dashboard shows a card "One year of Yatta-Yam-Yam!" with confetti and the story so far on the day itself and the six days after it: orders, restaurants, favourite dish, and what it all started with. Someone who joined on 29 February celebrates on the 28th in other years. Someone who has never ordered gets no card. The × closes it for this anniversary (`localStorage` `yy-card-anniversary-<userId>-<date>+<years>`).
+
+### Everyone has paid you back
+
+`MomentService.paidBack`. Once an order is closed (CLOSED) and every participant except the payee has paid (marked by themselves or by the creator), the payee and the creator get a celebration on the order page: "Everyone has paid you back!" (for a creator who didn't advance the money: "Everyone has paid Nik back!") with the amount and the number of people; the creator can archive the order right there. Only if the latest payment (`PaymentEvent` `PAID` or `PAID_BY_OWNER`, `PaymentEventRepository.findLatestAt`) is at most 14 days old, so old orders don't suddenly celebrate, and only once per browser (`localStorage` `yy-moment-paid-back-<id>`).
+
+### Trying them out
+
+On `/links` under "Little moments": `/orders/dashboard?moment=anniversary` shows the anniversary card today (at least one year), `/orders/{id}?moment=milestone` the milestone celebration with the current order count, and `/orders/{id}?moment=paid-back` "everyone has paid you back" with that order's figures, even if not everyone has paid yet. Nothing of it is saved or remembered in the browser, so the real moment still comes.
+
+### Technical notes
+
+`static/js/moments.js` and `static/css/moments.css`, included on the order page and the dashboard:
+
+- **Celebrations** (`[data-yy-moment]`) show one after another once the page has loaded, as a dialog with confetti; the focus stays in the dialog, and Esc, a click outside or the button closes it. `data-yy-moment-once="<key>"` shows a celebration only once per browser (`localStorage` `yy-moment-<key>`).
+- **Cards** (`[data-yy-card="<key>"]`) are rendered hidden and only shown if they haven't been closed in this browser (`localStorage` `yy-card-<key>`); `always` always shows them (preview).
+- **Hearts** float up from the thanks button (`form[data-yy-thanks]` waits 900 ms) and once after sending (`[data-yy-hearts]`); `[data-yy-confetti]` bursts confetti from a card.
+- Confetti and hearts use the Web Animations API in layers that never catch clicks. With `prefers-reduced-motion` nothing flies; cards and dialogs still show.
+
+**Release notes:** "Say thanks" and "The usual?" are described openly; milestones, the anniversary, "everyone has paid you back" and the new Wrapped slides are only hinted at.

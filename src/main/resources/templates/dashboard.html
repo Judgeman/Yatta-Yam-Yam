@@ -9,6 +9,8 @@
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css"/>
     <link rel="stylesheet" th:href="@{/css/style.css}"/>
     <link rel="stylesheet" th:href="@{/css/dashboard.css}"/>
+    <!-- Thanks and anniversary cards (js/moments.js) -->
+    <link rel="stylesheet" th:href="@{/css/moments.css}"/>
     <th:block th:replace="~{fragments/theme :: head}"></th:block>
 </head>
 <body>
@@ -18,6 +20,9 @@
         <a class="navbar-brand fw-bold" th:href="@{/orders/dashboard}">Yatta-Yam-Yam</a>
         <!-- flex-wrap: on narrow phones the buttons move to a second line instead of overflowing -->
         <div class="d-flex align-items-center justify-content-end flex-wrap row-gap-2 gap-3">
+            <a th:href="@{/restaurants}" class="btn btn-outline-light btn-sm" title="Restaurants">
+                <i class="bi bi-shop"></i> Restaurants
+            </a>
             <a th:href="@{/contacts}" class="btn btn-outline-light btn-sm" title="Contacts">
                 <i class="bi bi-person-rolodex"></i> Contacts
             </a>
@@ -39,6 +44,59 @@
 </nav>
 
 <div class="container py-4">
+
+    <!-- Thanks for the user's work (ThanksService): per order who said thanks, until the
+         card is closed, at most two weeks. Closing it counts everything until now as seen. -->
+    <div th:if="${!thanksCard.empty}" class="moment-card thanks-card mb-4" role="status" data-yy-hearts>
+        <div class="moment-card-icon" aria-hidden="true">🙏</div>
+        <div class="moment-card-body">
+            <div class="moment-card-title">A little thank you</div>
+            <ul class="moment-card-list">
+                <li th:each="g : ${thanksCard}">
+                    <strong th:text="${g.namesLabel}">Anna and Ben</strong>
+                    <span th:text="${g.names.size() == 1} ? 'says thank you for' : 'say thank you for'">say thank you for</span>
+                    <a th:href="@{'/orders/' + ${g.order.id}}" th:text="${g.order.title}">Pizza Palace</a>
+                    <span class="text-body-secondary text-nowrap"
+                          th:text="'· ' + ${#temporals.format(g.order.orderDate,'EEE dd MMM')}">· Fri 04 Dec</span>
+                </li>
+            </ul>
+        </div>
+        <form th:action="@{/orders/thanks/seen}" method="post" class="moment-card-actions">
+            <button type="submit" class="btn btn-sm thanks-btn">💛 Aww, thanks!</button>
+        </form>
+    </div>
+
+    <!-- A year (or more) with Yatta-Yam-Yam (MomentService): on the anniversary and the six days
+         after it, until closed in this browser. ?moment=anniversary shows it today, every time ("always"). -->
+    <div th:if="${anniversary != null}" class="moment-card anniversary-card mb-4" hidden data-yy-confetti
+         th:attr="data-yy-card=${anniversaryPreview} ? 'always' : 'anniversary-' + ${user.id} + '-' + ${anniversary.key}"
+         th:with="j=${anniversary.journey}">
+        <div class="moment-card-icon" aria-hidden="true">🎂</div>
+        <div class="moment-card-body">
+            <div class="moment-card-title"
+                 th:text="${anniversary.years == 1} ? 'One year of Yatta-Yam-Yam!' : ${anniversary.years} + ' years of Yatta-Yam-Yam!'">
+                One year of Yatta-Yam-Yam!</div>
+            <p class="mb-1">
+                <th:block th:if="${anniversary.onTheDay}"
+                          th:text="(${anniversary.years == 1} ? 'A year' : ${anniversary.years} + ' years') + ' ago today'">A year ago today</th:block><th:block
+                    th:unless="${anniversary.onTheDay}"
+                    th:text="'On ' + ${#temporals.format(anniversary.since,'dd MMM yyyy')}">On 05 Dec 2025</th:block>
+                <span th:text="${anniversary.sinceFirstOrder} ? 'you ordered along for the first time.' : 'you joined Yatta-Yam-Yam.'">you joined Yatta-Yam-Yam.</span>
+                Thanks for being part of the lunch crew! 💛
+            </p>
+            <p class="mb-0 small text-body-secondary">
+                Since then: <strong th:text="${j.orderCount}">0</strong>
+                <span th:text="${j.orderCount == 1} ? 'order' : 'orders'">orders</span><th:block th:if="${j.placeCount > 1}">
+                from <strong th:text="${j.placeCount}">0</strong> places</th:block><th:block
+                    th:if="${j.favouriteDish != null}">, most often <strong th:text="${j.favouriteDish.name}">Pizza</strong>
+                (<span th:text="${j.favouriteDish.count} + '×'">0×</span>)</th:block>.<th:block
+                    th:if="${j.firstOrder != null and j.firstDish != null}">
+                It all started with <strong th:text="${j.firstDish}">Currywurst</strong> at
+                <span th:text="${j.firstOrder.restaurantName}">Place</span>.</th:block>
+            </p>
+        </div>
+        <button type="button" class="btn-close" data-yy-card-close aria-label="Close" title="Close"></button>
+    </div>
 
     <div class="d-flex justify-content-between align-items-center mb-3">
         <div>
@@ -92,7 +150,10 @@
                         <span class="text-muted small"
                               th:text="${#temporals.format(order.orderDate,'dd MMM yyyy')}">Date</span>
                     </div>
-                    <h5 class="fw-bold mb-1" th:text="${order.placeName}">Place</h5>
+                    <h5 class="fw-bold mb-1" th:text="${order.restaurantName}">Restaurant</h5>
+                    <div th:if="${order.orderName != null}" class="text-primary fw-semibold small mb-1">
+                        <i class="bi bi-bookmark-star"></i> <span th:text="${order.orderName}">Christmas order</span>
+                    </div>
                     <div th:if="${order.splitOrder}" class="mb-1">
                         <span class="badge bg-body-tertiary text-body-emphasis border"><i class="bi bi-people"></i> Cost split</span>
                     </div>
@@ -184,5 +245,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
 <script th:src="@{/js/payment-calculator.js}"></script>
+<script th:src="@{/js/moments.js}"></script>
 </body>
 </html>

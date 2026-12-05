@@ -3,10 +3,15 @@ package com.nameapp.controller;
 import com.nameapp.model.*;
 import com.nameapp.service.AppUserService;
 import com.nameapp.service.ContactService;
+import com.nameapp.service.ItemListCopyService;
+import com.nameapp.service.MomentService;
 import com.nameapp.service.OrderNoteService;
 import com.nameapp.service.OrderService;
 import com.nameapp.service.PaymentCalculatorService;
+import com.nameapp.service.RestaurantService;
+import com.nameapp.service.ThanksService;
 import com.nameapp.service.TransactionService;
+import com.nameapp.service.UsualDishService;
 import com.nameapp.service.menuimport.MenuPrices;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -24,6 +29,7 @@ import tools.jackson.databind.json.JsonMapper;
 import java.math.BigDecimal;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -37,19 +43,33 @@ public class OrderController {
     private final PaymentCalculatorService paymentCalculatorService;
     private final OrderNoteService noteService;
     private final TransactionService transactionService;
+    private final RestaurantService restaurantService;
+    private final ItemListCopyService copyService;
+    private final ItemListAccess listAccess;
     private final JsonMapper jsonMapper;
+    private final ThanksService thanksService;
+    private final MomentService momentService;
+    private final UsualDishService usualDishService;
 
     public OrderController(OrderService orderService, AppUserService userService,
                            ContactService contactService, PaymentCalculatorService paymentCalculatorService,
                            OrderNoteService noteService, TransactionService transactionService,
-                           JsonMapper jsonMapper) {
+                           RestaurantService restaurantService, ItemListCopyService copyService,
+                           ItemListAccess listAccess, JsonMapper jsonMapper, ThanksService thanksService,
+                           MomentService momentService, UsualDishService usualDishService) {
         this.orderService = orderService;
         this.userService = userService;
         this.contactService = contactService;
         this.paymentCalculatorService = paymentCalculatorService;
         this.noteService = noteService;
         this.transactionService = transactionService;
+        this.restaurantService = restaurantService;
+        this.copyService = copyService;
+        this.listAccess = listAccess;
         this.jsonMapper = jsonMapper;
+        this.thanksService = thanksService;
+        this.momentService = momentService;
+        this.usualDishService = usualDishService;
     }
 
     // ── Helper: redirect to home, preserving the intended URL in session ────────
@@ -81,22 +101,25 @@ public class OrderController {
                 .findFirst();
     }
 
-    // ── Helper: item lists and their items may only be changed by the list's creator ──
+    // Value of the restaurant select's "New restaurant…" option (fragments/restaurant-select.html)
+    private static final String NEW_RESTAURANT = "new";
 
-    private Optional<ItemList> ownItemList(Long listId, AppUser user) {
-        return orderService.findItemList(listId)
-                .filter(list -> list.getCreator() != null && list.getCreator().getId().equals(user.getId()));
-    }
-
-    /** The item, if it belongs to the list named in the URL and that list is the user's own. */
-    private Optional<Item> ownItem(Long listId, Long itemId, AppUser user) {
-        return ownItemList(listId, user).flatMap(list -> orderService.findItem(itemId)
-                .filter(item -> item.getItemList() != null && item.getItemList().getId().equals(list.getId())));
-    }
-
-    // Items are managed on the order page; without an order there is no item page to return to
-    private static String backToOrder(Long orderId) {
-        return orderId != null ? "redirect:/orders/" + orderId : "redirect:/orders/dashboard";
+    /**
+     * The restaurant chosen on the order form: an existing one by id, or with "new" the
+     * one named in newRestaurantName at the order's location (created if it isn't there
+     * yet). Null if none was chosen.
+     */
+    private Restaurant chosenRestaurant(String restaurantId, String newRestaurantName, FoodOrder.Location location) {
+        if (restaurantId == null || restaurantId.isBlank()) return null;
+        if (NEW_RESTAURANT.equals(restaurantId.trim())) {
+            if (newRestaurantName == null || newRestaurantName.isBlank()) return null;
+            return restaurantService.findOrCreate(newRestaurantName, location);
+        }
+        try {
+            return restaurantService.find(Long.parseLong(restaurantId.trim())).orElse(null);
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     // Most dishes of one item a participant can pick (same as the quantity field allows)
@@ -131,7 +154,8 @@ public class OrderController {
 
     @GetMapping("/dashboard")
     public String dashboard(HttpServletRequest request, Model model,
-                            @RequestParam(required = false) String location) {
+                            @RequestParam(required = false) String location,
+                            @RequestParam(required = false) String moment) {
         Optional<AppUser> user = currentUser(request);
         if (user.isEmpty()) return redirectToHome(request);
 
@@ -214,7 +238,21 @@ public class OrderController {
         model.addAttribute("noteCounts", noteService.countVisibleNotes(orders, currentUser));
         model.addAttribute("locations", FoodOrder.Location.values());
         model.addAttribute("selectedLocation", location);
+        // Thanks for the user's work they haven't seen yet, and the card on their anniversary
+        // (?moment=anniversary shows it today, to try it out; see /links)
+        model.addAttribute("thanksCard", thanksService.unseenFor(currentUser, LocalDateTime.now()));
+        model.addAttribute("anniversary", "anniversary".equals(moment)
+                ? momentService.anniversaryPreview(currentUser, LocalDate.now())
+                : momentService.anniversary(currentUser, LocalDate.now()));
+        model.addAttribute("anniversaryPreview", "anniversary".equals(moment));
         return "dashboard";
+    }
+
+    /** Closes the thanks card on the dashboard: everything said until now counts as seen. */
+    @PostMapping("/thanks/seen")
+    public String thanksSeen(HttpServletRequest request) {
+        currentUser(request).ifPresent(user -> thanksService.markSeen(user, LocalDateTime.now()));
+        return "redirect:/orders/dashboard";
     }
 
     // ── Payment calculator (dialog on the dashboard, loads its data when opened) ──
@@ -309,29 +347,6 @@ public class OrderController {
         return "archive";
     }
 
-    // ── Item-list visibility admin (hidden page, not linked anywhere) ──────────
-
-    @GetMapping("/itemlists")
-    public String manageItemLists(HttpServletRequest request, Model model) {
-        Optional<AppUser> user = currentUser(request);
-        if (user.isEmpty()) return redirectToHome(request);
-
-        model.addAttribute("user", user.get());
-        model.addAttribute("itemLists", orderService.getAllItemListsNewestFirst());
-        return "itemlists";
-    }
-
-    @PostMapping("/itemlists/{listId}/visibility")
-    public String setItemListVisibility(@PathVariable Long listId,
-                                         @RequestParam(required = false, defaultValue = "false") boolean visible,
-                                         HttpServletRequest request) {
-        Optional<AppUser> user = currentUser(request);
-        if (user.isEmpty()) return "redirect:/";
-
-        orderService.setItemListVisible(listId, visible);
-        return "redirect:/orders/itemlists";
-    }
-
     // ── Create order form ─────────────────────────────────────────────────────
 
     @GetMapping("/create")
@@ -357,8 +372,12 @@ public class OrderController {
         }
 
         model.addAttribute("user", user.get());
+        model.addAttribute("restaurantGroups", restaurantService.getAllByLocation());
+        // The form shows the chosen restaurant's lists (and those without restaurant yet)
         model.addAttribute("itemLists", itemLists);
         model.addAttribute("itemListDayCounts", dayCounts);
+        // A new list can start as a copy of one of the restaurant's lists, hidden ones too
+        model.addAttribute("copySources", orderService.getAllItemListsNewestFirst());
         model.addAttribute("today", LocalDate.now());
         model.addAttribute("locations", FoodOrder.Location.values());
         model.addAttribute("lastPaypalLink", lastOrder.map(FoodOrder::getPaypalLink).orElse(null));
@@ -367,11 +386,15 @@ public class OrderController {
     }
 
     @PostMapping("/create")
-    public String createOrder(@RequestParam String placeName,
+    public String createOrder(@RequestParam(required = false) String restaurantId,
+                              @RequestParam(required = false) String newRestaurantName,
+                              @RequestParam(required = false) String orderName,
                               @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate orderDate,
                               @RequestParam(required = false) Long itemListId,
                               @RequestParam(required = false) String newListName,
                               @RequestParam(required = false, defaultValue = "false") boolean reuseList,
+                              @RequestParam(required = false) Long copyFromListId,
+                              @RequestParam(required = false, defaultValue = "false") boolean hideCopiedList,
                               @RequestParam(required = false) String location,
                               @RequestParam(required = false) String paypalLink,
                               @RequestParam(required = false) String weroLink,
@@ -379,9 +402,32 @@ public class OrderController {
                               @RequestParam(required = false) String orderType,
                               @RequestParam(required = false) BigDecimal splitTotal,
                               @RequestParam(required = false, defaultValue = "false") boolean importMenu,
-                              HttpServletRequest request) {
+                              HttpServletRequest request,
+                              RedirectAttributes redirect) {
         Optional<AppUser> user = currentUser(request);
         if (user.isEmpty()) return "redirect:/";
+
+        FoodOrder.Location loc = null;
+        if (location != null && !location.isBlank()) {
+            try { loc = FoodOrder.Location.valueOf(location.toUpperCase()); } catch (IllegalArgumentException ignored) {}
+        }
+
+        // Every new order is placed at a restaurant (the form doesn't let it through without one)
+        Restaurant restaurant;
+        try {
+            restaurant = chosenRestaurant(restaurantId, newRestaurantName, loc);
+        } catch (RestaurantService.RestaurantException e) {
+            restaurant = null;
+        }
+        if (restaurant == null) {
+            redirect.addFlashAttribute("restaurantError", "Choose a restaurant, or add a new one.");
+            return "redirect:/orders/create";
+        }
+        // The form only offers the location's restaurants
+        if (!restaurant.isAt(loc)) {
+            redirect.addFlashAttribute("restaurantError", wrongLocation(restaurant, loc));
+            return "redirect:/orders/create";
+        }
 
         FoodOrder.OrderType type = FoodOrder.OrderType.ITEMS;
         if (orderType != null && !orderType.isBlank()) {
@@ -389,21 +435,34 @@ public class OrderController {
         }
 
         Long listId = type == FoodOrder.OrderType.SPLIT ? null : itemListId;
+        boolean newList = type == FoodOrder.OrderType.ITEMS && (itemListId == null || itemListId == 0);
 
-        // Create a new item list if requested. The "use this list next time"
-        // checkbox controls whether the new list shows up for future orders.
-        if (type == FoodOrder.OrderType.ITEMS
-                && (itemListId == null || itemListId == 0) && newListName != null && !newListName.isBlank()) {
-            ItemList newList = orderService.createItemList(newListName.trim(), user.get(), reuseList);
-            listId = newList.getId();
+        // A list of the chosen restaurant (or one without restaurant yet); the form only
+        // offers those, so anything else is a stale or tampered form
+        Optional<ItemList> chosenList = newList || listId == null ? Optional.empty() : orderService.findItemList(listId);
+        Optional<ItemList> copySource = newList && copyFromListId != null && copyFromListId > 0
+                ? orderService.findItemList(copyFromListId) : Optional.empty();
+        for (ItemList list : List.of(chosenList, copySource).stream().flatMap(Optional::stream).toList()) {
+            if (!list.fits(restaurant)) {
+                redirect.addFlashAttribute("restaurantError", "\"" + list.getName() + "\" is a list of "
+                        + list.getRestaurant().getName() + ". Choose one of " + restaurant.getName() + "'s lists.");
+                return "redirect:/orders/create";
+            }
         }
 
-        FoodOrder.Location loc = null;
-        if (location != null && !location.isBlank()) {
-            try { loc = FoodOrder.Location.valueOf(location.toUpperCase()); } catch (IllegalArgumentException ignored) {}
+        // Create a new item list if requested, empty or as a copy of one of the restaurant's
+        // lists (e.g. for new prices: the orders with the old list keep the old ones). It is
+        // the restaurant's list. The "use this list next time" checkbox controls whether the
+        // new list shows up for future orders.
+        if (newList && copySource.isPresent()) {
+            ItemList copy = copyService.copy(copySource.get(), newListName, user.get(), restaurant, hideCopiedList);
+            if (!reuseList) orderService.setItemListVisible(copy.getId(), false);
+            listId = copy.getId();
+        } else if (newList && newListName != null && !newListName.isBlank()) {
+            listId = orderService.createItemList(newListName.trim(), user.get(), reuseList, restaurant).getId();
         }
 
-        FoodOrder order = orderService.createOrder(placeName, orderDate, user.get(), listId, loc,
+        FoodOrder order = orderService.createOrder(restaurant, orderName, orderDate, user.get(), listId, loc,
                 paypalLink, weroLink, paidByName, type, splitTotal);
 
         // "Fill the new list from a PDF, photo or website": continue with the menu import
@@ -417,9 +476,12 @@ public class OrderController {
     // ── View order ────────────────────────────────────────────────────────────
 
     @GetMapping("/{id}")
-    public String viewOrder(@PathVariable Long id, HttpServletRequest request, Model model) {
+    public String viewOrder(@PathVariable Long id, HttpServletRequest request, Model model,
+                            @RequestParam(required = false) String moment) {
         Optional<AppUser> user = currentUser(request);
         if (user.isEmpty()) return redirectToHome(request);
+        // ?moment=milestone or ?moment=paid-back: show that celebration now, to try it out (see /links)
+        if (moment != null) model.addAttribute("momentPreview", moment);
         return buildOrderDetailModel(id, user.get(), model, false);
     }
 
@@ -447,15 +509,22 @@ public class OrderController {
 
         model.addAttribute("user", user.get());
         model.addAttribute("order", order);
+        model.addAttribute("restaurantGroups", restaurantService.getAllByLocation());
+        // Orders from before restaurants existed: the restaurant that matches the place typed in
+        Restaurant restaurant = order.getRestaurant() != null ? order.getRestaurant()
+                : restaurantService.suggestFor(order).orElse(null);
+        model.addAttribute("selectedRestaurantId", restaurant != null ? restaurant.getId() : null);
+        if (order.getRestaurant() == null) model.addAttribute("newRestaurantName", order.getPlaceName());
         model.addAttribute("dayPicks", dayPicks);
-        model.addAttribute("itemLists", orderService.getItemListsForUser(user.get()));
         model.addAttribute("locations", FoodOrder.Location.values());
         return "order-edit";
     }
 
     @PostMapping("/{id}/edit")
     public String editOrder(@PathVariable Long id,
-                            @RequestParam String placeName,
+                            @RequestParam(required = false) String restaurantId,
+                            @RequestParam(required = false) String newRestaurantName,
+                            @RequestParam(required = false) String orderName,
                             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate orderDate,
                             @RequestParam(required = false) BigDecimal tipAmount,
                             @RequestParam(required = false) String paypalLink,
@@ -463,7 +532,7 @@ public class OrderController {
                             @RequestParam(required = false) String location,
                             @RequestParam(required = false) String paidByName,
                             @RequestParam(required = false) BigDecimal splitTotal,
-                            HttpServletRequest request) {
+                            HttpServletRequest request, RedirectAttributes redirect) {
         Optional<AppUser> user = currentUser(request);
         if (user.isEmpty()) return "redirect:/";
 
@@ -472,14 +541,55 @@ public class OrderController {
             try { loc = FoodOrder.Location.valueOf(location.toUpperCase()); } catch (IllegalArgumentException ignored) {}
         }
 
-        final FoodOrder.Location finalLoc = loc;
-        orderService.findOrder(id).ifPresent(order -> {
-            if (order.getCreator().getId().equals(user.get().getId())) {
-                orderService.updateOrder(id, placeName, orderDate, tipAmount, paypalLink, weroLink, finalLoc,
-                        paidByName, splitTotal);
-            }
-        });
+        Optional<FoodOrder> found = orderService.findOrder(id);
+        if (found.isEmpty() || !found.get().getCreator().getId().equals(user.get().getId())) {
+            return "redirect:/orders/" + id;
+        }
+        FoodOrder order = found.get();
+        Restaurant restaurant;
+        try {
+            restaurant = chosenRestaurant(restaurantId, newRestaurantName, loc != null ? loc : order.getLocation());
+        } catch (RestaurantService.RestaurantException e) {
+            restaurant = null;   // keeps the current one
+        }
+        Restaurant before = order.getRestaurant();
+        boolean restaurantChanged = restaurant != null && (before == null || !before.getId().equals(restaurant.getId()));
+
+        // A restaurant of another location: the form doesn't offer one. Older orders that
+        // were like that already can still be edited as long as both stay as they are.
+        Restaurant after = restaurant != null ? restaurant : before;
+        if (after != null && !after.isAt(loc) && (restaurantChanged || loc != order.getLocation())) {
+            redirect.addFlashAttribute("restaurantError", wrongLocation(after, loc));
+            return "redirect:/orders/" + id + "/edit";
+        }
+
+        orderService.updateOrder(id, restaurant, orderName, orderDate, tipAmount, paypalLink, weroLink,
+                loc, paidByName, splitTotal);
+        if (restaurantChanged) moveListAlong(order, restaurant, redirect);
         return "redirect:/orders/" + id;
+    }
+
+    private static String wrongLocation(Restaurant restaurant, FoodOrder.Location location) {
+        return restaurant.getName() + " is in " + restaurant.getLocationName() + ". Choose a restaurant in "
+                + Restaurant.locationName(location) + ", or add a new one there.";
+    }
+
+    /**
+     * The order moved to another restaurant: its list goes with it if no other restaurant's
+     * orders use it (see RestaurantService.moveListAlong); otherwise it stays, and the
+     * order page says so. Lists without restaurant are assigned by hand.
+     */
+    private void moveListAlong(FoodOrder order, Restaurant restaurant, RedirectAttributes redirect) {
+        ItemList list = order.getItemList();
+        if (list == null || list.getRestaurant() == null || list.isOf(restaurant)) return;
+        String from = list.getRestaurant().getName();
+        if (restaurantService.moveListAlong(list)) {
+            redirect.addFlashAttribute("listNotice", "The item list \"" + list.getName()
+                    + "\" moved along to " + restaurant.getName() + ".");
+        } else {
+            redirect.addFlashAttribute("listWarning", "The item list \"" + list.getName() + "\" stays with "
+                    + from + ", because other orders there use it too.");
+        }
     }
 
     // ── Close / Archive / Reopen ──────────────────────────────────────────────
@@ -543,7 +653,7 @@ public class OrderController {
         }
 
         // Save tip / total, links and payer before closing
-        orderService.updateOrder(order.getId(), order.getPlaceName(), order.getOrderDate(),
+        orderService.updateOrder(order.getId(), order.getRestaurant(), order.getPlaceName(), order.getOrderDate(),
                 tip, paypalLink, weroLink, order.getLocation(), paidByName, splitTotal);
         orderService.closeOrder(id);
         return "redirect:/orders/" + id;
@@ -569,7 +679,8 @@ public class OrderController {
         return "redirect:/orders/" + id;
     }
 
-    // ── Manage items in item list (on the order page) ─────────────────────────
+    // ── Manage items in item list (on the order page or the hidden list page) ──
+    // Who may change a list and where the edit goes back to: see ItemListAccess
 
     @PostMapping("/itemlist/{listId}/items/add")
     public String addItem(@PathVariable Long listId,
@@ -586,7 +697,7 @@ public class OrderController {
         Optional<AppUser> user = currentUser(request);
         if (user.isEmpty()) return "redirect:/";
 
-        if (ownItemList(listId, user.get()).isPresent()) {
+        if (listAccess.editableList(listId, user.get(), orderId).isPresent()) {
             try {
                 orderService.addItem(listId, name, price, description, days, categoryId, optionInputs(request),
                         imageUrl, imageFile);
@@ -594,7 +705,7 @@ public class OrderController {
                 redirect.addFlashAttribute("itemError", "\"" + name.trim() + "\" was not added: " + e.getMessage());
             }
         }
-        return backToOrder(orderId);
+        return ItemListAccess.back(listId, orderId);
     }
 
     @PostMapping("/itemlist/{listId}/items/{itemId}/delete")
@@ -602,14 +713,15 @@ public class OrderController {
                              @PathVariable Long itemId,
                              @RequestParam(required = false) Long orderId,
                              HttpServletRequest request,
-                             Model model) {
+                             Model model,
+                             RedirectAttributes redirect) {
         Optional<AppUser> user = currentUser(request);
         if (user.isEmpty()) return "redirect:/";
 
         boolean deleteFailed = false;
 
         try {
-            if (ownItem(listId, itemId, user.get()).isPresent()) {
+            if (listAccess.editableItem(listId, itemId, user.get(), orderId).isPresent()) {
                 orderService.deleteItem(itemId);
             }
         } catch (IllegalStateException e) {
@@ -620,8 +732,11 @@ public class OrderController {
             model.addAttribute("deleteError", true);
             return buildOrderDetailModel(orderId, user.get(), model, false);
         }
+        if (deleteFailed) {
+            redirect.addFlashAttribute("itemError", "The item was not deleted: someone has already ordered it.");
+        }
 
-        return backToOrder(orderId);
+        return ItemListAccess.back(listId, orderId);
     }
 
     // ── Save user selection ───────────────────────────────────────────────────
@@ -631,7 +746,8 @@ public class OrderController {
                                 @RequestParam MultiValueMap<String, String> params,
                                 @RequestParam(required = false) String confirmedOrdered,
                                 HttpServletRequest request,
-                                Model model) {
+                                Model model,
+                                RedirectAttributes redirect) {
         Optional<AppUser> user = currentUser(request);
         if (user.isEmpty()) return "redirect:/";
 
@@ -648,8 +764,33 @@ public class OrderController {
             return buildOrderDetailModel(id, user.get(), model, true);
         }
 
-        // qty_<item> = number of dishes; for dish n (0-based) opt_<item>_<n> = option(s)
-        // picked for it and comment_<item>_<n> = its comment, e.g. "no onions"
+        boolean wasParticipant = orderService.takesPart(order, user.get());
+        try {
+            orderService.saveSelection(id, user.get(), dishesOf(params));
+        } catch (OrderService.InvalidSelectionException e) {
+            model.addAttribute("selectionError", e.getMessage());
+            return buildOrderDetailModel(id, user.get(), model, false);
+        }
+        celebrateIfJoined(order, user.get(), wasParticipant, redirect);
+        return "redirect:/orders/" + id;
+    }
+
+    /**
+     * After someone joined an order (their first dish in it, or a cost split): if that
+     * is their 10th (25th, 50th, …) order, the next page celebrates it.
+     */
+    private void celebrateIfJoined(FoodOrder order, AppUser user, boolean wasParticipant,
+                                   RedirectAttributes redirect) {
+        if (wasParticipant || !orderService.takesPart(order, user)) return;
+        int milestone = momentService.celebrateMilestone(user);
+        if (milestone > 0) redirect.addFlashAttribute("milestone", milestone);
+    }
+
+    /**
+     * The dishes of the selection form: qty_<item> = number of dishes; for dish n (0-based)
+     * opt_<item>_<n> = option(s) picked for it and comment_<item>_<n> = its comment, e.g. "no onions".
+     */
+    private static Map<Long, List<OrderService.Dish>> dishesOf(MultiValueMap<String, String> params) {
         Map<Long, List<OrderService.Dish>> units = new LinkedHashMap<>();
         for (String key : params.keySet()) {
             if (!key.startsWith("qty_")) continue;
@@ -671,23 +812,144 @@ public class OrderController {
             }
             if (!dishes.isEmpty()) units.put(itemId, dishes);
         }
+        return units;
+    }
+
+    // ── Suggest a dish: anyone puts a dish the list is missing on it ──────────
+
+    /**
+     * "Suggest a dish" while the order is open. The dialog sends along what is picked on
+     * the page right now (carrySelection), which is saved first, so picks not saved yet
+     * aren't lost when the page reloads. With addToOrder one of the new dish goes into
+     * the user's order.
+     */
+    @PostMapping("/{id}/suggest")
+    public String suggestItem(@PathVariable Long id,
+                              @RequestParam MultiValueMap<String, String> params,
+                              HttpServletRequest request,
+                              RedirectAttributes redirect) {
+        Optional<AppUser> user = currentUser(request);
+        if (user.isEmpty()) return "redirect:/";
+        Optional<FoodOrder> orderOpt = orderService.findOrder(id);
+        if (orderOpt.isEmpty()) return "redirect:/orders/dashboard";
+        FoodOrder order = orderOpt.get();
+        if (order.isSplitOrder() || order.getItemList() == null) return "redirect:/orders/" + id;
+        if (order.getStatus() != FoodOrder.OrderStatus.OPEN) {
+            redirect.addFlashAttribute("itemError", "The order is no longer open, so no dishes can be suggested.");
+            return "redirect:/orders/" + id;
+        }
+
+        boolean wasParticipant = orderService.takesPart(order, user.get());
+        if (params.containsKey("carrySelection")) {
+            try {
+                orderService.saveSelection(id, user.get(), dishesOf(params));
+            } catch (OrderService.InvalidSelectionException e) {
+                // The dialog checks this before sending; keep what was saved before
+                redirect.addFlashAttribute("selectionWarning", e.getMessage());
+            }
+        }
+
+        String name = params.getFirst("suggestName");
+        boolean addToOrder = params.containsKey("suggestAddToOrder");
+        Item item;
         try {
-            orderService.saveSelection(id, user.get(), units);
-        } catch (OrderService.InvalidSelectionException e) {
-            model.addAttribute("selectionError", e.getMessage());
-            return buildOrderDetailModel(id, user.get(), model, false);
+            item = orderService.suggestItem(order, user.get(), name,
+                    MenuPrices.parse(params.getFirst("suggestPrice")),
+                    params.getFirst("suggestDescription"), parseId(params.getFirst("suggestCategoryId")));
+        } catch (OrderService.InvalidItemException e) {
+            // Open the dialog again with what was entered
+            Map<String, String> entered = new HashMap<>();
+            entered.put("name", name);
+            entered.put("price", params.getFirst("suggestPrice"));
+            entered.put("description", params.getFirst("suggestDescription"));
+            entered.put("categoryId", params.getFirst("suggestCategoryId"));
+            entered.put("addToOrder", String.valueOf(addToOrder));
+            redirect.addFlashAttribute("suggestionError", e.getMessage());
+            redirect.addFlashAttribute("suggestionForm", entered);
+            return "redirect:/orders/" + id;
+        }
+
+        if (addToOrder) orderService.addDish(order, user.get(), item);
+        celebrateIfJoined(order, user.get(), wasParticipant, redirect);
+        redirect.addFlashAttribute("suggestionNotice", "\"" + item.getName() + "\" is on the menu now."
+                + (addToOrder ? " One is in your order." : " Pick it like any other dish."));
+        return "redirect:/orders/" + id + "#item-" + item.getId();
+    }
+
+    /**
+     * Takes a suggested dish off the list again: the order's creator or whoever suggested it.
+     * Their own picks of it in this order go with it; picked by anyone else, it stays.
+     */
+    @PostMapping("/{id}/suggestions/{itemId}/delete")
+    public String removeSuggestion(@PathVariable Long id,
+                                   @PathVariable Long itemId,
+                                   HttpServletRequest request,
+                                   RedirectAttributes redirect) {
+        Optional<AppUser> user = currentUser(request);
+        if (user.isEmpty()) return "redirect:/";
+        Optional<FoodOrder> order = orderService.findOrder(id);
+        if (order.isEmpty()) return "redirect:/orders/dashboard";
+
+        Optional<Item> item = orderService.findItem(itemId);
+        if (item.isPresent() && OrderService.mayRemoveSuggestion(item.get(), order.get(), user.get())) {
+            String name = item.get().getName();
+            try {
+                orderService.removeSuggestion(item.get(), order.get(), user.get());
+                redirect.addFlashAttribute("suggestionNotice", "\"" + name + "\" was taken off the menu.");
+            } catch (IllegalStateException e) {
+                redirect.addFlashAttribute("itemError", "\"" + name + "\" can't be taken off the menu: "
+                        + e.getMessage());
+            }
         }
         return "redirect:/orders/" + id;
+    }
+
+    /** The list's creator keeps a suggested dish as one of the list's own items. */
+    @PostMapping("/itemlist/{listId}/items/{itemId}/accept")
+    public String acceptSuggestion(@PathVariable Long listId,
+                                   @PathVariable Long itemId,
+                                   @RequestParam(required = false) Long orderId,
+                                   HttpServletRequest request) {
+        Optional<AppUser> user = currentUser(request);
+        if (user.isEmpty()) return "redirect:/";
+        listAccess.editableItem(listId, itemId, user.get(), orderId)
+                .ifPresent(item -> orderService.acceptSuggestion(item.getId()));
+        return ItemListAccess.back(listId, orderId, "item-" + itemId);
+    }
+
+    private static Long parseId(String value) {
+        if (value == null || value.isBlank()) return null;
+        try {
+            return Long.parseLong(value.trim());
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     // ── Split orders: join / leave ────────────────────────────────────────────
 
     @PostMapping("/{id}/join")
-    public String joinSplitOrder(@PathVariable Long id, HttpServletRequest request) {
+    public String joinSplitOrder(@PathVariable Long id, HttpServletRequest request, RedirectAttributes redirect) {
         Optional<AppUser> user = currentUser(request);
         if (user.isEmpty()) return "redirect:/";
+        Optional<FoodOrder> order = orderService.findOrder(id);
+        if (order.isEmpty()) return "redirect:/orders/dashboard";
+        boolean wasParticipant = orderService.takesPart(order.get(), user.get());
         orderService.joinSplitOrder(id, user.get());
+        celebrateIfJoined(order.get(), user.get(), wasParticipant, redirect);
         return "redirect:/orders/" + id;
+    }
+
+    // ── Say thanks to the people who did the work ─────────────────────────────
+
+    @PostMapping("/{id}/thanks")
+    public String sayThanks(@PathVariable Long id, HttpServletRequest request, RedirectAttributes redirect) {
+        Optional<AppUser> user = currentUser(request);
+        if (user.isEmpty()) return "redirect:/";
+        Optional<FoodOrder> order = orderService.findOrder(id);
+        if (order.isEmpty()) return "redirect:/orders/dashboard";
+        if (thanksService.thank(order.get(), user.get())) redirect.addFlashAttribute("thanksSent", true);
+        return "redirect:/orders/" + id + "#my-summary";
     }
 
     @PostMapping("/{id}/leave")
@@ -723,12 +985,15 @@ public class OrderController {
         return "redirect:/orders/" + id + "#notes";
     }
 
-    // Phone book shown in the call dialog: contacts at the order's location come first
+    // Phone book shown in the call dialog: the restaurant's own entry first, then the
+    // contacts at the order's location
     private List<Contact> contactsForPhoneLookup(FoodOrder order) {
         List<Contact> contacts = new ArrayList<>(contactService.getAllContacts());
-        if (order.getLocation() != null) {
-            contacts.sort(Comparator.comparing((Contact c) -> c.getLocation() != order.getLocation()));
-        }
+        Long restaurantContactId = order.getRestaurant() != null && order.getRestaurant().getContact() != null
+                ? order.getRestaurant().getContact().getId() : null;
+        contacts.sort(Comparator
+                .comparing((Contact c) -> !c.getId().equals(restaurantContactId))
+                .thenComparing(c -> order.getLocation() != null && c.getLocation() != order.getLocation()));
         return contacts;
     }
 
@@ -867,9 +1132,22 @@ public class OrderController {
         // of the categories, so the list on the phone follows the menu
         model.addAttribute("phoneOrderLines", OrderService.getOrderLines(listItems, selections));
         model.addAttribute("isOwner", order.getCreator().getId().equals(currentUser.getId()));
-        // Items and the menu files belong to the list, which can be someone else's (lists are reused)
-        model.addAttribute("isListOwner", order.getItemList() != null && order.getItemList().getCreator() != null
-                && order.getItemList().getCreator().getId().equals(currentUser.getId()));
+        // Items and the menu files belong to the list, which can be someone else's (lists are reused).
+        // They are edited while the order is being put together; a closed or archived order only
+        // shows what was ordered (its day's menu is gone), so the list is maintained on an active order.
+        boolean listOwner = order.getItemList() != null && ItemListAccess.isCreator(order.getItemList(), currentUser);
+        boolean orderActive = order.getStatus() == FoodOrder.OrderStatus.OPEN
+                || order.getStatus() == FoodOrder.OrderStatus.ORDERED;
+        model.addAttribute("canEditList", listOwner && orderActive);
+        // Everyone else may put a dish the list is missing on it while the order is open
+        model.addAttribute("canSuggest", !order.isSplitOrder() && order.getItemList() != null && !listOwner
+                && order.getStatus() == FoodOrder.OrderStatus.OPEN);
+        model.addAttribute("suggestionMaxName", OrderService.SUGGESTION_MAX_NAME_LENGTH);
+        // Suggested dishes the current user may take off the list again (the list's creator may delete any item)
+        model.addAttribute("removableSuggestionIds", listItems.stream()
+                .filter(item -> OrderService.mayRemoveSuggestion(item, order, currentUser))
+                .map(Item::getId)
+                .collect(Collectors.toSet()));
         model.addAttribute("unpaidCount", unpaidCount);
         model.addAttribute("unpaidAmount", unpaidAmount);
         model.addAttribute("paymentMethods", UserOrderSelection.PaymentMethod.values());
@@ -878,6 +1156,33 @@ public class OrderController {
         model.addAttribute("notes", noteService.getVisibleNotes(order, currentUser));
         model.addAttribute("myNote", noteService.findNote(order, currentUser).orElse(null));
         model.addAttribute("noteMaxLength", OrderNote.MAX_LENGTH);
+
+        // Saying thanks to the creator (and whoever advanced the money); 🙏 next to everyone who did
+        boolean mayThank = thanksService.mayThank(order, mySelection.orElse(null), currentUser);
+        model.addAttribute("mayThank", mayThank);
+        model.addAttribute("hasThanked", mayThank && thanksService.hasThanked(order, currentUser));
+        model.addAttribute("thankRecipients", ThanksService.namesLabel(ThanksService.recipientsFor(order, currentUser)));
+        model.addAttribute("thankerIds", thanksService.thankerIds(order));
+
+        // Little celebrations: a milestone right after joining (flash attribute from saving),
+        // and everyone having paid back the creator or whoever advanced the money
+        Object preview = model.getAttribute("momentPreview");
+        Object milestone = model.getAttribute("milestone");
+        if ("milestone".equals(preview)) {
+            milestone = Math.max(1, momentService.journey(currentUser).getOrderCount());
+        }
+        if (milestone instanceof Integer count) {
+            model.addAttribute("milestoneMoment", momentService.milestone(currentUser, count));
+        }
+        model.addAttribute("paidBack", "paid-back".equals(preview)
+                ? momentService.paidBackPreview(order, selections, currentUser)
+                : momentService.paidBack(order, selections, currentUser, LocalDateTime.now()));
+        model.addAttribute("momentPreviewOn", preview != null);
+
+        // "The usual?" for someone who hasn't picked anything yet
+        boolean nothingPicked = mySelection.map(sel -> sel.getItems().isEmpty()).orElse(true);
+        model.addAttribute("usual", nothingPicked && !order.isSplitOrder()
+                ? usualDishService.findUsual(order, currentUser, menuItems) : null);
         return "order-detail";
     }
 
@@ -887,13 +1192,16 @@ public class OrderController {
     public String markPaid(@PathVariable Long selId,
                            @RequestParam String method,
                            @RequestParam Long orderId,
-                           HttpServletRequest request) {
+                           HttpServletRequest request,
+                           RedirectAttributes redirect) {
         Optional<AppUser> user = currentUser(request);
         if (user.isEmpty()) return "redirect:/";
 
         orderService.findSelection(selId).ifPresent(sel -> {
             if (sel.getUser().getId().equals(user.get().getId())) {
                 orderService.markSelfPaid(selId, UserOrderSelection.PaymentMethod.valueOf(method));
+                // Right after paying is the moment to say thanks: the button lights up
+                redirect.addFlashAttribute("justPaid", true);
             }
         });
         return "redirect:/orders/" + orderId;
@@ -945,8 +1253,8 @@ public class OrderController {
         Optional<AppUser> user = currentUser(request);
         if (user.isEmpty()) return "redirect:/";
 
-        Optional<Item> itemOpt = ownItem(listId, itemId, user.get());
-        if (itemOpt.isEmpty()) return backToOrder(orderId);
+        Optional<Item> itemOpt = listAccess.editableItem(listId, itemId, user.get(), orderId);
+        if (itemOpt.isEmpty()) return ItemListAccess.back(listId, orderId);
 
         Item item = itemOpt.get();
         model.addAttribute("user", user.get());
@@ -981,7 +1289,7 @@ public class OrderController {
         Optional<AppUser> user = currentUser(request);
         if (user.isEmpty()) return "redirect:/";
 
-        if (ownItem(listId, itemId, user.get()).isPresent()) {
+        if (listAccess.editableItem(listId, itemId, user.get(), orderId).isPresent()) {
             try {
                 orderService.updateItem(itemId, name, price, description, days, categoryId, optionInputs(request),
                         imageUrl, imageFile, priceChangeConfirmed);
@@ -991,7 +1299,7 @@ public class OrderController {
                         + (orderId != null ? "?orderId=" + orderId : "");
             }
         }
-        return backToOrder(orderId);
+        return ItemListAccess.back(listId, orderId);
     }
 
     @PostMapping("/itemlist/{listId}/rename")
@@ -1002,8 +1310,8 @@ public class OrderController {
         Optional<AppUser> user = currentUser(request);
         if (user.isEmpty()) return "redirect:/";
 
-        ownItemList(listId, user.get()).ifPresent(list -> orderService.renameItemList(listId, name));
-        return backToOrder(orderId);
+        listAccess.editableList(listId, user.get(), orderId).ifPresent(list -> orderService.renameItemList(listId, name));
+        return ItemListAccess.back(listId, orderId);
     }
 
     @PostMapping("/{id}/mark-ordered")

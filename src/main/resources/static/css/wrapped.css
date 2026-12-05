@@ -233,7 +233,7 @@
     letter-spacing: -0.04em;
     color: var(--wr-accent);
 }
-/* Test preview of the running year (WrappedPreview) */
+/* The running year (from 15 December, or in the test preview): "orders so far" */
 .wr-pill {
     display: inline-block;
     margin-top: 10px;
@@ -657,4 +657,10 @@
     color: var(--yy-accent-text);
     font-weight: 700;
     white-space: nowrap;
+}
+
+/* ── A list without places (the people who advanced the money: no ranking) ── */
+.wr-ranks-plain li::before {
+    content: "💛";
+    min-width: 28px;
 }

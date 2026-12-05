@@ -129,7 +129,7 @@ public class PaymentCalculatorService {
             FoodOrder order = sel.getOrder();
             this.id = sel.getId();
             this.orderId = order.getId();
-            this.place = order.getPlaceName();
+            this.place = order.getTitle();
             this.orderDate = order.getOrderDate().toString();
             this.status = order.getStatus().name();
             this.owner = order.getCreator().getName();
@@ -172,7 +172,7 @@ public class PaymentCalculatorService {
 
         Debt(OrderService.OpenDebt debt) {
             this.orderId = debt.getOrder().getId();
-            this.place = debt.getOrder().getPlaceName();
+            this.place = debt.getOrder().getTitle();
             this.orderDate = debt.getOrder().getOrderDate().toString();
             this.payee = debt.getPayee();
             this.amountCents = toCents(debt.getAmount());
@@ -197,7 +197,7 @@ public class PaymentCalculatorService {
         OwedToMe(UserOrderSelection sel, BigDecimal amount) {
             this.id = sel.getId();
             this.orderId = sel.getOrder().getId();
-            this.place = sel.getOrder().getPlaceName();
+            this.place = sel.getOrder().getTitle();
             this.orderDate = sel.getOrder().getOrderDate().toString();
             this.debtor = sel.getUser().getName();
             this.amountCents = toCents(amount);

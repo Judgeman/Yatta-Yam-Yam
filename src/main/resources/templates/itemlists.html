@@ -31,9 +31,24 @@
     </div>
 
     <p class="text-muted small mb-3">
+        Open a list to edit it without an order: its name, restaurant, items, categories and the
+        restaurant's menu, or to copy it when the prices change. Any list can be edited here, not only your own.
         Hidden lists are not offered when creating a new order. Use the toggle to
-        hide lists that were created by mistake, or to bring them back.
+        hide lists that were created by mistake or replaced by a copy, or to bring them back.
     </p>
+
+    <div th:if="${listMessage != null}" class="alert alert-success py-2" role="status">
+        <i class="bi bi-check-circle"></i> <span th:text="${listMessage}">Done.</span>
+    </div>
+    <div th:if="${listError != null}" class="alert alert-danger py-2" role="alert">
+        <i class="bi bi-exclamation-triangle"></i> <span th:text="${listError}">Error</span>
+    </div>
+    <div th:if="${unassignedCount > 0}" class="alert alert-warning py-2" role="note">
+        <i class="bi bi-shop"></i>
+        <span th:text="${unassignedCount == 1} ? '1 list has no restaurant yet.' : ${unassignedCount} + ' lists have no restaurant yet.'">2 lists have no restaurant yet.</span>
+        Until they get one, they are offered for every restaurant on the "New Order" form.
+        Where all of a list's orders were at the same restaurant, that one is already chosen.
+    </div>
 
     <div class="card shadow-sm">
         <div class="table-responsive">
@@ -43,14 +58,41 @@
                     <th>List</th>
                     <th>Creator</th>
                     <th class="text-center">Items</th>
+                    <th class="text-center d-none d-md-table-cell">Categories</th>
+                    <th class="text-center d-none d-md-table-cell" title="Files and links of the restaurant's menu">Menu</th>
+                    <th class="d-none d-sm-table-cell">Used</th>
                     <th class="text-center">Visible</th>
+                    <th><span class="visually-hidden">Edit</span></th>
                 </tr>
                 </thead>
-                <tbody>
-                <tr th:each="list : ${itemLists}" th:classappend="${!list.visible} ? 'table-secondary'">
+                <tbody th:each="group : ${groups}">
+                <tr class="list-group-heading">
+                    <th colspan="8" class="table-light">
+                        <th:block th:if="${group.restaurant == null}">
+                            <i class="bi bi-question-circle"></i> No restaurant yet
+                        </th:block>
+                        <th:block th:if="${group.restaurant != null}">
+                            <i class="bi bi-shop"></i> <span th:text="${group.restaurant.name}">Pizza Palace</span>
+                            <span th:if="${group.restaurant.location != null}" class="text-muted fw-normal small ms-1"
+                                  th:text="${group.restaurant.locationName}">Kassel</span>
+                        </th:block>
+                    </th>
+                </tr>
+                <tr th:each="list : ${group.lists}" th:classappend="${!list.visible} ? 'table-secondary'"
+                    th:with="used=${usage.getOrDefault(list.id, noUsage)}">
                     <td>
-                        <span class="fw-semibold" th:text="${list.name}">List name</span>
+                        <a class="fw-semibold" th:href="@{'/orders/itemlists/' + ${list.id}}" th:text="${list.name}">List name</a>
                         <span class="badge bg-secondary ms-2" th:if="${!list.visible}">hidden</span>
+                        <!-- Lists without restaurant: give them theirs, suggested from their orders -->
+                        <form th:if="${list.restaurant == null}" th:action="@{'/orders/itemlists/' + ${list.id} + '/restaurant'}"
+                              method="post" class="d-flex gap-2 mt-2" style="max-width: 360px;">
+                            <select name="restaurantId" class="form-select form-select-sm" required
+                                    th:attr="aria-label=${'Restaurant of ' + list.name}">
+                                <option value="" th:selected="${suggestions[list.id] == null}" disabled>Restaurant…</option>
+                                <th:block th:replace="~{fragments/restaurant-select :: options(${restaurantGroups}, ${suggestions[list.id]})}"></th:block>
+                            </select>
+                            <button type="submit" class="btn btn-sm btn-primary text-nowrap">Assign</button>
+                        </form>
                     </td>
                     <td class="text-muted">
                         <span th:if="${list.creator != null}" th:text="${list.creator.name}">-</span>
@@ -59,19 +101,37 @@
                     <td class="text-center">
                         <span class="badge bg-primary rounded-pill" th:text="${list.items.size()}">0</span>
                     </td>
+                    <td class="text-center text-muted d-none d-md-table-cell" th:text="${list.categories.size()}">0</td>
+                    <td class="text-center text-muted d-none d-md-table-cell" th:text="${list.attachments.size()}">0</td>
+                    <td class="text-muted small d-none d-sm-table-cell">
+                        <span th:if="${used.orders == 0}">never</span>
+                        <th:block th:if="${used.orders > 0}">
+                            <span th:text="${used.orders == 1} ? '1 order' : ${used.orders} + ' orders'">3 orders</span>,
+                            last <span class="text-nowrap" th:text="${#temporals.format(used.lastOrderDate, 'dd MMM yyyy')}">01 Dec 2026</span>
+                        </th:block>
+                    </td>
                     <td class="text-center">
                         <form th:action="@{'/orders/itemlists/' + ${list.id} + '/visibility'}" method="post">
                             <div class="form-check form-switch d-inline-flex justify-content-center m-0">
                                 <input class="form-check-input" type="checkbox" role="switch"
                                        name="visible" value="true"
                                        th:checked="${list.visible}"
+                                       th:attr="aria-label=${'Offer ' + list.name + ' when creating an order'}"
                                        onchange="this.form.submit()"/>
                             </div>
                         </form>
                     </td>
+                    <td class="text-end">
+                        <a th:href="@{'/orders/itemlists/' + ${list.id}}" class="btn btn-outline-secondary btn-sm py-0"
+                           title="Edit" th:attr="aria-label=${'Edit ' + list.name}">
+                            <i class="bi bi-pencil"></i>
+                        </a>
+                    </td>
                 </tr>
-                <tr th:if="${itemLists.empty}">
-                    <td colspan="4" class="text-center text-muted py-4">No item lists yet.</td>
+                </tbody>
+                <tbody th:if="${itemLists.empty}">
+                <tr>
+                    <td colspan="8" class="text-center text-muted py-4">No item lists yet.</td>
                 </tr>
                 </tbody>
             </table>

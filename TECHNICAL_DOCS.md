@@ -20,6 +20,7 @@
 11. [Projektstruktur](#11-projektstruktur)
 12. [Farbschema (Dark Mode)](#12-farbschema-dark-mode)
 13. [Jukebox](#13-jukebox)
+14. [Kleine Momente](#14-kleine-momente)
 
 ---
 
@@ -30,7 +31,7 @@ Yatta-Yam-Yam ist eine interne Web-App zur kollektiven Essensbestellung. Nutzer 
 **Kernfunktionen:**
 - Gemeinsames Zugangspasswort für die App, danach namensbasierte Anmeldung ohne persönliches Passwort (Cookie)
 - Verwaltung von Bestellungen mit Statuslebenszyklus
-- Wiederverwendbare Menülisten mit Sichtbarkeitsschalter (ausgeblendete Listen erscheinen nicht bei neuen Bestellungen)
+- Wiederverwendbare Menülisten mit Sichtbarkeitsschalter (ausgeblendete Listen erscheinen nicht bei neuen Bestellungen) und einer versteckten Seite, auf der sich jede Liste ohne Bestellung bearbeiten lässt
 - Tagesabhängige Menüs: Artikel können auf Wochentage beschränkt werden (Montag Schnitzel und Burger, Dienstag Pizza …); eine Bestellung zeigt nur das Angebot ihres Wochentags
 - Menü-Import: Speisekarte aus PDF, Foto oder Webseite einlesen, Ergebnis prüfen und in die Menüliste übernehmen (mit Claude, ohne API-Key einfache Texterkennung)
 - Original-Speisekarte zur Menüliste hinterlegen (PDFs, Fotos, Links); alle öffnen sie über das Buch-Symbol der Bestellung und können Artikel und Preise gegenprüfen
@@ -40,6 +41,8 @@ Yatta-Yam-Yam ist eine interne Web-App zur kollektiven Essensbestellung. Nutzer 
 - Bestellart „Cost split": eine Person kauft alles ein, der Gesamtbetrag wird gleichmäßig auf alle Angemeldeten verteilt
 - Erfassung, wer das Geld ausgelegt hat (mit Schnellauswahl per Knopf)
 - Zahlungsverfolgung (Bar, PayPal, Wero)
+- Restaurants zur Auswahl statt eines eingetippten Orts, direkt im Bestellformular anlegbar, optional mit Adresse und Telefonnummern aus dem Kontaktbuch; eine Bestellung kann zusätzlich einen Namen bekommen („Weihnachtsbestellung“)
+- Menülisten gehören zu einem Restaurant: Das Bestellformular bietet nur die Listen des gewählten Restaurants an; eine neue Liste kann als Kopie einer alten beginnen, z. B. für neue Preise, während die alten Bestellungen ihre behalten
 - Kontaktbuch (Name, Standort, Adresse, Telefonnummern, Bild) mit Schnellnachschlagen im Telefonbestell-Dialog
 - Benutzerstatistiken (Gesamtausgaben, offene Beträge)
 - Rotes Badge mit dem offenen Betrag neben dem eigenen Namen in der Menüleiste
@@ -47,6 +50,7 @@ Yatta-Yam-Yam ist eine interne Web-App zur kollektiven Essensbestellung. Nutzer 
 - Saisonale Looks mit gelegentlichen Besuchern: Pizza (6.–12. Februar), Ostern (zwei Wochen vor Ostern bis Ostermontag), Knoblauch (19. April und 6. Oktober), Halloween (18.–31. Oktober), Día de los Muertos (1.–7. November), Weihnachten (Montag nach Totensonntag bis 26. Dezember)
 - Jahresrückblick „Wrapped“ mit Statistik pro Standort und pro Person (`/wrapped`)
 - Jukebox: Songs, die auf einer versteckten Seite hochgeladen werden, laufen in einem kleinen Player unten rechts, den ein Link (`?music=1,2,3`) auf jeder Seite öffnet; zählt, wie oft jeder Song lief
+- Kleine Momente: „Say thanks“ an Ersteller und wer das Geld ausgelegt hat, „The usual?“ (das übliche Gericht mit einem Klick), Meilensteine (1., 10., 25., 50. … Bestellung), ein Jahrestag auf dem Dashboard und eine kleine Feier, wenn alle zurückgezahlt haben; in Wrapped der Mittagspartner und ein Dankeschön an alle, die das Geld ausgelegt haben
 
 ---
 
@@ -117,7 +121,15 @@ ItemList ──── 1:n ──────────────────
 
 SelectionItem ──── n:m ──► ItemOption   (gewählte Option bzw. Extras)
 
+Item ──── n:1 ──► AppUser   (suggestedBy: wer das Gericht beim Bestellen vorgeschlagen hat; null = vom Ersteller der Liste)
+
 FoodOrder ──── 1:n ──► OrderNote ◄── n:1 ──── AppUser   (höchstens eine Notiz pro Nutzer und Bestellung)
+
+FoodOrder ──── 1:n ──► OrderThanks ◄── n:1 ──── AppUser   („Say thanks“: höchstens ein Danke pro Nutzer und Bestellung)
+
+FoodOrder ──── n:1 ──► Restaurant ──── n:1 ──► Contact   (beides optional: ältere Bestellungen haben keins; Adresse und Telefonnummern stehen im Kontakt)
+
+ItemList ──── n:1 ──► Restaurant   (ein Restaurant kann mehrere Listen haben, z. B. eine neue nach einer Preisänderung; Listen von vorher haben keins, bis es zugeordnet wird)
 
 Song ──── n:1 ──► AppUser   (addedBy: wer ihn hochgeladen hat; Songs für die Jukebox)
 ```
@@ -128,14 +140,17 @@ Song ──── n:1 ──► AppUser   (addedBy: wer ihn hochgeladen hat; Son
 |----------------|------------|---------------------------------------|
 | `id`           | Long (PK)  | Auto-generierter Primärschlüssel      |
 | `name`         | String     | Einzigartiger Benutzername (case-insensitive) |
-| `registeredAt` | LocalDate  | Automatisch gesetzt via `@PrePersist` |
+| `registeredAt` | LocalDate  | Automatisch gesetzt via `@PrePersist`; Start für den [Jahrestag](#jahrestag) |
+| `thanksSeenAt` | LocalDateTime | Wann der Nutzer die Danke-Karte auf dem Dashboard zuletzt geschlossen hat; `null` = nie |
+| `milestoneCelebrated` | Integer | Höchster schon gefeierter [Meilenstein](#meilensteine) (Anzahl Teilnahmen); `null` = noch keiner |
 
 ### FoodOrder
 
 | Feld               | Typ              | Beschreibung                                         |
 |--------------------|------------------|------------------------------------------------------|
 | `id`               | Long (PK)        |                                                      |
-| `placeName`        | String           | Name des Restaurants                                 |
+| `restaurant`       | Restaurant (FK)  | Wo bestellt wird. Pflicht für neue Bestellungen; `null` bei Bestellungen aus der Zeit vor den Restaurants |
+| `placeName`        | String           | Mit Restaurant: optionaler Name der Bestellung („Weihnachtsbestellung“), angezeigt neben dem Restaurant. Ohne: der damals eingetippte Ort, bleibt erhalten, bis die Bestellung ihr Restaurant bekommt |
 | `orderDate`        | LocalDate        |                                                      |
 | `creator`          | AppUser (FK)     | Ersteller / Verantwortlicher                         |
 | `itemList`         | ItemList (FK)    | Verknüpfte Menüliste (optional)                      |
@@ -164,6 +179,7 @@ OPEN ──► ORDERED ──► CLOSED ──► ARCHIVED
 | `id`      | Long (PK) |                                |
 | `name`    | String    | Bezeichnung der Menüliste      |
 | `creator` | AppUser   | Ersteller der Liste            |
+| `restaurant` | Restaurant (FK) | Das Restaurant, dessen Speisekarte die Liste ist. Pflicht für neue Listen; `null` bei Listen aus der Zeit, bevor Listen ein Restaurant hatten, bis es jemand auf `/orders/itemlists` zuordnet. Ein Restaurant kann mehrere Listen haben |
 | `visible` | boolean   | Ob die Liste beim Anlegen einer neuen Bestellung angeboten wird (Standard `true`); versehentlich erstellte Listen können über die versteckte Menülisten-Seite ausgeblendet werden |
 | `items`   | List<Item>| Enthaltene Speisepositionen    |
 | `categories` | List<ItemCategory> | Kategorien der Liste (z. B. „Mittagsmenü“, „Pizza“), sortiert nach `position` |
@@ -211,8 +227,9 @@ Die Original-Speisekarte des Restaurants zu einer Menüliste (Tabelle `menu_atta
 | `itemList` | ItemList  | Zugehörige Menüliste                       |
 | `options`  | List<ItemOption> | Extras oder Auswahlmöglichkeiten, sortiert nach `position` |
 | `category` | ItemCategory | Kategorie der Liste, unter der der Artikel steht; `null` = keine (auch für alle Artikel von vor der Einführung) |
+| `suggestedBy` | AppUser | Wer das Gericht mit „Suggest a dish“ auf die Liste gesetzt hat (siehe *Vorgeschlagene Gerichte*); `null` = eigener Artikel des Listen-Erstellers oder ein von ihm übernommener Vorschlag |
 
-Hilfsmethoden: `isChoiceRequired()` (kein Grundpreis, aber Optionen), `isWithExtras()` (Grundpreis und Optionen), `getBasePrice()` (Grundpreis oder 0), `getStartingPrice()` (Grundpreis bzw. günstigste Option, angezeigt als „from €…“, wenn die Optionen unterschiedlich kosten: `isStartingPriceOnly()`).
+Hilfsmethoden: `isChoiceRequired()` (kein Grundpreis, aber Optionen), `isWithExtras()` (Grundpreis und Optionen), `getBasePrice()` (Grundpreis oder 0), `getStartingPrice()` (Grundpreis bzw. günstigste Option, angezeigt als „from €…“, wenn die Optionen unterschiedlich kosten: `isStartingPriceOnly()`), `isSuggested()` / `isSuggestedBy(user)` (vorgeschlagenes Gericht, von diesem Nutzer vorgeschlagen).
 
 ### ItemOption
 
@@ -244,7 +261,7 @@ Verknüpft einen Nutzer mit einer Bestellung und enthält seine Artikelauswahl s
 
 ### Contact
 
-Eintrag im Kontaktbuch (z. B. Restaurant oder Lieferdienst). Unabhängig von den übrigen Entitäten.
+Eintrag im Kontaktbuch (z. B. Restaurant oder Lieferdienst). Ein `Restaurant` kann auf ihn verweisen; Adresse und Telefonnummern des Restaurants sind dann die dieses Eintrags. Wird der Eintrag gelöscht, verliert das Restaurant nur die Verknüpfung.
 
 | Feld           | Typ           | Beschreibung                                        |
 |----------------|---------------|-----------------------------------------------------|
@@ -254,6 +271,21 @@ Eintrag im Kontaktbuch (z. B. Restaurant oder Lieferdienst). Unabhängig von den
 | `address`      | String        | Adresse (optional)                                  |
 | `phoneNumbers` | List<String>  | Beliebig viele Telefonnummern, Reihenfolge bleibt erhalten (Tabelle `contact_phone_number`) |
 | `imageUrl`     | String        | Bild-URL oder Pfad zu hochgeladenem Bild (optional) |
+
+### Restaurant
+
+Ein Ort, bei dem bestellt wird (Tabelle `restaurant`). Wird im Bestellformular ausgewählt statt eingetippt, damit dasselbe Restaurant immer denselben Namen hat (z. B. für „Wrapped“).
+
+| Feld       | Typ           | Beschreibung                                        |
+|------------|---------------|-----------------------------------------------------|
+| `id`       | Long (PK)     |                                                     |
+| `name`     | String        | Name (Pflicht, höchstens 100 Zeichen); je Standort eindeutig, ohne Beachtung von Groß-/Kleinschreibung und überzähligen Leerzeichen |
+| `location` | Location      | KASSEL oder FRANKFURT (Pflicht bei neuen). Eine Bestellung kann nur ein Restaurant ihres Standorts haben (`isAt`); eins ohne Standort passt überall |
+| `contact`  | Contact (FK)  | Kontaktbuch-Eintrag mit Adresse und Telefonnummern (optional) |
+
+`getAddress()` kommt aus dem Kontakt. Namen werden über `Restaurant.normalize` verglichen (getrimmt, einfache Leerzeichen, klein geschrieben).
+
+Ein Restaurant hat seine Menülisten (`ItemList.restaurant`), meist eine, nach einer Preisänderung mehr (siehe *Liste kopieren*). Ein Restaurant mit Bestellungen oder Listen lässt sich nicht löschen. `ItemList.fits(restaurant)`: Die Liste gehört dem Restaurant oder hat noch keins; `ItemList.isOf(restaurant)`: Sie gehört ihm. `FoodOrder.isListOfOtherRestaurant()`: Die Bestellung wurde zu einem anderen Restaurant verschoben und ihre Liste ist geblieben (siehe *Bestellungen und ihre Listen verschieben*).
 
 ### SelectionItem
 
@@ -308,6 +340,17 @@ Eine Änderung des Zahlungsstatus einer Teilnahme, für die versteckte Seite [Le
 | `amount`      | BigDecimal     | Eigene Artikel + Trinkgeld- bzw. Kostenanteil in diesem Moment  |
 | `method`      | PaymentMethod  | Zahlungsart; bei einer Rücknahme die zurückgenommene            |
 | `action`      | Action         | `PAID` (selbst markiert), `PAID_BY_OWNER` (vom Ersteller markiert), `UNDONE` (selbst zurückgenommen), `UNDONE_BY_OWNER` (vom Ersteller zurückgenommen) |
+
+### OrderThanks
+
+Ein Danke für eine Bestellung (Tabelle `order_thanks`, eindeutig pro `order_id` und `user_id`), siehe [Danke sagen](#danke-sagen). Wem es gilt, wird nicht gespeichert, sondern aus der Bestellung abgeleitet (`ThanksService.recipientsOf`: der Ersteller und, falls jemand anderes, der Empfänger nach `OrderService.getPayee`). Ändert sich „Paid by“, gilt es also dem neuen Empfänger.
+
+| Feld        | Typ            | Beschreibung                          |
+|-------------|----------------|---------------------------------------|
+| `id`        | Long (PK)      |                                       |
+| `order`     | FoodOrder (FK) | Die Bestellung                        |
+| `user`      | AppUser (FK)   | Wer Danke gesagt hat                  |
+| `createdAt` | LocalDateTime  | Automatisch gesetzt via `@PrePersist` |
 
 ### Song
 
@@ -398,7 +441,7 @@ Wer eine neue versteckte Seite oder Funktion einbaut, trägt sie auch in `links.
 
 | Methode | Pfad               | Beschreibung                                      |
 |---------|--------------------|---------------------------------------------------|
-| GET     | `/wrapped`         | Übersicht aller vergangenen Jahre mit Bestellungen |
+| GET     | `/wrapped`         | Übersicht aller Jahre mit Rückblick und Bestellungen |
 | GET     | `/wrapped?year=2025` | Story „Wrapped“ dieses Jahres                    |
 
 ### Bestellungen (`OrderController`, Präfix `/orders`)
@@ -419,28 +462,42 @@ Wer eine neue versteckte Seite oder Funktion einbaut, trägt sie auch in `links.
 | POST    | `/orders/{id}/reopen`                       | Bestellung wiedereröffnen (Status → OPEN) |
 | POST    | `/orders/{id}/mark-ordered`                 | Als telefonisch bestellt markieren (Status → ORDERED) |
 | POST    | `/orders/{id}/select`                       | Artikelauswahl des Nutzers speichern      |
+| POST    | `/orders/{id}/suggest`                      | Gericht vorschlagen (nur Status OPEN, siehe *Vorgeschlagene Gerichte*): `suggestName`, `suggestPrice`, optional `suggestDescription`, `suggestCategoryId`; `suggestAddToOrder` legt eins in die eigene Bestellung; mit `carrySelection` werden zuerst die Felder des Auswahlformulars (`qty_…`, `opt_…`, `comment_…`) gespeichert |
+| POST    | `/orders/{id}/suggestions/{itemId}/delete`  | Vorgeschlagenes Gericht wieder von der Liste nehmen (Ersteller der Bestellung oder wer es vorgeschlagen hat); die eigene Auswahl davon in dieser Bestellung fliegt mit raus, hat es jemand anderes gewählt, bleibt es |
 | POST    | `/orders/{id}/join`                         | Cost split: teilnehmen (nur Status OPEN)  |
 | POST    | `/orders/{id}/leave`                        | Cost split: wieder abmelden (nur Status OPEN) |
 | POST    | `/orders/{id}/note`                         | Eigene Notiz speichern (`text`, Checkbox `publicNote`); leerer Text löscht sie |
 | POST    | `/orders/{id}/note/delete`                  | Eigene Notiz löschen                      |
+| POST    | `/orders/{id}/thanks`                       | Danke sagen (siehe *Danke sagen*); zurück zur Bestellung (`#my-summary`) mit `thanksSent` |
+| POST    | `/orders/thanks/seen`                       | Danke-Karte auf dem Dashboard schließen (`AppUser.thanksSeenAt` = jetzt) |
+
+Zum Ausprobieren der [kleinen Momente](#14-kleine-momente): `GET /orders/dashboard?moment=anniversary` zeigt die Jahrestag-Karte, `GET /orders/{id}?moment=milestone` die Meilenstein-Feier und `GET /orders/{id}?moment=paid-back` „Alle haben zurückgezahlt“, jeweils sofort und nur für den, der den Link öffnet.
+
+Anlegen und Bearbeiten nehmen das Restaurant als `restaurantId` (ID eines Restaurants oder `new` zusammen mit `newRestaurantName`: ein vorhandenes Restaurant mit diesem Namen am Standort der Bestellung wird wiederverwendet, sonst angelegt) und den optionalen `orderName`. Ein Name, der dem Restaurantnamen gleicht, wird nicht gespeichert. Ohne Restaurant kommt das Formular mit `restaurantError` zurück. Beim Bearbeiten einer Bestellung aus der Zeit vor den Restaurants schlägt das Formular ein passendes Restaurant vor oder füllt „New restaurant…“ mit dem alten Ort.
+
+Die Liste (`itemListId`) muss zum Restaurant passen (`ItemList.fits`), sonst kommt das Formular mit `restaurantError` zurück (das Formular bietet nur passende an, das fängt also nur veraltete oder manipulierte Formulare ab). Eine neue Liste (`itemListId=0` mit `newListName`) gehört dem Restaurant. Mit `copyFromListId` beginnt sie als Kopie dieser Liste, die ebenfalls zum Restaurant passen muss (ein leerer Name übernimmt den der alten Liste); `hideCopiedList=true` nimmt die alte Liste aus dem Formular. Beim Bearbeiten nimmt eine Bestellung, die zu einem anderen Restaurant wechselt, ihre Liste mit, wenn keine Bestellungen anderer Restaurants sie nutzen; sonst bleibt die Liste, und die Bestellseite sagt das (`listNotice`, `listWarning`; siehe *Bestellungen und ihre Listen verschieben*).
 
 ### Artikel & Menülisten
 
-Artikel hinzufügen, bearbeiten, löschen und Listen umbenennen darf nur der Ersteller der Liste; der Artikel muss außerdem zur Liste in der URL gehören. Artikel werden auf der Bestellseite verwaltet: Ohne `orderId` führen diese Aktionen zurück zum Dashboard.
+Listen werden an zwei Stellen bearbeitet (`ItemListAccess`): auf der Bestellseite (die Formulare schicken `orderId` mit) nur vom Ersteller der Liste, auf der versteckten Seite `/orders/itemlists/{listId}` (ohne `orderId`) von allen. Das gilt für alle Aktionen dieses und der drei folgenden Abschnitte; der Artikel muss außerdem zur Liste in der URL gehören. Zurück geht es zur Bestellung bzw. ohne `orderId` zur Seite der Liste (`ItemListAccess.back`). Wer die Liste nicht angelegt hat, kann auf der Bestellseite außerdem ein Gericht vorschlagen (siehe *Vorgeschlagene Gerichte* und die Routen unter *Bestellungen*).
 
 | Methode | Pfad                                                    | Beschreibung                        |
 |---------|---------------------------------------------------------|-------------------------------------|
-| GET     | `/orders/itemlists`                                     | Alle Menülisten auflisten + Sichtbarkeit umschalten (versteckte Seite, nirgends verlinkt) |
-| POST    | `/orders/itemlists/{listId}/visibility`                 | Menüliste ein-/ausblenden           |
+| GET     | `/orders/itemlists`                                     | Alle Menülisten nach Restaurant mit Nutzung, Link zum Bearbeiten, Sichtbarkeit umschalten; Listen ohne Restaurant zuerst, mit Formular zum Zuordnen (versteckte Seite, nicht im Menü; nur „All Item Lists“ auf der Seite einer Liste führt hierher; `ItemListController`) |
+| GET     | `/orders/itemlists/{listId}`                            | Eine Menüliste bearbeiten: Name, Restaurant, Sichtbarkeit, Kopieren, Artikel, Kategorien, Speisekarte, Bestellungen mit der Liste (nicht im Menü, aber von `/restaurants` aus verlinkt; alle dürfen jede Liste bearbeiten) |
+| POST    | `/orders/itemlists/{listId}/visibility`                 | Menüliste ein-/ausblenden (`detail=true`: zurück zur Seite der Liste statt zur Übersicht) |
+| POST    | `/orders/itemlists/{listId}/restaurant`                 | Der Liste ein Restaurant geben (`restaurantId`; `detail=true`: zurück zur Seite der Liste). Ihre Bestellungen bleiben, wo sie sind |
+| POST    | `/orders/itemlists/{listId}/copy`                       | Liste kopieren (`name`, leer = derselbe Name; `hideSource=true` blendet die alte aus) und die Kopie öffnen (siehe *Liste kopieren*) |
 | POST    | `/orders/itemlist/{listId}/items/add`                   | Artikel hinzufügen (`name`, `price` (leer = Preis kommt von der Option), optional `description`, `days` = Wochentage, `categoryId`, Bild, Optionen als parallele Listen `optionId`/`optionName`/`optionPrice`) |
 | GET     | `/orders/itemlist/{listId}/items/{itemId}/edit`         | Artikel bearbeiten (Formular)       |
 | POST    | `/orders/itemlist/{listId}/items/{itemId}/edit`         | Artikel aktualisieren (Felder wie beim Hinzufügen; `optionId` der bestehenden Optionen) |
-| POST    | `/orders/itemlist/{listId}/items/{itemId}/delete`       | Artikel löschen (nur wenn unbestellt)|
+| POST    | `/orders/itemlist/{listId}/items/{itemId}/delete`       | Artikel löschen (nur wenn unbestellt; sonst Fehler auf der Bestellseite bzw. als `itemError` auf der Seite der Liste) |
+| POST    | `/orders/itemlist/{listId}/items/{itemId}/accept`       | Vorgeschlagenes Gericht übernehmen: wird ein eigener Artikel der Liste (`suggestedBy` → `null`) |
 | POST    | `/orders/itemlist/{listId}/rename`                      | Menüliste umbenennen                |
 
-### Kategorien (`ItemCategoryController`, nur für den Ersteller der Liste)
+### Kategorien (`ItemCategoryController`)
 
-Nach jeder Aktion öffnet die Bestellseite das Kategorien-Panel wieder (Flash-Attribut `openCategories`, Sprung zu `#categories`); Fehler wie ein doppelter Name kommen als `categoryError`.
+Nach jeder Aktion öffnet die Bestellseite bzw. die Seite der Liste das Kategorien-Panel wieder (Flash-Attribut `openCategories`, Sprung zu `#categories`); Fehler wie ein doppelter Name kommen als `categoryError`.
 
 | Methode | Pfad                                                       | Beschreibung                        |
 |---------|------------------------------------------------------------|-------------------------------------|
@@ -450,19 +507,19 @@ Nach jeder Aktion öffnet die Bestellseite das Kategorien-Panel wieder (Flash-At
 | POST    | `/orders/itemlist/{listId}/categories/{categoryId}/delete` | Kategorie löschen; ihre Artikel bleiben, ohne Kategorie |
 | POST    | `/orders/itemlist/{listId}/categories/assign`              | Viele Artikel auf einmal einsortieren (`cat_{itemId}` = Kategorie-ID oder leer) |
 
-### Menü-Import (`MenuImportController`, nur für den Ersteller der Liste)
+### Menü-Import (`MenuImportController`)
 
 | Methode | Pfad                                         | Beschreibung                        |
 |---------|----------------------------------------------|-------------------------------------|
 | GET     | `/orders/itemlist/{listId}/import`           | Import-Seite: PDF/Foto hochladen oder Webadresse eingeben (`orderId` für den Rückweg) |
 | POST    | `/orders/itemlist/{listId}/import/scan`      | Speisekarte lesen (`file` oder `url`) und Ergebnis zur Prüfung anzeigen – speichert noch nichts |
-| POST    | `/orders/itemlist/{listId}/import/save`      | Angehakte Zeilen (`rows[i].include/name/price/description/days/category`) als Artikel anlegen, fehlende Kategorien mit Hinweis aus `sections[i].name/note` anlegen, zurück zur Bestellung |
+| POST    | `/orders/itemlist/{listId}/import/save`      | Angehakte Zeilen (`rows[i].include/name/price/description/days/category`) als Artikel anlegen, fehlende Kategorien mit Hinweis aus `sections[i].name/note` anlegen, zurück zur Bestellung bzw. zur Seite der Liste |
 
 `/import/scan` nimmt außerdem `keep=true` an („Datei bzw. Adresse auch als Speisekarte behalten“, standardmäßig angehakt): Die Datei oder der Link wird dann vor dem Lesen als `MenuAttachment` hinterlegt, also auch dann, wenn die Erkennung scheitert (z. B. ein Foto ohne API-Key).
 
-### Speisekarte hinterlegen (`MenuAttachmentController`, nur für den Ersteller der Liste)
+### Speisekarte hinterlegen (`MenuAttachmentController`)
 
-Ansehen dürfen alle; nach jeder Aktion öffnet die Bestellseite den Speisekarten-Dialog wieder (Flash-Attribut `openMenuModal`).
+Ansehen dürfen alle; nach jeder Aktion öffnet die Bestellseite den Speisekarten-Dialog wieder (Flash-Attribut `openMenuModal`), die Seite der Liste springt zu `#menu`.
 
 | Methode | Pfad                                                  | Beschreibung                        |
 |---------|-------------------------------------------------------|-------------------------------------|
@@ -482,6 +539,23 @@ Ansehen dürfen alle; nach jeder Aktion öffnet die Bestellseite den Speisekarte
 
 Jede der vier POST-Aktionen speichert ein `PaymentEvent`, wenn sich der Status dadurch ändert.
 
+### Restaurants (`RestaurantController`, Präfix `/restaurants`)
+
+| Methode | Pfad                        | Beschreibung                                            |
+|---------|-----------------------------|---------------------------------------------------------|
+| GET     | `/restaurants`              | Liste mit Anzahl Bestellungen, Menülisten (verlinkt auf ihre Seiten unter `/orders/itemlists/{listId}`), Adresse und Telefonnummern, optional gefiltert (`?location=KASSEL`) |
+| GET     | `/restaurants/new`          | Formular: Neues Restaurant (`returnTo`, optional `location`) |
+| POST    | `/restaurants/new`          | Restaurant anlegen                                      |
+| GET     | `/restaurants/{id}/edit`    | Formular: Restaurant bearbeiten                         |
+| POST    | `/restaurants/{id}/edit`    | Restaurant aktualisieren                                |
+| POST    | `/restaurants/{id}/delete`  | Restaurant löschen (nur ohne Bestellungen und Menülisten; der Kontakt bleibt) |
+| GET     | `/restaurants/assign`       | Älteren Bestellungen ihr Restaurant geben (versteckte Seite, nirgends verlinkt; nur für eingeloggte Nutzer) |
+| POST    | `/restaurants/assign`       | Die angehakten Bestellungen (`orderIds`) einem Restaurant zuordnen (`restaurantId` oder `new` mit `newRestaurantName` und `newRestaurantLocation`); `keepOldText` behält den alten Ort als Namen der Bestellung |
+
+Die Liste ist über den Knopf „Restaurants“ im Dashboard erreichbar. Anlegen und Bearbeiten nehmen `name`, `location`, `contactChoice` (`new`, die ID eines Kontakts oder `none` zum Lösen), `detailsFor`, `address`, `phoneNumbers` und `returnTo`. Adresse und Telefonnummern werden im Kontakt gespeichert: im gewählten (sie ändern sich dort also mit) oder in einem neuen, der nur angelegt wird, wenn eine Adresse oder Nummer eingetragen ist. `detailsFor` nennt den Eintrag, dessen Angaben das Formular gezeigt hat, damit sie nie versehentlich in einen anderen geschrieben werden. Ein zweites Restaurant mit gleichem Namen am gleichen Standort wird abgelehnt.
+
+**Versteckte Seite `/restaurants/assign`:** listet alle Bestellungen ohne Restaurant, gruppiert nach dem eingetippten Ort. Schreibweisen, die sich nur in Groß-/Kleinschreibung, Leerzeichen, Satzzeichen oder Umlauten unterscheiden („Döner Bude“, „Doener-Bude“), landen in einer Gruppe (`RestaurantService.groupKey`). Jede Gruppe schlägt ein passendes Restaurant vor, sonst „New restaurant…“ mit der häufigsten Schreibweise und dem häufigsten Standort. Alle Bestellungen einer Gruppe sind angehakt; einzelne lassen sich abwählen. Mit „Keep the old text as the order's name“ bleibt der eingetippte Ort als Name erhalten, außer er gleicht dem Restaurantnamen. Darunter listet „By restaurant“ die Bestellungen jedes Restaurants, um falsch zugeordnete umzuhängen; Restaurants ohne Bestellungen lassen sich dort löschen. Verschobene Bestellungen nehmen ihre Liste mit, wenn keine Bestellungen anderer Restaurants sie mehr nutzen; die Meldung nennt diese Listen.
+
 ### Kontakte (`ContactController`, Präfix `/contacts`)
 
 | Methode | Pfad                     | Beschreibung                                               |
@@ -493,7 +567,7 @@ Jede der vier POST-Aktionen speichert ein `PaymentEvent`, wenn sich der Status d
 | POST    | `/contacts/{id}/edit`    | Kontakt aktualisieren                                      |
 | POST    | `/contacts/{id}/delete`  | Kontakt löschen                                            |
 
-Das Kontaktbuch ist über den Knopf „Contacts“ im Dashboard erreichbar. Im Telefonbestell-Dialog der Bestelldetailseite öffnet das Kontaktbuch-Symbol ein reines Nachschlage-Pop-up (ohne Bearbeiten) mit allen Kontakten und ihren Nummern; Kontakte am Standort der Bestellung stehen oben.
+Das Kontaktbuch ist über den Knopf „Contacts“ im Dashboard erreichbar. Im Telefonbestell-Dialog der Bestelldetailseite öffnet das Kontaktbuch-Symbol ein reines Nachschlage-Pop-up (ohne Bearbeiten) mit allen Kontakten und ihren Nummern; der Kontakt des Restaurants der Bestellung steht ganz oben, danach Kontakte am Standort der Bestellung. Hat das Restaurant einen Kontakt, zeigt der Dialog dessen Nummern (als `tel:`-Links) und Adresse auch direkt an. Die Liste markiert Kontakte, die Restaurants nutzen, mit einem Badge; das Bearbeitungsformular nennt diese Restaurants, und Löschen eines solchen Kontakts löst nur die Verknüpfung.
 
 ### Chat (`ChatController`, Präfix `/chat`)
 
@@ -541,11 +615,15 @@ ARCHIVED
 
 ### Detaillierter Ablauf
 
-1. **Bestellung erstellen** — Ersteller wählt Restaurant, Datum, Menüliste und optional Standort.
+1. **Bestellung erstellen** — Ersteller wählt Standort, Restaurant, Datum und Menüliste.
+   - Das Restaurant wird aus einer Liste gewählt, die nur die Restaurants des gewählten Standorts enthält (und solche ohne Standort). Solange kein Standort gewählt ist, stehen alle da, nach Standort gruppiert; wer dann ein Restaurant wählt, bekommt dessen Standort eingetragen. Wechselt der Standort, bleibt das Restaurant nur, wenn es dorthin passt, sonst heißt es wieder „Choose a restaurant…“ (`js/restaurant-select.js`, auch im Bearbeiten-Formular). „New restaurant…“ legt eins mit dem eingetippten Namen am Standort an; gibt es den Namen dort schon, bietet ein Hinweis an, stattdessen das vorhandene zu wählen. Ein Restaurant eines anderen Standorts weist der Server zurück („Burger Barn is in Frankfurt. …“).
+   - Im Bearbeiten-Formular bleibt das bisherige Restaurant der Bestellung wählbar, solange ihr Standort bleibt, auch wenn es an einem anderen Standort liegt (ältere Bestellungen). Der Server prüft den Standort dort nur, wenn sich Restaurant oder Standort ändern, und schickt sonst mit der Meldung zurück ins Formular.
+   - Optional bekommt die Bestellung einen Namen („Weihnachtsbestellung“), der auf der Kachel neben dem Restaurant steht.
    - Optional können bereits hier „Paid By" sowie PayPal- und Wero-Link angegeben werden, falls schon bekannt.
    - PayPal- und Wero-Link sind mit den Links aus der letzten Bestellung des Erstellers vorbelegt und können angepasst oder geleert werden.
-   - Zur Auswahl werden nur **sichtbare** Menülisten angeboten.
-   - Beim direkten Anlegen einer neuen Liste steuert eine Checkbox „Diese Artikelliste nächstes Mal verwenden" (vorausgewählt, aber abwählbar), ob die Liste für zukünftige Bestellungen sichtbar bleibt.
+   - Zur Auswahl werden nur **sichtbare** Menülisten angeboten, und nur die des gewählten Restaurants (dazu Listen, denen noch niemand ein Restaurant gegeben hat, markiert mit „no restaurant yet“). Das Skript in `order-create.html` filtert sie, sobald sich das Restaurant ändert: Hat das Restaurant genau eine Liste, ist sie vorausgewählt; hat es keine, wird eine neue Liste angelegt. Diese Vorauswahl trifft das Skript bei jedem Wechsel des Restaurants neu; eine von Hand gewählte Liste bleibt gewählt, solange sie angezeigt wird. Solange kein Restaurant gewählt ist, bittet ein Hinweis darum.
+   - Beim direkten Anlegen einer neuen Liste gehört sie dem Restaurant, und eine Checkbox „Diese Artikelliste nächstes Mal verwenden" (vorausgewählt, aber abwählbar) steuert, ob die Liste für zukünftige Bestellungen sichtbar bleibt.
+   - „Start with“ macht die neue Liste zur Kopie einer Liste des Restaurants, auch einer ausgeblendeten (siehe *Liste kopieren*). „Don't offer "…" for new orders any more“ (angehakt) blendet die alte Liste aus. Ein leerer Name übernimmt den der alten Liste.
    - Mit „Fill it from a menu right away" geht es nach dem Anlegen direkt zum Menü-Import für die neue Liste.
    - Bei Listen mit tagesabhängigen Artikeln zeigt ein Badge, wie viele Artikel es am gewählten Datum gibt („4 on Monday“).
 2. **Teilnehmer wählen Speisen** — Jeder Nutzer wählt Menüpositionen mit Mengen aus, und zwar aus dem Angebot des Wochentags der Bestellung (siehe *Tagesabhängige Menüs*), bei Artikeln mit Optionen pro Gericht auch die Auswahl bzw. Extras (siehe *Extras und Auswahl*). Die Auswahl wird als `UserOrderSelection` mit `SelectionItem`-Einträgen gespeichert.
@@ -601,6 +679,18 @@ Eine Menüliste lässt sich in Kategorien gliedern, etwa „Mittagsmenü“ und 
 - **Telefonbestellung:** Die Zeilen stehen in Kategorie-Reihenfolge, unter dem Namen steht die Kategorie (z. B. „Mittagsmenü“), damit am Telefon klar ist, von welcher Karte ein Gericht ist.
 - Kategorien gehören zur Liste: Wer die Liste eines anderen für seine Bestellung nutzt, sieht die Gruppierung, kann sie aber nicht ändern. Höchstens 50 Kategorien pro Liste.
 
+### Vorgeschlagene Gerichte
+
+Das Restaurant hat ein Gericht, das auf der Liste fehlt, und wer die Liste angelegt hat, ist gerade nicht da: Alle anderen, die mitbestellen, können es auf die Liste setzen, solange die Bestellung **offen** ist („Suggest a dish“ neben „Select Your Items“; der Ersteller der Liste nimmt stattdessen „Add Item“).
+
+- **Dialog:** Name und Preis (beide Pflicht), optional eine Beschreibung und, wenn die Liste Kategorien hat, eine Kategorie. „Put one in my order“ (vorausgewählt) legt eins davon in die eigene Bestellung. Das Gericht kommt für diese und spätere Bestellungen auf die Liste, an allen Tagen und ohne Optionen; der Ersteller der Liste kann es im Artikelformular verfeinern.
+- **Nichts geht verloren:** Nach dem Vorschlagen lädt die Seite neu. Deshalb schickt der Dialog mit, was gerade auf der Seite ausgewählt ist (`carrySelection` plus die Felder des Auswahlformulars), und `OrderController.suggestItem` speichert das zuerst. Fehlt einem Gericht noch die Auswahl, schickt der Dialog nichts ab und das Auswahlformular zeigt die fehlende Auswahl an.
+- **Prüfungen** (`OrderService.suggestItem`): Name getrimmt und auf 100 Zeichen gekürzt, Preis zwischen 0 € und 9.999,99 € (`checkSuggestion`); ein Gericht mit gleichem Namen (Groß-/Kleinschreibung und Leerzeichen egal) auf dem Menü des Bestelltags wird abgelehnt (`findOnMenu`), eins, das nur an anderen Tagen angeboten wird, darf vorgeschlagen werden. Nicht bei Cost splits, Bestellungen ohne Liste und sobald die Bestellung bestellt, geschlossen oder archiviert ist. Bei Fehlern öffnet sich der Dialog wieder mit dem Eingegebenen.
+- **Anzeige:** Die Karte trägt „Suggested by Anna“ (bzw. „Suggested by you“, `.item-suggested-badge`, gestrichelter Rahmen in der Akzentfarbe des Themes). In der Telefonbestellung steht unter der Zeile „Suggested by Anna, check the price“. Nach dem Vorschlagen springt die Seite zur neuen Karte (`#item-<id>`), die kurz aufleuchtet.
+- **Wieder entfernen** (`OrderService.mayRemoveSuggestion`): der Ersteller der Bestellung und wer es vorgeschlagen hat, über den Mülleimer auf der Karte (`/orders/{id}/suggestions/{itemId}/delete`). Solange die Bestellung offen ist, fliegt die eigene Auswahl davon in dieser Bestellung mit raus (`removeSuggestion`), etwa nach einem Tippfehler; hat es jemand anderes gewählt, in dieser oder einer anderen Bestellung, oder ist die Bestellung damit schon aufgegeben, bleibt es. Der Ersteller der Liste löscht vorgeschlagene Gerichte wie jeden anderen Artikel.
+- **Übernehmen:** Der Ersteller der Liste übernimmt einen Vorschlag mit dem ✓-Button auf der Karte (`acceptSuggestion`): Das Badge verschwindet, und auf der Bestellseite kann es danach nur noch er löschen. Die versteckte Listen-Seite zeigt das Badge und den ✓-Button ebenfalls; die Bearbeiten-Seite zeigt, wer einen Artikel vorgeschlagen hat.
+- **Datenbank:** Hibernate legt die Spalte `item.suggested_by_id` an; bestehende Artikel bleiben `null`, also eigene Artikel des Listen-Erstellers.
+
 ### Extras und Auswahl
 
 Ein Artikel kann Optionen haben (`ItemOption`, im Artikelformular unter „Options“ als Zeilen aus Name und Preis). Ob der Artikel einen Grundpreis hat, entscheidet, was sie bedeuten:
@@ -614,7 +704,7 @@ Ein Artikel kann Optionen haben (`ItemOption`, im Artikelformular unter „Optio
 - **Formularfelder:** `qty_<item>` = Anzahl Gerichte, `opt_<item>_<n>` = gewählte Option(en) für Gericht `n` (ab 0), `comment_<item>_<n>` = Kommentar zu Gericht `n`. Der Server (`OrderService.saveSelection` → `linesFor`) prüft, dass Artikel ohne Grundpreis pro Gericht genau eine eigene Option haben (sonst `InvalidSelectionException`, Hinweis auf der Seite, nichts gespeichert), ignoriert Optionen anderer Artikel und fasst gleiche Gerichte zu einer Zeile mit Menge zusammen. Was gewählt war, steht beim Neuladen als JSON in `data-initial` (Model `itemUnits`).
 - **Telefonbestellung:** `OrderService.getOrderLines` zählt gleiche Gerichte über alle Teilnehmer zusammen („2× Rot-Curry mit Reis (Hähnchen)“), in der Reihenfolge der Kategorien (siehe oben); jede Variante steht in einer eigenen Zeile mit Kategorie und ggf. „Picked by …“.
 - **Bearbeiten:** Ohne Preis und ohne Optionen lässt sich ein Artikel nicht speichern (`OrderService.checkItem`). Wurde der Artikel schon bestellt, kann er nicht mehr zwischen „mit Grundpreis“ und „ohne“ wechseln, weil sich sonst die Preise bestehender Bestellungen ändern würden (Feld gesperrt; der Server lehnt es mit `InvalidItemException` ab). Bestellte Optionen lassen sich umbenennen und neu bepreisen, aber nicht entfernen (Schloss statt ×). Wie beim Grundpreis gelten Preisänderungen auch für bestehende Bestellungen und müssen deshalb bestätigt werden (siehe *Neue Preise für bestellte Artikel*).
-- **Datenbank:** Die Tabellen `item_option` und `selection_item_option` legt Hibernate an; `DatabaseMigration` erlaubt `NULL` in `item.price`.
+- **Datenbank:** Die Tabellen `item_option` und `selection_item_option` legt Hibernate an; `DatabaseMigration` erlaubt `NULL` in `item.price` (und in `food_order.place_name`, da Bestellungen mit Restaurant keinen Namen haben müssen).
 - Der Menü-Import erkennt keine Optionen; sie werden nach dem Import im Artikelformular ergänzt.
 
 ### Kommentare pro Gericht
@@ -656,7 +746,31 @@ Zu jeder Menüliste lässt sich die Original-Speisekarte des Restaurants hinterl
 - **Links** nur mit http/https (`javascript:` u. ä. werden abgelehnt); ohne Schema wird `https://` ergänzt. Der Server ruft Links nicht auf, sie öffnen sich im Browser der Nutzer.
 - **Menü-Import:** Häkchen „Also keep the file as the menu“ bzw. „… the address as a link“ (siehe oben).
 
-**Wer darf was:** Artikel und Speisekarte einer Liste ändert nur der Ersteller der Liste (`isListOwner`). Wer eine fremde Liste für seine Bestellung wiederverwendet, sieht deshalb keine Knöpfe zum Hinzufügen, Bearbeiten, Importieren oder Hochladen – kann die Bestellung selbst aber weiter bearbeiten.
+**Wer darf was:** Auf der Bestellseite ändert Artikel und Speisekarte einer Liste nur der Ersteller der Liste. Wer eine fremde Liste für seine Bestellung wiederverwendet, sieht dort deshalb keine Knöpfe zum Hinzufügen, Bearbeiten, Importieren oder Hochladen – kann die Bestellung selbst aber weiter bearbeiten. Auf der versteckten Seite der Liste (siehe *Menülisten verwalten*) darf jeder jede Liste ändern; die Regel ist also eine Ordnung für die Bestellseite, kein Schutz.
+
+**Wann:** Bearbeitet wird die Liste, solange die Bestellung `OPEN` oder `ORDERED` ist (`canEditList` = Ersteller der Liste und Bestellung aktiv). Eine geschlossene oder archivierte Bestellung zeigt nur noch „Your Order“ und nicht mehr die Artikel der Liste; dort gibt es deshalb auch kein Umbenennen, keine Kategorien, keinen Import, kein „Add Item“ und kein Hochladen oder Entfernen von Speisekarten. Die Speisekarte lässt sich weiter ansehen. Gepflegt wird die Liste über eine aktive Bestellung, die sie nutzt, oder über ihre versteckte Seite.
+
+### Menülisten verwalten (versteckte Seite)
+
+Eine Menüliste hängt an keiner Bestellung fest, wurde aber lange nur auf der Bestellseite gepflegt. Dafür gibt es zwei Seiten, die nicht im Menü stehen (nur nach Login, auf `/links` eingetragen). Die Seite einer Liste ist von der Restaurantseite `/restaurants` aus verlinkt, die Übersicht nur über „All Item Lists“ auf der Seite einer Liste:
+
+- **Übersicht `/orders/itemlists`:** alle Listen nach Restaurant (nach Standort und Name), innerhalb eines Restaurants neueste zuerst, mit Ersteller, Zahl der Artikel, Kategorien und Speisekarten-Einträge, Nutzung („3 orders, last 05 Dec 2026“ aus `OrderService.getItemListUsage`) und dem Sichtbarkeitsschalter. Name und Stift öffnen die Liste. Listen ohne Restaurant stehen zuerst unter „No restaurant yet“, jede mit Restaurantauswahl und „Assign“; ein gelber Hinweis zählt sie. Die Auswahl zeigt schon das Restaurant, bei dem alle Bestellungen der Liste waren (`RestaurantService.suggestFor(ItemList)`; Bestellungen aus der Zeit vor den Restaurants zählen nach dem eingetippten Ort), und nichts, wenn das unklar ist.
+- **Seite einer Liste `/orders/itemlists/{listId}`** (`itemlist-edit.html`): links alle Artikel der Liste, ohne Filter nach Wochentag, nach Kategorie gruppiert wie auf der Bestellung (`MenuSection.group`), mit Preis, Beschreibung, Optionen, Tagen und Knöpfen zum Bearbeiten und Löschen. Bestellte Artikel tragen „ordered“ und ein Schloss statt des Papierkorbs (`OrderService.getOrderedItemIds`). Darüber „Categories“, „Import Menu“ und „Add Item“. Das Restaurant im Kopf führt zurück zur Restaurantseite, gefiltert nach seinem Standort. Rechts Name, Restaurant (Auswahl mit „Save“, bei einer Liste ohne Restaurant „Assign“ mit dem Vorschlag), Sichtbarkeit, „Copy“, die Speisekarte und die Bestellungen, die die Liste nutzen (die zehn neuesten, verlinkt, mit Status; „at another restaurant“ bei Bestellungen, die vom Restaurant der Liste weg verschoben wurden).
+- **Wer:** Jeder darf hier jede Liste bearbeiten, nicht nur die eigenen. Ein Hinweis oben erinnert daran, dass Änderungen für alle Bestellungen mit dieser Liste gelten, auch für geschlossene.
+- **Technik:** Die Formulare sind dieselben wie auf der Bestellseite (`fragments/list-editor.html`: `addItemForm`, `categoryPanel`, `menuFiles`) und gehen an dieselben Controller, nur ohne `orderId`. Daran erkennt `ItemListAccess`, dass der Ersteller nicht geprüft wird, und `ItemListAccess.back` führt zurück zur Seite der Liste (Kategorien mit `#categories`, Speisekarte mit `#menu`). Auch „Edit“ eines Artikels und der Menü-Import kehren ohne `orderId` hierher zurück.
+
+### Liste kopieren (neue Preise)
+
+Bestellungen haben keine eigene Kopie der Artikel: Eine Preisänderung gilt für jede Bestellung mit der Liste, auch für geschlossene (siehe *Neue Preise für bestellte Artikel*). Ändert ein Restaurant seine Preise, kommen die neuen deshalb in eine Kopie der Liste, und neue Bestellungen nutzen die Kopie.
+
+- **Wo:** im Bestellformular („Create new item list“ → „Start with: A copy of …“), damit wer die nächste Bestellung anlegt, die neuen Preise gleich übernehmen kann, oder auf der versteckten Seite der Liste („Copy“).
+- **Was** (`ItemListCopyService.copy`): die Kategorien (Name, Hinweis, Position), jeder Artikel mit Preis, Beschreibung, Bild, Wochentagen, Kategorie und Optionen (Name, Preis, Position) und die Speisekarte. Speisekarten-Dateien werden als neue Dateien kopiert (`MenuAttachmentService.copyAll`), weil Löschen eines Eintrags seine Datei löscht; Links werden übernommen; wer einen Eintrag wann hinzugefügt hat, bleibt; Dateien, die auf der Platte fehlen, entfallen. Bilder der Artikel werden geteilt, da Löschen eines Artikels nie sein Bild löscht. Vorgeschlagene Gerichte bleiben Vorschläge, außer der Vorschlag stammt vom Ersteller der Kopie.
+- **Wer:** Wer kopiert, ist Ersteller der Kopie und kann sie gleich auf der Bestellseite ändern; in der Kopie ist noch nichts bestellt, neue Preise brauchen also keine Unterschrift. Die Kopie gehört dem Restaurant der alten Liste (im Bestellformular: dem der Bestellung).
+- **Die alte Liste** bleibt, wie sie ist. Standardmäßig wird sie für neue Bestellungen ausgeblendet (`hideCopiedList` bzw. `hideSource`); die Bestellungen, die sie nutzen, behalten sie.
+
+### Bestellungen und ihre Listen verschieben
+
+Eine Liste gehört zu einem Restaurant, und die Liste einer Bestellung sollte die ihres Restaurants sein. Wechselt eine Bestellung das Restaurant (Bearbeiten-Formular, `/restaurants/assign`), prüft `RestaurantService.moveListAlong` ihre Liste: Sind alle Bestellungen, die sie nutzen (und ein Restaurant haben), jetzt bei einem anderen Restaurant, wandert die Liste mit, z. B. eine Liste, die zu einer Bestellung mit falsch gewähltem Restaurant angelegt wurde. Eine Liste, die andere Bestellungen bei ihrem Restaurant noch nutzen, bleibt, und die Bestellseite weist darauf hin („The item list … stays with …“); die Seite der Liste markiert die Bestellung mit „at another restaurant“. Listen ohne Restaurant werden nie automatisch zugeordnet.
 
 ### Notizen
 
@@ -753,13 +867,14 @@ Die Übersicht (`/`, `AppUserService.getStatsForUser`) und die Seite `/users` (`
 - **Orders joined:** Anzahl dieser Teilnahmen
 - **Total spent** (nur `/users`): Summe der bezahlten Teilnahmen, je eigene Artikel + `getPerPersonCharge` (Trinkgeldanteil bzw. Kostenanteil)
 - **Open payments / Amount due:** aus `getOpenDebts`, also dieselben Werte wie das Badge in der Menüleiste
+- **Thank-yous received** (nur `/`, ab dem ersten): wie oft andere für die Arbeit des Nutzers Danke gesagt haben (`ThanksService.countReceived`, siehe [Danke sagen](#danke-sagen))
 
 ### Jahresrückblick „Wrapped“
 
-Ein Jahresrückblick im Story-Format (wie Spotify Wrapped): Folien zum Durchtippen mit den Zahlen eines Jahres, erst für alle und pro Standort, dann für den angemeldeten Nutzer. Angeboten werden nur abgeschlossene Jahre: Wrapped 2026 gibt es ab dem 01.01.2027 (`WrappedService.isAvailable`).
+Ein Jahresrückblick im Story-Format (wie Spotify Wrapped): Folien zum Durchtippen mit den Zahlen eines Jahres, erst für alle und pro Standort, dann für den angemeldeten Nutzer. Angeboten werden abgeschlossene Jahre und, ab Mitte Dezember, das laufende: Wrapped 2026 gibt es ab dem 15.12.2026 mit den Bestellungen bis dahin („so far“) und im Januar mit den endgültigen Zahlen (`WrappedService.isAvailable`, Beginn `WrappedService.seasonStart`).
 
-- `GET /wrapped` (`wrapped-years.html`) listet alle vergangenen Jahre mit Bestellungen als Karten, neuestes zuerst, je mit Bestellungen, insgesamt gezahlt, beliebtestem Gericht und den eigenen Bestellungen und Ausgaben (`WrappedService.getYearSummaries`). Ein Klick startet die Story des Jahres. Gibt es noch kein abgeschlossenes Jahr mit Bestellungen, kündigt eine Karte das laufende Jahr für den 1. Januar an. Das × führt zum Dashboard.
-- `GET /wrapped?year=2025` (`wrapped.html`) spielt die Story dieses Jahres. Das laufende, ein zukünftiges, ein ungültiges oder kein Jahr führt zurück zur Übersicht. Das × und die letzte Folie („All years“) führen ebenfalls zur Übersicht.
+- `GET /wrapped` (`wrapped-years.html`) listet alle angebotenen Jahre mit Bestellungen als Karten, neuestes zuerst, je mit Bestellungen, insgesamt gezahlt, beliebtestem Gericht und den eigenen Bestellungen und Ausgaben (`WrappedService.getYearSummaries`). Die Karte des laufenden Jahres trägt „Orders so far · final figures in January“. Ein Klick startet die Story des Jahres. Gibt es noch kein Jahr mit Bestellungen, kündigt eine Karte das nächste Jahr mit seinem Starttag an („Coming on 15 December 2026“). Das × führt zum Dashboard.
+- `GET /wrapped?year=2025` (`wrapped.html`) spielt die Story dieses Jahres. Ist das Jahr noch nicht vorbei (ab dem 15. Dezember), zeigt die erste Folie „Orders so far · final figures in January“ und die Zusammenfassung „… of 2026 so far“. Das laufende Jahr vor dem 15. Dezember, ein zukünftiges, ein ungültiges oder kein Jahr führt zurück zur Übersicht. Das × und die letzte Folie („All years“) führen ebenfalls zur Übersicht.
 
 **Was zählt** (`WrappedService`): Bestellungen mit Datum im gewählten Jahr im Status CLOSED oder ARCHIVED (die Beträge stehen fest) und mit mindestens einem Teilnehmer nach `OrderService.isParticipant`. Offene und bestellte Bestellungen zählen erst nach dem Schließen; Bestellungen ohne Standort zählen nur in der Gesamtfolie.
 
@@ -774,7 +889,7 @@ Ein Jahresrückblick im Story-Format (wie Spotify Wrapped): Folien zum Durchtipp
 | Ø Trinkgeld pro Bestellung | Trinkgeld gesamt ÷ Anzahl Artikelbestellungen (auch die ohne Trinkgeld), dazu der Anteil am Artikelwert in Prozent |
 | Personen | Anzahl verschiedener Teilnehmer |
 | Beliebteste Gerichte | Top 3 nach Menge. Artikel mit gleichem Namen (ohne Beachtung der Groß-/Kleinschreibung) werden über Menülisten hinweg zusammengezählt, ebenso alle Varianten eines Artikels (Optionen, Kommentare). Zum ersten Platz das Restaurant, aus dem das Gericht am häufigsten kam, und bei Artikeln mit Optionen die häufigste Variante („usually with Kalbfleisch“, bei Extras z. B. „Chicken and Salmon“); wurde das Gericht meist ohne Extras bestellt, entfällt sie |
-| Lieblingsrestaurant, stärkster Wochentag | nach Anzahl Bestellungen (`placeName` bzw. `orderDate`) |
+| Lieblingsrestaurant, stärkster Wochentag | nach Anzahl Bestellungen (Restaurant bzw. `orderDate`; Bestellungen ohne Restaurant zählen nach dem eingetippten Ort) |
 | Größte Runde | Bestellung mit den meisten Teilnehmern |
 
 Haben mindestens zwei Standorte Bestellungen, vergleicht eine Folie sie direkt (Bestellungen, Gerichte, insgesamt gezahlt, Ø Trinkgeld, Personen); der höchste Wert bekommt eine Krone.
@@ -793,12 +908,15 @@ Haben mindestens zwei Standorte Bestellungen, vergleicht eine Folie sie direkt (
 | Organisiert | gezählte Bestellungen, die der Nutzer angelegt hat |
 | Geld ausgelegt | gezählte Bestellungen, deren Empfänger der Nutzer ist (`paidByName`, sonst der Ersteller – wie bei den offenen Beträgen), mit Gesamtbetrag |
 | Platzierung | Platz nach Anzahl Bestellungen unter allen, die im Jahr bestellt haben (gleiche Anzahl = gleicher Platz); nur angezeigt für die Top 3 oder die obere Hälfte |
+| Mittagspartner („Your lunch buddy“) | wer am häufigsten in denselben gezählten Bestellungen war, mindestens zweimal (bei Gleichstand wer zuerst vorkam), mit dem Restaurant, in dem das am häufigsten war; dazu das Gericht, das beide am häufigsten hatten (die größte der beiden kleineren Mengen, bei Gleichstand das, das der Nutzer öfter hatte), und mit wie vielen verschiedenen Leuten der Nutzer insgesamt gegessen hat |
+| Dankeschön („A little thank you“) | bis zu drei Personen, die für den Nutzer das Geld ausgelegt haben (Empfänger nach `getPayee`, nie der Nutzer selbst), nach Anzahl, dann nach den Beträgen des Nutzers in diesen Bestellungen |
+| Erhaltene Danke | `OrderThanks` anderer zu gezählten Bestellungen, für die der Nutzer Empfänger ist (`ThanksService.isRecipient`); nur angezeigt, wenn es welche gibt |
 
-Bei Gleichstand gewinnt der Eintrag, der im Jahr zuerst vorkam. Der Standort, an dem der Nutzer am häufigsten bestellt hat, kommt zuerst. Wer im Jahr an keiner Bestellung teilgenommen hat, sieht statt der persönlichen Folien eine Hinweisfolie.
+Bei Gleichstand gewinnt der Eintrag, der im Jahr zuerst vorkam. Der Standort, an dem der Nutzer am häufigsten bestellt hat, kommt zuerst. Wer im Jahr an keiner Bestellung teilgenommen hat, sieht statt der persönlichen Folien eine Hinweisfolie. Die Folien „Your lunch buddy“ und „A little thank you“ erscheinen nur, wenn es einen Mittagspartner bzw. jemanden gibt, der Geld ausgelegt hat; die Zusammenfassung nennt den Mittagspartner.
 
-**Hinweis im Januar:** Den ganzen Januar über zeigt jede Seite mit angemeldetem Nutzer (Übersicht `/` und alle Unterseiten, nicht `/wrapped` selbst und nicht die öffentliche `/version`) unten rechts einen kleinen Hinweis „🎁 Your 2026 Wrapped“ mit Link direkt auf die Story des Vorjahres (`/wrapped?year=2026`). Dafür legt `WrappedHintAdvice` (`@ControllerAdvice`) `wrappedYear` (das Vorjahr) in jedes Model, sofern dieses Jahr Bestellungen hat; außerhalb des Januars oder ohne Bestellungen ist es `null`. Das Fragment `fragments/theme.html` rendert den Hinweis dann als `<template>` im `<head>`, `static/js/wrapped-hint.js` setzt ihn in den `<body>`. Das × verkleinert ihn auf das Geschenk-Symbol; das merkt sich der Browser pro Jahr in `localStorage` (`yy-wrapped-hint-min`). Außerhalb des Januars ist `/wrapped` weiter erreichbar, wird aber nirgends verlinkt.
+**Hinweis vom 15. Dezember bis 31. Januar:** In dieser Zeit zeigt jede Seite mit angemeldetem Nutzer (Übersicht `/` und alle Unterseiten, nicht `/wrapped` selbst und nicht die öffentliche `/version`) unten rechts einen kleinen Hinweis „🎁 Your 2026 Wrapped“ mit Link direkt auf die Story (`/wrapped?year=2026`): im Dezember die des laufenden Jahres (bisherige Zahlen), im Januar die des Vorjahres (endgültige Zahlen). Dafür legt `WrappedHintAdvice` (`@ControllerAdvice`) `wrappedYear` (`WrappedService.defaultYear`) in jedes Model, sofern dieses Jahr Bestellungen hat; außerhalb dieser Zeit (`WrappedService.isSeason`) oder ohne Bestellungen ist es `null`. Dazu kommt `wrappedSoFar` (das Jahr läuft noch). Das Fragment `fragments/theme.html` rendert den Hinweis dann als `<template>` im `<head>`, `static/js/wrapped-hint.js` setzt ihn in den `<body>`. Das × verkleinert ihn auf das Geschenk-Symbol; das merkt sich der Browser in `localStorage` (`yy-wrapped-hint-min`) pro Jahr, im Dezember mit dem Zusatz `-so-far` (z. B. `2026-so-far`): Wer ihn im Dezember verkleinert, sieht ihn im Januar mit den endgültigen Zahlen wieder groß. Außerhalb dieser Zeit ist `/wrapped` weiter erreichbar, wird aber nirgends verlinkt.
 
-**Vorschau zum Testen:** `/wrapped?preview=on` lässt die Wrapped-Regeln für die eigene Browser-Sitzung so tun, als wäre schon der 1. Januar des nächsten Jahres (`WrappedPreview`). Das laufende Jahr erscheint dann in der Übersicht und als Story (mit den Bestellungen bis heute, gekennzeichnet mit „Preview · orders so far“), und der Januar-Hinweis erscheint auf allen Seiten. Die Übersicht zeigt einen Vorschau-Hinweis mit „End preview“ (`/wrapped?preview=off`); sonst endet die Vorschau mit der Sitzung. Andere Nutzer sind nicht betroffen. Der Parameter übersteht die Namenseingabe.
+**Vorschau zum Testen:** `/wrapped?preview=on` lässt die Wrapped-Regeln für die eigene Browser-Sitzung so tun, als wäre schon der 15. Dezember des laufenden Jahres (`WrappedPreview`; ab dem 15. Dezember gilt das echte Datum). Das laufende Jahr erscheint dann in der Übersicht und als Story (mit den Bestellungen bis heute, gekennzeichnet mit „Preview · orders so far“), und der Hinweis erscheint auf allen Seiten. Die Übersicht zeigt einen Vorschau-Hinweis mit „End preview“ (`/wrapped?preview=off`); sonst endet die Vorschau mit der Sitzung. Andere Nutzer sind nicht betroffen. Der Parameter übersteht die Namenseingabe.
 
 **Release Notes:** Dort ist das Feature bewusst nur als „A secret statistics feature“ ohne Details erwähnt.
 
@@ -894,7 +1012,7 @@ java -DYATTA_YAM_YAM_PASSWORD=deinPasswort -jar target/yatta-yam-yam-1.16.0.jar
 mvn test
 ```
 
-Unit-Tests für Wochentage, Kategorien (Gruppierung, Anlegen, Verschieben, Löschen, Einsortieren, Import), Preis- und Texterkennung, die Adressprüfung des Web-Imports sowie `ClaudeMenuReader` gegen einen lokalen Ersatz-Server (ohne Netz und ohne API-Key).
+Unit-Tests für Wochentage, Kategorien (Gruppierung, Anlegen, Verschieben, Löschen, Einsortieren, Import), wer Menülisten wo bearbeiten darf, Restaurants und ihre Listen, Listen kopieren, Preis- und Texterkennung, die Adressprüfung des Web-Imports sowie `ClaudeMenuReader` gegen einen lokalen Ersatz-Server (ohne Netz und ohne API-Key). Dazu die kleinen Momente: Danke sagen (wer wem, die Dashboard-Karte), Meilensteine, Jahrestag, „Alle haben zurückgezahlt“, „The usual?“ und die Wrapped-Folien Mittagspartner und Dankeschön.
 
 ---
 
@@ -905,13 +1023,23 @@ Yatta-Yam-Yam/
 ├── pom.xml
 ├── src/test/java/com/nameapp/              # Unit-Tests (mvn test)
 │   ├── config/SecurityConfigRememberMeTest.java # Remember-Me übersteht Neustarts
+│   ├── controller/ItemListAccessTest.java  # Wer Menülisten wo bearbeiten darf, Rückweg
 │   ├── model/ItemOptionsTest.java          # Preise und Namen mit Extras und Auswahl
 │   ├── model/WeekdaysTest.java
 │   ├── model/MenuSectionTest.java
+│   ├── model/ItemListRestaurantTest.java   # Zu welchem Restaurant eine Liste gehört, davon weg verschobene Bestellungen
+│   ├── model/RestaurantLocationTest.java   # Welche Restaurants zum Standort einer Bestellung passen
 │   ├── service/ItemCategoryServiceTest.java
+│   ├── service/ItemListCopyServiceTest.java # Liste kopieren: Artikel, Optionen, Kategorien, Speisekarten-Dateien; die alte bleibt
 │   ├── service/MenuAttachmentServiceTest.java
+│   ├── service/MomentServiceTest.java      # Meilensteine, Jahrestag (auch 29. Februar), „Alle haben zurückgezahlt“
 │   ├── service/OrderServiceOptionsTest.java # Auswahl und Kommentare speichern, Telefonbestellung, Artikel- und Preisprüfung
+│   ├── service/OrderServiceSuggestionTest.java # Gericht vorschlagen: Prüfungen, wer entfernen darf, eins in die Bestellung
+│   ├── service/RestaurantServiceTest.java  # Restaurants, ältere Bestellungen zuordnen, die Listen der Restaurants
 │   ├── service/SongServiceTest.java
+│   ├── service/ThanksServiceTest.java      # Danke sagen: wer wem, einmal pro Bestellung, die Karte auf dem Dashboard
+│   ├── service/UsualDishServiceTest.java   # „The usual?“: häufigstes Gericht, Optionen, Kommentar, heutige Karte, kopierte Listen
+│   ├── service/WrappedBuddyTest.java       # Wrapped: Mittagspartner, gemeinsames Gericht, wer Geld ausgelegt hat, erhaltene Danke
 │   ├── service/WrappedVariantTest.java     # Wrapped: Top-Gerichte mit häufigster Variante
 │   └── service/menuimport/                 # Preise, Textparser, Adressprüfung, Claude-Anfrage, Kategorien im Import
 └── src/main/
@@ -922,17 +1050,20 @@ Yatta-Yam-Yam/
     │   │   ├── OpenDebtInterceptor.java      # Offene Beträge des Nutzers für das Badge in der Menüleiste
     │   │   ├── SecurityConfig.java           # Spring Security Konfiguration
     │   │   ├── WebConfig.java                # Web-Konfiguration (z. B. statische Ressourcen)
-    │   │   ├── WrappedHintAdvice.java        # wrappedYear im Januar für den Wrapped-Hinweis
+    │   │   ├── WrappedHintAdvice.java        # wrappedYear vom 15.12. bis 31.01. für den Wrapped-Hinweis
     │   │   └── WrappedPreview.java           # Wrapped-Vorschau zum Testen (?preview=on, pro Sitzung)
     │   ├── controller/
     │   │   ├── ChatController.java           # Chat der Symbolics-Kommandozeile (JSON)
     │   │   ├── ContactController.java        # Kontaktbuch: Liste, Anlegen, Bearbeiten, Löschen
     │   │   ├── ItemCategoryController.java   # Kategorien einer Liste: anlegen, ändern, verschieben, löschen, einsortieren
+    │   │   ├── ItemListAccess.java           # Wer eine Menüliste ändern darf (Bestellseite: Ersteller, versteckte Seite: alle) und der Rückweg
+    │   │   ├── ItemListController.java       # Versteckte Seiten /orders/itemlists: Übersicht nach Restaurant, Sichtbarkeit, Restaurant, Kopieren, eine Liste bearbeiten
     │   │   ├── LoginController.java          # Cookie-Login, Nutzer-Flow, /users, /version, /themes, /links
     │   │   ├── MenuAttachmentController.java # Speisekarte hinterlegen: Dateien hochladen, Links, entfernen
     │   │   ├── MenuImportController.java     # Menü-Import: hochladen/URL, prüfen, übernehmen
     │   │   ├── MusicController.java          # Jukebox: versteckte Seite /music, Song-Dateien, Playlist, Zähler
     │   │   ├── OrderController.java          # Bestellungen, Auswahl, Zahlungen, Artikelverwaltung
+    │   │   ├── RestaurantController.java     # Restaurants: Liste, Anlegen, Bearbeiten, Löschen; versteckte Seite /restaurants/assign
     │   │   └── WrappedController.java        # Jahresrückblick /wrapped
     │   ├── model/
     │   │   ├── AppUser.java                  # Nutzer-Entität
@@ -941,12 +1072,14 @@ Yatta-Yam-Yam/
     │   │   ├── FoodOrder.java                # Bestellungs-Entität (inkl. Status- und Standort-Enum)
     │   │   ├── Item.java                     # Einzelner Menüartikel
     │   │   ├── ItemCategory.java             # Kategorie einer Liste („Mittagsmenü“) mit Hinweis und Reihenfolge
-    │   │   ├── ItemList.java                 # Menüliste (Sammlung von Items)
+    │   │   ├── ItemList.java                 # Menüliste (Sammlung von Items) eines Restaurants
     │   │   ├── ItemOption.java               # Extra (mit Grundpreis) oder Auswahl (ohne) eines Artikels
     │   │   ├── MenuAttachment.java           # Hinterlegte Speisekarte: PDF, Bild oder Link
     │   │   ├── MenuSection.java              # Artikel nach Kategorie gruppiert (Anzeige, keine Entität)
     │   │   ├── OrderNote.java                # Notiz eines Nutzers zu einer Bestellung (privat oder öffentlich)
+    │   │   ├── OrderThanks.java              # „Say thanks“: wer sich für eine Bestellung bedankt hat
     │   │   ├── PaymentEvent.java             # Änderung des Zahlungsstatus (für „Last transactions“)
+    │   │   ├── Restaurant.java               # Restaurant (Name, Standort, Kontaktbuch-Eintrag)
     │   │   ├── SelectionItem.java            # Verbindet UserOrderSelection mit Item + gewählten Optionen + Kommentar + Menge
     │   │   ├── Song.java                     # Song für die Jukebox (Titel, Datum, Zähler)
     │   │   ├── UserOrderSelection.java       # Nutzerauswahl für eine Bestellung
@@ -961,7 +1094,9 @@ Yatta-Yam-Yam/
     │   │   ├── ItemRepository.java
     │   │   ├── MenuAttachmentRepository.java
     │   │   ├── OrderNoteRepository.java
+    │   │   ├── OrderThanksRepository.java
     │   │   ├── PaymentEventRepository.java
+    │   │   ├── RestaurantRepository.java
     │   │   ├── SelectionItemRepository.java
     │   │   ├── SongRepository.java
     │   │   └── UserOrderSelectionRepository.java
@@ -970,12 +1105,17 @@ Yatta-Yam-Yam/
     │       ├── ChatService.java              # Chat: Nachrichten, Limits, Aufräumen, wer online ist
     │       ├── ContactService.java           # Kontakte speichern (inkl. Bild-Upload), löschen
     │       ├── ItemCategoryService.java      # Kategorien: anlegen, umbenennen, Reihenfolge, löschen, einsortieren
-    │       ├── MenuAttachmentService.java    # Speisekarten-Dateien prüfen und speichern, Links, Duplikate
+    │       ├── ItemListCopyService.java      # Liste kopieren (z. B. für neue Preise), die alte bleibt
+    │       ├── MenuAttachmentService.java    # Speisekarten-Dateien prüfen und speichern, Links, Duplikate, in eine andere Liste kopieren
+    │       ├── MomentService.java            # Meilensteine, Jahrestag, „Alle haben zurückgezahlt“
     │       ├── OrderNoteService.java         # Notizen: speichern, löschen, Sichtbarkeit
     │       ├── OrderService.java             # Bestelllogik, Kostenberechnung, Zahlungen
     │       ├── PaymentCalculatorService.java # Daten für den Zahlungsrechner (nur lesend)
+    │       ├── RestaurantService.java        # Restaurants: speichern mit Kontakt, Duplikate, ältere Bestellungen zuordnen, ihre Menülisten
     │       ├── SongService.java              # Songs: Dateien prüfen und speichern, Playlist eines Links, Zähler
+    │       ├── ThanksService.java            # Danke sagen: wer wem, die Karte auf dem Dashboard, Zähler
     │       ├── TransactionService.java       # Daten für „Last transactions“ (nur lesend)
+    │       ├── UsualDishService.java         # „The usual?“: das übliche Gericht für eine offene Bestellung
     │       ├── WrappedService.java           # Zahlen für den Jahresrückblick
     │       └── menuimport/                   # Menü-Import
     │           ├── MenuImportService.java    # Ablauf: Quelle → Claude oder Textparser → Prüfformular → Artikel
@@ -1001,6 +1141,7 @@ Yatta-Yam-Yam/
         │   │   ├── jukebox.css               # Jukebox unten rechts (?music=…)
         │   │   ├── kaching.css               # Ka-ching!-Show beim Bestätigen einer Zahlung (nur Bestellseite)
         │   │   ├── mario.css                 # Super-Mario-Hommage (MAR10-Tag, 10. März)
+        │   │   ├── moments.css               # Kleine Momente: Danke-Knopf, Karten, „The usual?“, Feier-Dialog, Konfetti
         │   │   ├── money.css                 # Money-Look (nur per Link; außerdem über die Bezahldialoge)
         │   │   ├── muertos.css               # Día-de-los-Muertos-Look (ohne Wirkung außerhalb der Saison)
         │   │   ├── pasta.css                 # Pasta-Look (nur per Link, ohne Saison)
@@ -1025,6 +1166,7 @@ Yatta-Yam-Yam/
         │       ├── jukebox.js                # Jukebox: Playlist aus ?music=…, bleibt im Tab, zählt Wiedergaben
         │       ├── kaching.js                # Ka-ching! beim Bestätigen einer Zahlung: Münzregen, Münzhaufen bei Bar, PAID-Stempel
         │       ├── mario.js                  # Mario-Besucher: Pixel-Koch, Brokkoli, Vogel mit Pizza, Ziegelblock
+        │       ├── moments.js                # Kleine Momente: Feiern nacheinander, schließbare Karten, Konfetti und Herzen
         │       ├── money.js                  # Money-Besucher: geflügelte Scheine, Sparschwein, rollende Münze, Münze an der Schnur, leeres Portemonnaie
         │       ├── muertos.js                # Día-de-los-Muertos-Besucher: Monarchfalter, Catrina, Skelett mit Gitarre
         │       ├── music-links.js            # /music: Link-Generator, immer nur ein Song gleichzeitig
@@ -1033,13 +1175,14 @@ Yatta-Yam-Yam/
         │       ├── pelmeni.js                # Pelmeni-Besucher: Löffel-Surfer, Teigtaschen-Parade, Gabel
         │       ├── pokemon.js                # Pokémon-Besucher: erfundene Pixel-Essensmonster, Grillhähnchen, Spielmodul
         │       ├── pizza.js                  # Pizza-Besucher: fliegende Pizza, Pizzastück, Pizzabäcker
+        │       ├── restaurant-select.js      # Restaurantauswahl im Bestellformular: nur die des Standorts, „New restaurant…“, Duplikat-Hinweis
         │       ├── symbolics.js              # Symbolics-Modus: bedienbare Kommandozeile mit Tab-Vervollständigung
         │       ├── symbolics-apps.js         # Programme der Kommandozeile: GREP, TOP, PS, NEOFETCH, VIM, SL, ...
         │       ├── symbolics-chat.js         # Chat #lunch (CHAT, WALL, WHO) und der Küchen-Bot (TALK)
         │       ├── theme-info.js             # (i)-Knopf in der Menüleiste mit Infos zum aktiven Look
         │       ├── theme.js                  # Hell/dunkel nach Systemeinstellung, Saison-Looks, Symbolics-Easter-Egg
         │       ├── visitors.js               # Besucher: Zeitplan, Bewegungen, Rufwort
-        │       ├── wrapped-hint.js           # Januar: Hinweis auf den Jahresrückblick unten rechts
+        │       ├── wrapped-hint.js           # 15.12.–31.01.: Hinweis auf den Jahresrückblick unten rechts
         │       └── wrapped.js                # Story-Navigation des Jahresrückblicks
         └── templates/                        # Thymeleaf HTML-Templates
             ├── index.html                    # Namenseingabe
@@ -1058,7 +1201,11 @@ Yatta-Yam-Yam/
             ├── menu-import.html              # Menü-Import: Quelle wählen, Ergebnis prüfen
             ├── contacts.html                 # Kontaktbuch (Liste mit Standortfilter)
             ├── contact-edit.html             # Kontakt anlegen / bearbeiten
-            ├── itemlists.html                # Versteckte Seite: alle Menülisten + Sichtbarkeitsschalter
+            ├── restaurants.html              # Restaurants (Liste mit Standortfilter)
+            ├── restaurant-edit.html          # Restaurant anlegen / bearbeiten (mit Kontaktbuch-Eintrag)
+            ├── restaurant-assign.html        # Versteckte Seite: älteren Bestellungen ihr Restaurant geben
+            ├── itemlists.html                # Versteckte Seite: alle Menülisten nach Restaurant mit Nutzung + Sichtbarkeitsschalter, Restaurant zuordnen
+            ├── itemlist-edit.html            # Versteckte Seite: eine Menüliste ohne Bestellung bearbeiten
             ├── links.html                    # Versteckte Seite: Übersicht aller versteckten Seiten und Funktionen
             ├── music.html                    # Versteckte Seite: Songs für die Jukebox und der Link-Generator
             ├── last-transactions.html        # Versteckte Seite: letzte Bezahlt-Markierungen und Rücknahmen
@@ -1066,13 +1213,15 @@ Yatta-Yam-Yam/
             ├── users.html                    # Nutzerstatistiken
             ├── version.html                  # Versionsinfo
             ├── wrapped.html                  # Jahresrückblick „Wrapped“ (Story-Folien eines Jahres)
-            ├── wrapped-years.html            # Wrapped: Übersicht aller vergangenen Jahre
+            ├── wrapped-years.html            # Wrapped: Übersicht aller Jahre
             └── fragments/
                 ├── item-options.html         # Optionen eines Artikels bearbeiten (Name + Preis pro Zeile)
+                ├── list-editor.html          # „Add Item“, Kategorien-Panel, Speisekarte: Bestellseite und Seite der Liste
                 ├── open-debt-badge.html      # Rotes Badge mit offenem Betrag neben dem Namen
                 ├── payment-calculator.html   # Pop-up „Payment calculator“ auf dem Dashboard
                 ├── payment-method.html       # Badge für eine Zahlungsart (PayPal, Wero, Cash)
-                ├── theme.html                # Einbindung im <head>: Theme-Skripte und -Styles, die Jukebox, im Januar der Wrapped-Hinweis
+                ├── restaurant-select.html    # Restaurantauswahl (nach Standort gruppiert, „New restaurant…“)
+                ├── theme.html                # Einbindung im <head>: Theme-Skripte und -Styles, die Jukebox, vom 15.12. bis 31.01. der Wrapped-Hinweis
                 └── weekdays.html             # Wochentag-Knöpfe Mo–So für Artikel, Badge „Tue only“
 ```
 
@@ -1168,7 +1317,7 @@ Ein versteckter dritter Look im Stil von symbolics.com, der ersten jemals regist
   - **Hilfe:** `HELP`, `--help`, `-h` und `/?` listen die Befehle; `<Befehl> --help` zeigt die Kurzhilfe (Aufruf, Zweck, andere Namen), `MAN <Befehl>` die Manpage im klassischen Layout – auch für Befehle, die `HELP` nicht listet. Die Befehle stehen in einem Register (`define()` mit Aufruf, Zweck, Manpage-Text, Zeile für `HELP`, Vervollständigung der Argumente, `hidden` für die Überraschungen); Tab vervollständigt alle nicht versteckten Befehle, eigene Aliase und bei `MAN`, `THEME` und `DIR` auch das Argument.
   - **Shell-Komfort:** `|` leitet die Ausgabe eines Befehls an den nächsten (`HISTORY | GREP OPEN`, `LS -LA | GREP LRWX`, `FORTUNE | COWSAY | LOLCAT`; Befehle, die erst Daten laden, werden abgewartet). `HISTORY` (`-C` leert), `!!`, `!N`, `!-N`, `!Text`; Strg+R sucht rückwärts im Verlauf (`(REVERSE-I-SEARCH)`), Strg+L leert, Strg+C bricht die Eingabe oder ein laufendes Programm ab (ohne markierten Text; mit Markierung kopiert es wie gewohnt). `ALIAS LL='LS -LA'`, `ALIAS`, `UNALIAS <Name>`/`-A`; Aliase bleiben pro Browser (`localStorage`, `yy-terminal-aliases`).
   - **Programme** (`static/js/symbolics-apps.js`, über `window.yySymbolics.define()`; brauchen nichts Neues vom Server – was sie zeigen, kommt von der Seite oder aus Seiten der App, die im Hintergrund abgerufen werden):
-    - In `HELP`: `GREP <Text>` (alias `FIND`; markiert alle Fundstellen über die CSS Custom Highlight API, ohne das DOM zu ändern, Enter auf leerer Zeile springt weiter, `GREP` allein hebt auf; nach `|` filtert es Zeilen), `ORDER <Ort>` (öffnet „New Order“ mit vorausgefülltem Ort), `PS` und `TOP`/`HTOP` (die Bestellungen des Dashboards als Prozesse: PID = Bestellnummer, %CPU = Teilnehmer; `TOP` als Vollbild, alle 5 s neu, ↑/↓ wählen, Enter öffnet, K „tötet“, Q beendet), `OWE` (was man noch zahlen muss, aus der Liste der Startseite), `CALC <Rechnung>` (alias `BC`; + - * / % ^ und Klammern ohne `eval`, Komma als Dezimalzeichen; allein öffnet es den Zahlungsrechner), `THEME [LIST|<Look>]` (Vorschau eines Looks per `?theme=`), `NEOFETCH` (Systeminfos mit ASCII-Logo).
+    - In `HELP`: `GREP <Text>` (alias `FIND`; markiert alle Fundstellen über die CSS Custom Highlight API, ohne das DOM zu ändern, Enter auf leerer Zeile springt weiter, `GREP` allein hebt auf; nach `|` filtert es Zeilen), `ORDER <Ort>` (öffnet „New Order“ mit diesem Restaurant ausgewählt, sonst „New restaurant…“ mit vorausgefülltem Namen), `PS` und `TOP`/`HTOP` (die Bestellungen des Dashboards als Prozesse: PID = Bestellnummer, %CPU = Teilnehmer; `TOP` als Vollbild, alle 5 s neu, ↑/↓ wählen, Enter öffnet, K „tötet“, Q beendet), `OWE` (was man noch zahlen muss, aus der Liste der Startseite), `CALC <Rechnung>` (alias `BC`; + - * / % ^ und Klammern ohne `eval`, Komma als Dezimalzeichen; allein öffnet es den Zahlungsrechner), `THEME [LIST|<Look>]` (Vorschau eines Looks per `?theme=`), `NEOFETCH` (Systeminfos mit ASCII-Logo).
     - Versteckt, für Admins: `VIM`/`VI` (Vollbild-Editor mit Normal-, Einfüge- und Befehlsmodus; raus nur mit `:q!`, `:wq`, `ZZ`, `ZQ` – oder auf dem Handy per Knopf; wer herumirrt, bekommt Hinweise bis zum Stack-Overflow-Zitat; `NANO`/`EMACS` öffnen mit einem Seitenhieb ebenfalls Vim), `SL` (eine Dampflok fährt über den Bildschirm, Strg+C wirkt nicht), `CMATRIX` (Matrix-Regen mit „WAKE UP, …“), `REBOOT` (BIOS-Startbildschirm, danach lädt die Seite neu), `SHUTDOWN` (Herunterfahren bis „It's now safe to turn off your computer.“), `UPTIME`, `PING <Host>` (Antwortzeiten in Minuten, Strg+C stoppt), `KILL`, `RM`, `MAKE` (`make love` → „NOT WAR?“, `make coffee` → 418), `SSH`, `FORTUNE`, `COWSAY`, `LOLCAT`, `JUKEBOX` (siehe [Jukebox](#easter-egg-jukebox-tippen)), dazu `XYZZY` und `HELLO`.
     - Bildschirmschoner: Nach 10 Minuten ohne Eingabe (sichtbarer Tab, kein offener Dialog, nicht bei `prefers-reduced-motion`) kommt der Matrix-Regen; jede Taste, Maus- oder Touch-Bewegung beendet ihn.
     - Vollbild-Programme liegen als Ebene über allem in der Kommandozeile, bekommen die Tasten (die Seite und das Rufwort `symbolics` nicht) und geben den Fokus beim Schließen an die Zeile zurück.
@@ -1212,7 +1361,7 @@ Eine versteckte Musikecke: Songs werden auf der versteckten Seite `/music` hochg
 - **×** oder `?music=off` schließt sie für den Tab, **−** verkleinert sie zu einer Pille mit kleiner Platte und Titel (ein Klick öffnet sie wieder).
 - Bedienung: Play/Pause, zurück (an den Anfang des Songs, außer er hat gerade erst begonnen), weiter, Fortschrittsbalken, Songliste, Stummschalten und Lautstärke. Die Lautstärke gilt pro Browser (`localStorage`, `yy-jukebox-volume`); auf Touch-Geräten gibt es nur Stummschalten, den Rest machen die Tasten des Geräts. Nach dem letzten Song geht es zurück zum ersten und hält an; ein Song, der sich nicht abspielen lässt, wird beim Spielen übersprungen. Medientasten und Sperrbildschirm funktionieren über die Media Session API.
 - Songs brauchen beide Login-Stufen: davor (und auf `/login`) wartet die Jukebox auf die nächste Seite.
-- Position: fest unten rechts, unter Dialogen (`z-index` 1035). Im Januar sitzt sie über dem Wrapped-Hinweis, im Symbolics-Modus über der Kommandozeile und schiebt den Saison-Hinweis nach oben (`--yy-jukebox-space`, per `ResizeObserver` aus ihrer Höhe gesetzt). Wird nicht gedruckt.
+- Position: fest unten rechts, unter Dialogen (`z-index` 1035). Vom 15. Dezember bis 31. Januar sitzt sie über dem Wrapped-Hinweis, im Symbolics-Modus über der Kommandozeile und schiebt den Saison-Hinweis nach oben (`--yy-jukebox-space`, per `ResizeObserver` aus ihrer Höhe gesetzt). Wird nicht gedruckt.
 
 ### Der Look
 
@@ -1233,3 +1382,48 @@ Eine Wiedergabe zählt einmal pro Song-Start nach 30 Sekunden Zuhören, bei kür
 ### Dateien
 
 Songs liegen als `<uuid>.<endung>` unter `music/` im Arbeitsverzeichnis (siehe [Datei-Uploads](#datei-uploads)), der Originalname lebt nur als Titel weiter. `/music/{id}/audio` und `/music/{id}/download` liefern sie mit dem beim Hochladen erkannten Typ aus, mit Range-Requests (206) zum Spulen, ETag (SHA-256) und `Cache-Control: private, max-age=30 Tage`; ein Dateiname, der aus dem Ordner herauszeigt, wird nie ausgeliefert.
+
+---
+
+## 14. Kleine Momente
+
+Kleine Überraschungen, die sich gut anfühlen sollen: selten, verdient und ohne jemanden mit anderen zu vergleichen oder bloßzustellen. Meilensteine und Jahrestag nennen keine Beträge. Jeder Moment lässt sich über einen Link ausprobieren (siehe [Ausprobieren](#ausprobieren)).
+
+### Danke sagen
+
+`ThanksService`. Wer bei einer Bestellung mitgegessen hat (`OrderService.isParticipant`), kann ab dem Bestellen (Status ORDERED, CLOSED oder ARCHIVED) unter „My Summary“ einmal „🙏 Say thanks to …“ klicken (`POST /orders/{id}/thanks`). Bedankt werden der Ersteller, der telefoniert hat, und, wenn jemand anderes das Geld ausgelegt hat (`OrderService.getPayee`), auch diese Person; man selbst nie. Wer alles selbst gemacht hat, sieht den Knopf nicht. Direkt nach dem eigenen „Paid“ leuchtet der Knopf kurz auf („Paid and done. Make their day:“). Beim Klick steigen ein paar Herzen auf, dann geht das Formular ab; danach steht dort „You said thanks to …“. Unter „All Participants“ steht ein 🙏 neben den Namen derer, die Danke gesagt haben.
+
+Die Bedankten sehen auf dem Dashboard eine Karte „A little thank you“: pro Bestellung, wer Danke gesagt hat („Paula, Lea and 3 others say thank you for Pizzeria Roma“), neueste zuerst. „💛 Aww, thanks!“ schließt sie (`POST /orders/thanks/seen` setzt `AppUser.thanksSeenAt`); spätere Danke bringen sie zurück. Ohne Schließen fallen Danke nach 14 Tagen heraus (`ThanksService.CARD_DAYS`). Die Übersicht (`/`) zählt alle erhaltenen Danke („Thank-yous received“), Wrapped die des Jahres.
+
+### The usual?
+
+`UsualDishService`. Öffnet jemand eine offene Artikelbestellung (kein Cost split), in der er noch nichts gewählt hat, schlägt eine Karte über der Auswahl das Gericht vor, das er bei diesem Restaurant am häufigsten hatte (bei Bestellungen aus der Zeit vor den Restaurants: bei dieser Liste), genau so wie damals, mit Optionen und Kommentar. Ein Gericht zählt einmal pro Bestellung; bei Gleichstand gewinnt das zuletzt bestellte. Hatte er jedes nur einmal, fragt die Karte „Same as last time?“ statt „The usual?“.
+
+Vorgeschlagen wird nur, was am Wochentag der Bestellung auf der Karte steht: dasselbe Item, sonst eines mit gleichem Namen (z. B. nach dem Kopieren der Liste für neue Preise), mit jeder Option von damals (per ID oder Name); bei Pflichtauswahl genau eine. Passt das häufigste Gericht nicht mehr, kommt das nächste. „Yes, please“ setzt Menge, Optionen und Kommentar im Auswahlformular und speichert es auf dem normalen Weg (`/orders/{id}/select`, mit allen Prüfungen). Das × schließt die Karte für diese Bestellung (im Browser gemerkt: `localStorage` `yy-card-usual-<id>`).
+
+### Meilensteine
+
+`MomentService.celebrateMilestone`. Kommt jemand zu einer Bestellung dazu (erstes Gericht gespeichert, ein vorgeschlagenes Gericht in die eigene Bestellung gelegt oder einem Cost split beigetreten), zählt der Server, an wie vielen Bestellungen er jetzt teilnimmt (`isParticipant`, jeder Status). Ist das die 1., 10., 25., 50., 100., 150., 200., 250., 300., 400., 500., 750. oder 1000. (danach jede 250.) und noch nicht gefeiert (`AppUser.milestoneCelebrated`), zeigt die Bestellseite eine Feier mit Konfetti: „Your 10th order!“, wann, womit und wo alles anfing, das Lieblingsgericht (wenn öfter als einmal) und wie viele verschiedene Restaurants es bisher waren. Die erste Bestellung begrüßt nur („Welcome to the table“). Eine Auswahl zu ändern löst nichts aus, und alles herauszunehmen und wieder hineinzulegen feiert nicht noch einmal.
+
+### Jahrestag
+
+`MomentService.anniversary`. Ein Jahr (zwei, drei …) nach dem Tag, an dem jemand zu Yatta-Yam-Yam kam (`AppUser.registeredAt`; bei Nutzern aus der Zeit vor dieser Spalte das Datum der ersten Bestellung), zeigt das Dashboard am Tag selbst und an den sechs Tagen danach eine Karte „One year of Yatta-Yam-Yam!“ mit Konfetti und der Geschichte bisher: Bestellungen, Restaurants, Lieblingsgericht und womit alles anfing. Wer an einem 29. Februar kam, feiert in den anderen Jahren am 28. Wer noch nie bestellt hat, bekommt keine Karte. Das × schließt sie für dieses Jubiläum (`localStorage` `yy-card-anniversary-<userId>-<Datum>+<Jahre>`).
+
+### Alle haben zurückgezahlt
+
+`MomentService.paidBack`. Ist eine Bestellung geschlossen (CLOSED) und haben alle Teilnehmer außer dem Empfänger bezahlt (selbst markiert oder vom Ersteller), sehen der Empfänger und der Ersteller auf der Bestellseite eine Feier: „Everyone has paid you back!“ (für einen Ersteller, der nicht ausgelegt hat: „Everyone has paid Nik back!“) mit Betrag und Anzahl Personen; der Ersteller kann die Bestellung gleich dort archivieren. Das gilt nur, wenn die letzte Zahlung (`PaymentEvent` `PAID` oder `PAID_BY_OWNER`, `PaymentEventRepository.findLatestAt`) höchstens 14 Tage her ist, damit alte Bestellungen nicht plötzlich feiern, und nur einmal pro Browser (`localStorage` `yy-moment-paid-back-<id>`).
+
+### Ausprobieren
+
+Auf `/links` unter „Little moments“: `/orders/dashboard?moment=anniversary` zeigt die Jahrestag-Karte heute (mindestens ein Jahr), `/orders/{id}?moment=milestone` die Meilenstein-Feier mit der aktuellen Bestellzahl und `/orders/{id}?moment=paid-back` „Alle haben zurückgezahlt“ mit den Zahlen dieser Bestellung, auch wenn noch nicht alle bezahlt haben. Nichts davon wird gespeichert oder im Browser gemerkt, der echte Moment kommt also trotzdem.
+
+### Technik
+
+`static/js/moments.js` und `static/css/moments.css`, eingebunden auf Bestellseite und Dashboard:
+
+- **Feiern** (`[data-yy-moment]`) erscheinen nach dem Laden nacheinander als Dialog mit Konfetti; der Fokus bleibt im Dialog, Esc, ein Klick daneben oder der Knopf schließt ihn. `data-yy-moment-once="<key>"` zeigt eine Feier nur einmal pro Browser (`localStorage` `yy-moment-<key>`).
+- **Karten** (`[data-yy-card="<key>"]`) werden versteckt gerendert und nur gezeigt, wenn sie in diesem Browser nicht geschlossen wurden (`localStorage` `yy-card-<key>`); `always` zeigt sie immer (Vorschau).
+- **Herzen** steigen beim Danke-Knopf auf (`form[data-yy-thanks]` wartet 900 ms) und einmal nach dem Senden (`[data-yy-hearts]`); `[data-yy-confetti]` lässt Konfetti aus einer Karte platzen.
+- Konfetti und Herzen laufen über die Web Animations API in Ebenen, die keine Klicks abfangen. Bei `prefers-reduced-motion` fliegt nichts, Karten und Dialoge erscheinen trotzdem.
+
+**Release Notes:** Danke sagen und „The usual?“ werden offen beschrieben, Meilensteine, Jahrestag, „Alle haben zurückgezahlt“ und die neuen Wrapped-Folien nur angedeutet.

@@ -5,7 +5,6 @@ import com.nameapp.model.ItemList;
 import com.nameapp.service.AppUserService;
 import com.nameapp.service.ItemCategoryService;
 import com.nameapp.service.ItemCategoryService.CategoryException;
-import com.nameapp.service.OrderService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.*;
@@ -14,22 +13,23 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import java.util.*;
 
 /**
- * Categories of a menu list ("Lunch menu", "Pizza") on the order page: add, edit,
- * reorder, delete and put items into them. Only the list's creator may do that.
- * After each action the order page opens the categories panel again.
+ * Categories of a menu list ("Lunch menu", "Pizza") on the order page or the hidden
+ * list page: add, edit, reorder, delete and put items into them. On an order page only
+ * the list's creator may do that (see {@link ItemListAccess}). After each action the
+ * page opens the categories panel again.
  */
 @Controller
 @RequestMapping("/orders/itemlist/{listId}/categories")
 public class ItemCategoryController {
 
     private final ItemCategoryService categoryService;
-    private final OrderService orderService;
+    private final ItemListAccess listAccess;
     private final AppUserService userService;
 
-    public ItemCategoryController(ItemCategoryService categoryService, OrderService orderService,
+    public ItemCategoryController(ItemCategoryService categoryService, ItemListAccess listAccess,
                                   AppUserService userService) {
         this.categoryService = categoryService;
-        this.orderService = orderService;
+        this.listAccess = listAccess;
         this.userService = userService;
     }
 
@@ -49,15 +49,9 @@ public class ItemCategoryController {
                 .findFirst();
     }
 
-    private Optional<ItemList> ownList(Long listId, AppUser user) {
-        return orderService.findItemList(listId)
-                .filter(list -> list.getCreator() != null && list.getCreator().getId().equals(user.getId()));
-    }
-
-    private static String back(Long orderId, RedirectAttributes redirect) {
-        if (orderId == null) return "redirect:/orders/dashboard";
+    private static String back(Long listId, Long orderId, RedirectAttributes redirect) {
         redirect.addFlashAttribute("openCategories", true);
-        return "redirect:/orders/" + orderId + "#categories";
+        return ItemListAccess.back(listId, orderId, "categories");
     }
 
     @PostMapping("/add")
@@ -68,15 +62,15 @@ public class ItemCategoryController {
                       HttpServletRequest request, RedirectAttributes redirect) {
         Optional<AppUser> user = currentUser(request);
         if (user.isEmpty()) return "redirect:/";
-        Optional<ItemList> list = ownList(listId, user.get());
-        if (list.isEmpty()) return back(orderId, redirect);
+        Optional<ItemList> list = listAccess.editableList(listId, user.get(), orderId);
+        if (list.isEmpty()) return back(listId, orderId, redirect);
 
         try {
             categoryService.add(list.get(), name, note);
         } catch (CategoryException e) {
             redirect.addFlashAttribute("categoryError", e.getMessage());
         }
-        return back(orderId, redirect);
+        return back(listId, orderId, redirect);
     }
 
     @PostMapping("/{categoryId}/edit")
@@ -88,15 +82,15 @@ public class ItemCategoryController {
                        HttpServletRequest request, RedirectAttributes redirect) {
         Optional<AppUser> user = currentUser(request);
         if (user.isEmpty()) return "redirect:/";
-        Optional<ItemList> list = ownList(listId, user.get());
-        if (list.isEmpty()) return back(orderId, redirect);
+        Optional<ItemList> list = listAccess.editableList(listId, user.get(), orderId);
+        if (list.isEmpty()) return back(listId, orderId, redirect);
 
         try {
             categoryService.update(list.get(), categoryId, name, note);
         } catch (CategoryException e) {
             redirect.addFlashAttribute("categoryError", e.getMessage());
         }
-        return back(orderId, redirect);
+        return back(listId, orderId, redirect);
     }
 
     @PostMapping("/{categoryId}/move")
@@ -107,9 +101,9 @@ public class ItemCategoryController {
                        HttpServletRequest request, RedirectAttributes redirect) {
         Optional<AppUser> user = currentUser(request);
         if (user.isEmpty()) return "redirect:/";
-        ownList(listId, user.get()).ifPresent(list ->
+        listAccess.editableList(listId, user.get(), orderId).ifPresent(list ->
                 categoryService.move(list, categoryId, !"down".equalsIgnoreCase(direction)));
-        return back(orderId, redirect);
+        return back(listId, orderId, redirect);
     }
 
     @PostMapping("/{categoryId}/delete")
@@ -119,8 +113,8 @@ public class ItemCategoryController {
                          HttpServletRequest request, RedirectAttributes redirect) {
         Optional<AppUser> user = currentUser(request);
         if (user.isEmpty()) return "redirect:/";
-        ownList(listId, user.get()).ifPresent(list -> categoryService.delete(list, categoryId));
-        return back(orderId, redirect);
+        listAccess.editableList(listId, user.get(), orderId).ifPresent(list -> categoryService.delete(list, categoryId));
+        return back(listId, orderId, redirect);
     }
 
     /** "Sort items": one select per item, sent as cat_{itemId} = category id or empty. */
@@ -131,8 +125,8 @@ public class ItemCategoryController {
                          HttpServletRequest request, RedirectAttributes redirect) {
         Optional<AppUser> user = currentUser(request);
         if (user.isEmpty()) return "redirect:/";
-        Optional<ItemList> list = ownList(listId, user.get());
-        if (list.isEmpty()) return back(orderId, redirect);
+        Optional<ItemList> list = listAccess.editableList(listId, user.get(), orderId);
+        if (list.isEmpty()) return back(listId, orderId, redirect);
 
         Map<Long, Long> categoryByItem = new HashMap<>();
         for (Map.Entry<String, String> entry : params.entrySet()) {
@@ -147,6 +141,6 @@ public class ItemCategoryController {
         int changed = categoryService.assign(list.get(), categoryByItem);
         redirect.addFlashAttribute("categoryNotice", changed == 0 ? "Nothing changed."
                 : changed == 1 ? "1 item moved." : changed + " items moved.");
-        return back(orderId, redirect);
+        return back(listId, orderId, redirect);
     }
 }
