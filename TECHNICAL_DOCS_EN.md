@@ -656,7 +656,9 @@ Every menu list can keep the restaurant's own menu, so everyone can look things 
 - **Links** http/https only (`javascript:` and the like are refused); `https://` is added if missing. The server never opens links; they open in the users' browsers.
 - **Menu import:** checkbox "Also keep the file as the menu" or "… the address as a link" (see above).
 
-**Who may do what:** only the list's creator changes a list's items and menu (`isListOwner`). Someone who reuses another person's list for their order therefore sees no buttons to add, edit, import or upload, but can still edit the order itself.
+**Who may do what:** only the list's creator changes a list's items and menu. Someone who reuses another person's list for their order therefore sees no buttons to add, edit, import or upload, but can still edit the order itself.
+
+**When:** the list is edited while the order is `OPEN` or `ORDERED` (`canEditList` = the list's creator and an active order). A closed or archived order only shows "Your Order", not the list's items, so it offers no renaming, categories, import, "Add Item" or uploading and removing menu files either. The menu can still be viewed. The list is maintained from an active order that uses it.
 
 ### Notes
 

@@ -872,9 +872,14 @@ public class OrderController {
         // of the categories, so the list on the phone follows the menu
         model.addAttribute("phoneOrderLines", OrderService.getOrderLines(listItems, selections));
         model.addAttribute("isOwner", order.getCreator().getId().equals(currentUser.getId()));
-        // Items and the menu files belong to the list, which can be someone else's (lists are reused)
-        model.addAttribute("isListOwner", order.getItemList() != null && order.getItemList().getCreator() != null
-                && order.getItemList().getCreator().getId().equals(currentUser.getId()));
+        // Items and the menu files belong to the list, which can be someone else's (lists are reused).
+        // They are edited while the order is being put together; a closed or archived order only
+        // shows what was ordered (its day's menu is gone), so the list is maintained on an active order.
+        boolean listOwner = order.getItemList() != null && order.getItemList().getCreator() != null
+                && order.getItemList().getCreator().getId().equals(currentUser.getId());
+        boolean orderActive = order.getStatus() == FoodOrder.OrderStatus.OPEN
+                || order.getStatus() == FoodOrder.OrderStatus.ORDERED;
+        model.addAttribute("canEditList", listOwner && orderActive);
         model.addAttribute("unpaidCount", unpaidCount);
         model.addAttribute("unpaidAmount", unpaidAmount);
         model.addAttribute("paymentMethods", UserOrderSelection.PaymentMethod.values());

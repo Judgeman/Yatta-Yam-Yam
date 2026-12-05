@@ -65,7 +65,7 @@
             </span>
 
             <!-- The restaurant's own menu (files and links of the item list) -->
-            <button th:if="${!order.splitOrder and order.itemList != null and (isListOwner or !order.itemList.attachments.empty)}"
+            <button th:if="${!order.splitOrder and order.itemList != null and (canEditList or !order.itemList.attachments.empty)}"
                     type="button" class="btn btn-outline-secondary btn-sm align-self-center menu-book-btn"
                     data-bs-toggle="modal" data-bs-target="#menuModal"
                     th:title="${order.itemList.attachments.empty} ? 'Add the restaurant menu' : 'Restaurant menu'"
@@ -248,8 +248,9 @@
             </div>
 
             <div th:if="${!order.splitOrder and order.itemList != null}">
-                <!-- List creator: add items -->
-                <div th:if="${isListOwner}" class="card shadow-sm mb-3">
+                <!-- List creator, while the order is OPEN or ORDERED: rename, categories, import, add items.
+                     A closed order no longer shows the list's items, so it doesn't offer to change it either. -->
+                <div th:if="${canEditList}" class="card shadow-sm mb-3">
                     <div class="card-header">
                         <div class="d-flex justify-content-between align-items-center">
                             <span class="fw-semibold">
@@ -575,13 +576,13 @@
                                                        th:value="${itemQuantities[item.id] != null} ? ${itemQuantities[item.id]} : 0" />
                                                 <button type="button" class="qty-btn" onclick="changeQty(this, 1)">+</button>
                                             </div>
-                                            <a th:if="${isListOwner}"
+                                            <a th:if="${canEditList}"
                                                th:href="@{'/orders/itemlist/' + ${order.itemList.id} + '/items/' + ${item.id} + '/edit?orderId=' + ${order.id}}"
                                                class="btn btn-outline-secondary btn-sm py-0 ms-2">
                                                 <i class="bi bi-pencil"></i>
                                             </a>
                                             <!-- List creator: delete item -->
-                                            <button th:if="${isListOwner}"
+                                            <button th:if="${canEditList}"
                                                     type="button"
                                                     class="btn btn-outline-danger btn-sm py-0 ms-2"
                                                     th:attr="data-list-id=${order.itemList.id}, data-item-id=${item.id}, data-order-id=${order.id}, data-item-name=${item.name}"
@@ -636,12 +637,12 @@
 
                         <div th:if="${order.itemList.items.empty}" class="text-muted text-center py-3">
                             <i class="bi bi-basket2"></i> No items yet.
-                            <span th:if="${isListOwner}"> Use "Add Item" or "Import Menu" above to get started.</span>
+                            <span th:if="${canEditList}"> Use "Add Item" or "Import Menu" above to get started.</span>
                         </div>
                         <div th:if="${menuItems.empty and !order.itemList.items.empty}" class="text-muted text-center py-3">
                             <i class="bi bi-calendar-x"></i>
                             Nothing on the menu for <span th:text="${orderDayName}">Monday</span>.
-                            <span th:if="${isListOwner}"> Add items for this day or change the order date.</span>
+                            <span th:if="${canEditList}"> Add items for this day or change the order date.</span>
                         </div>
 
                         <button th:if="${!menuItems.empty and order.status.name() != 'ORDERED'}"
@@ -657,7 +658,7 @@
                 </div>
 
                 <!-- List creator: items of the list that are not offered on the order's weekday -->
-                <div th:if="${isListOwner and !otherDayItems.empty}" class="card shadow-sm mt-3 mb-3">
+                <div th:if="${canEditList and !otherDayItems.empty}" class="card shadow-sm mt-3 mb-3">
                     <button class="card-header d-flex justify-content-between align-items-center border-0 w-100 text-start bg-transparent"
                             type="button" data-bs-toggle="collapse" data-bs-target="#otherDayItems"
                             aria-expanded="false" aria-controls="otherDayItems">
@@ -1126,7 +1127,7 @@
 
                 <div th:if="${order.itemList.attachments.empty}" class="text-muted text-center py-3">
                     <i class="bi bi-book"></i> No menu kept yet.
-                    <span th:if="${isListOwner}">Add a PDF, a photo or a link below.</span>
+                    <span th:if="${canEditList}">Add a PDF, a photo or a link below.</span>
                 </div>
 
                 <ul class="list-unstyled mb-0">
@@ -1147,7 +1148,7 @@
                                 <span th:if="${a.addedBy != null}" th:text="'· ' + ${a.addedBy.name}">· Name</span>
                             </div>
                         </div>
-                        <form th:if="${isListOwner}" method="post" class="mb-0"
+                        <form th:if="${canEditList}" method="post" class="mb-0"
                               th:action="@{'/orders/itemlist/' + ${order.itemList.id} + '/menu/' + ${a.id} + '/delete'}"
                               th:attr="data-title=${a.title}"
                               onsubmit="return confirm('Remove &quot;' + this.dataset.title + '&quot; from the menu?')">
@@ -1160,7 +1161,7 @@
                 </ul>
 
                 <!-- List creator: add files and links -->
-                <div th:if="${isListOwner}" class="border-top mt-3 pt-3">
+                <div th:if="${canEditList}" class="border-top mt-3 pt-3">
                     <form th:action="@{'/orders/itemlist/' + ${order.itemList.id} + '/menu/files'}" method="post"
                           enctype="multipart/form-data" class="menu-add-form">
                         <input type="hidden" name="orderId" th:value="${order.id}"/>

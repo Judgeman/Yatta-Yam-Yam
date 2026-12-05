@@ -656,7 +656,9 @@ Zu jeder Menüliste lässt sich die Original-Speisekarte des Restaurants hinterl
 - **Links** nur mit http/https (`javascript:` u. ä. werden abgelehnt); ohne Schema wird `https://` ergänzt. Der Server ruft Links nicht auf, sie öffnen sich im Browser der Nutzer.
 - **Menü-Import:** Häkchen „Also keep the file as the menu“ bzw. „… the address as a link“ (siehe oben).
 
-**Wer darf was:** Artikel und Speisekarte einer Liste ändert nur der Ersteller der Liste (`isListOwner`). Wer eine fremde Liste für seine Bestellung wiederverwendet, sieht deshalb keine Knöpfe zum Hinzufügen, Bearbeiten, Importieren oder Hochladen – kann die Bestellung selbst aber weiter bearbeiten.
+**Wer darf was:** Artikel und Speisekarte einer Liste ändert nur der Ersteller der Liste. Wer eine fremde Liste für seine Bestellung wiederverwendet, sieht deshalb keine Knöpfe zum Hinzufügen, Bearbeiten, Importieren oder Hochladen – kann die Bestellung selbst aber weiter bearbeiten.
+
+**Wann:** Bearbeitet wird die Liste, solange die Bestellung `OPEN` oder `ORDERED` ist (`canEditList` = Ersteller der Liste und Bestellung aktiv). Eine geschlossene oder archivierte Bestellung zeigt nur noch „Your Order“ und nicht mehr die Artikel der Liste; dort gibt es deshalb auch kein Umbenennen, keine Kategorien, keinen Import, kein „Add Item“ und kein Hochladen oder Entfernen von Speisekarten. Die Speisekarte lässt sich weiter ansehen. Gepflegt wird die Liste über eine aktive Bestellung, die sie nutzt.
 
 ### Notizen
 
