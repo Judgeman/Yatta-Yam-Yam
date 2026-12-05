@@ -172,7 +172,7 @@ public class OrderService {
     // ── Items ─────────────────────────────────────────────────────────────────
 
     public Item addItem(Long itemListId, String name, BigDecimal price, String description,
-                        Collection<DayOfWeek> days,
+                        Collection<DayOfWeek> days, Long categoryId,
                         String imageUrl, MultipartFile imageFile) throws IOException {
         ItemList list = itemListRepo.findById(itemListId)
                 .orElseThrow(() -> new IllegalArgumentException("ItemList not found"));
@@ -183,6 +183,7 @@ public class OrderService {
         item.setDescription(blankToNull(description));
         item.setAvailableDaySet(days);
         item.setItemList(list);
+        item.setCategory(categoryOf(list, categoryId));
 
         // Handle image: file upload takes priority over URL
         if (imageFile != null && !imageFile.isEmpty()) {
@@ -205,13 +206,19 @@ public class OrderService {
         private final BigDecimal price;
         private final String description;
         private final Collection<DayOfWeek> days;
+        private final ItemCategory category;
 
-        public NewItem(String name, BigDecimal price, String description, Collection<DayOfWeek> days) {
+        public NewItem(String name, BigDecimal price, String description, Collection<DayOfWeek> days,
+                       ItemCategory category) {
             this.name = name;
             this.price = price;
             this.description = description;
             this.days = days;
+            this.category = category;
         }
+
+        public String getName() { return name; }
+        public ItemCategory getCategory() { return category; }
     }
 
     /** Adds several items at once (menu import); returns how many were added. */
@@ -225,10 +232,20 @@ public class OrderService {
             item.setDescription(blankToNull(n.description));
             item.setAvailableDaySet(n.days);
             item.setItemList(list);
+            // Only a category of this list (the import creates them before the items)
+            item.setCategory(n.category != null ? categoryOf(list, n.category.getId()) : null);
             list.getItems().add(item);
         }
         itemListRepo.save(list);
         return newItems.size();
+    }
+
+    // The list's category with this id; null for none or one of another list
+    private static ItemCategory categoryOf(ItemList list, Long categoryId) {
+        if (categoryId == null) return null;
+        return list.getCategories().stream()
+                .filter(c -> c.getId().equals(categoryId))
+                .findFirst().orElse(null);
     }
 
     // Optional text fields (description): trimmed, empty → null, at most the column's 500 characters
@@ -505,13 +522,14 @@ public class OrderService {
     }
 
     public void updateItem(Long itemId, String name, BigDecimal price, String description,
-                           Collection<DayOfWeek> days,
+                           Collection<DayOfWeek> days, Long categoryId,
                            String imageUrl, MultipartFile imageFile) throws IOException {
         itemRepo.findById(itemId).ifPresent(item -> {
             item.setName(name.trim());
             item.setPrice(price);
             item.setDescription(blankToNull(description));
             item.setAvailableDaySet(days);
+            item.setCategory(categoryOf(item.getItemList(), categoryId));
             try {
                 if (imageFile != null && !imageFile.isEmpty()) {
                     String filename = UUID.randomUUID() + "_" + imageFile.getOriginalFilename();

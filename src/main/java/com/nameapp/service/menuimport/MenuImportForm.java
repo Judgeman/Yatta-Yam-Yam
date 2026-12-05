@@ -8,9 +8,27 @@ import java.util.List;
 public class MenuImportForm {
 
     private List<Row> rows = new ArrayList<>();
+    // Sections found on the menu with their notes; a row's category picks one by name
+    private List<Section> sections = new ArrayList<>();
 
     public List<Row> getRows() { return rows; }
     public void setRows(List<Row> rows) { this.rows = rows; }
+    public List<Section> getSections() { return sections; }
+    public void setSections(List<Section> sections) { this.sections = sections; }
+
+    public static class Section {
+        private String name;
+        private String note;
+        // Display only: the list already has a category with this name
+        private boolean existing;
+
+        public String getName() { return name; }
+        public void setName(String name) { this.name = name; }
+        public String getNote() { return note; }
+        public void setNote(String note) { this.note = note; }
+        public boolean isExisting() { return existing; }
+        public void setExisting(boolean existing) { this.existing = existing; }
+    }
 
     public static class Row {
         // Unticked rows are not submitted at all, so the default must be "not included"
@@ -19,6 +37,8 @@ public class MenuImportForm {
         private String price;
         private String description;
         private List<DayOfWeek> days = new ArrayList<>();
+        // Name of the category; empty = none, a new name creates the category
+        private String category;
         // Display only: an item with this name is already in the list
         private boolean duplicate;
 
@@ -32,6 +52,8 @@ public class MenuImportForm {
         public void setDescription(String description) { this.description = description; }
         public List<DayOfWeek> getDays() { return days; }
         public void setDays(List<DayOfWeek> days) { this.days = days != null ? days : new ArrayList<>(); }
+        public String getCategory() { return category; }
+        public void setCategory(String category) { this.category = category; }
         public boolean isDuplicate() { return duplicate; }
         public void setDuplicate(boolean duplicate) { this.duplicate = duplicate; }
     }
