@@ -3,7 +3,7 @@
  * screen every 1 to 5 minutes, picked at random from that season's cast, never the
  * same one twice in a row. The casts are registered by christmas.js, easter.js,
  * halloween.js, muertos.js, garlic.js, pizza.js, pelmeni.js, pasta.js, gta.js,
- * pokemon.js and mario.js:
+ * pokemon.js, mario.js and money.js:
  *
  *   yyVisitors.add('easter', { call: 'hoppel', visitors: [ ... ] });
  *
@@ -18,10 +18,11 @@
  * The next appearance is kept in sessionStorage, so the 1-5 minute rhythm carries
  * across page loads instead of starting over on every click. When it falls due while
  * the tab is in the background, it shows a moment after the tab is visible again.
- * Opening a ?theme=... preview shows the first visitor after a few seconds. Typing the
- * season's call word ("hohoho", "hoppel", "spuk", "calavera", "knoblauch", "pizza",
- * "pelmeni", "pasta", "vicecity", "pokemon", "mario") outside a form field calls one at
- * once.
+ * Opening a ?theme=... preview shows the first visitor after a few seconds, and so does
+ * a look that switches on in place (the Money look when a pay dialog opens, a seasonal
+ * look when Symbolics is switched off). Typing the season's call word ("hohoho",
+ * "hoppel", "spuk", "calavera", "knoblauch", "pizza", "pelmeni", "pasta", "vicecity",
+ * "pokemon", "mario", "kaching") outside a form field calls one at once.
  *
  * Nothing appears with "reduce motion" switched on in the OS. The figures are inline
  * SVG, ignore the mouse (pointer-events: none) and are removed when they are done.
@@ -306,6 +307,21 @@
             ], { duration: 6000 });
         }
     };
+
+    // A look that switches on in place (no page load) gets its first visitor soon, too
+    var lookShown = root.getAttribute('data-yy-theme');
+    if (window.MutationObserver) {
+        new MutationObserver(function () {
+            var look = root.getAttribute('data-yy-theme');
+            if (look === lookShown) {
+                return; // light/dark changed, not the look
+            }
+            lookShown = look;
+            if (currentCast()) {
+                schedule(Date.now() + SOON_MS);
+            }
+        }).observe(root, { attributes: true, attributeFilter: ['data-yy-theme'] });
+    }
 
     // The casts register while the deferred scripts run; the first visit is seconds away
     start();
