@@ -1,6 +1,6 @@
 // Restaurant select of the order forms (fragments/restaurant-select.html): only the
-// restaurants of the chosen location, the name field for a new restaurant, and a hint when
-// that name is already in the list.
+// restaurants of the chosen location, the name field for a new restaurant, a hint when
+// that name is already in the list, and the chosen restaurant's hours on the order date.
 (function () {
     var select = document.getElementById('restaurantId');
     if (!select) return;
@@ -32,6 +32,39 @@
         section.hidden = !isNew;
         nameInput.required = isNew;
         checkExisting();
+        showHours();
+    }
+
+    // The chosen restaurant's hours on the weekday of the order date: "Open on Monday
+    // 11:30–14:30", or a warning when it's closed that day. Nothing if its hours aren't known.
+    var hours = document.getElementById('restaurantHours');
+    var hoursText = document.getElementById('restaurantHoursText');
+    var dateInput = document.getElementById('orderDate');
+    var DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+    function showHours() {
+        if (!hours) return;
+        var option = select.selectedOptions[0];
+        var days = option && option.dataset.hours != null ? option.dataset.hours.split('|') : null;
+        var parts = dateInput ? (dateInput.value || '').split('-') : [];
+        if (!days || days.length !== 7 || parts.length !== 3) {
+            hours.hidden = true;
+            return;
+        }
+        // UTC, so the browser's time zone can't shift the day; 0 = Monday
+        var day = (new Date(Date.UTC(+parts[0], +parts[1] - 1, +parts[2])).getUTCDay() + 6) % 7;
+        var closed = !days[day];
+        hoursText.textContent = closed
+            ? option.textContent.trim() + ' is closed on ' + DAY_NAMES[day] + 's.'
+            : 'Open on ' + DAY_NAMES[day] + ' ' + days[day];
+        hours.classList.toggle('text-warning-emphasis', closed);
+        hours.classList.toggle('fw-semibold', closed);
+        hours.hidden = false;
+    }
+
+    if (dateInput) {
+        dateInput.addEventListener('input', showHours);
+        dateInput.addEventListener('change', showHours);
     }
 
     // A name that is already in the list: pick that one instead of adding a second

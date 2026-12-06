@@ -2,17 +2,21 @@ package com.nameapp.model;
 
 import jakarta.persistence.*;
 
+import java.time.DayOfWeek;
 import java.util.Locale;
+import java.util.Objects;
 
 // Where an order is placed. Replaces the place name typed in by hand, which
 // split one restaurant into several ("Pizza Palace", "pizza palace", "PizzaPalace").
 // Address and phone numbers are not kept here but in the linked phone book entry,
-// so they are the same in the phone book and on the restaurant.
+// so they are the same in the phone book and on the restaurant. Opening hours are
+// the restaurant's own.
 @Entity
 @Table(name = "restaurant")
 public class Restaurant {
 
     public static final int MAX_NAME_LENGTH = 100;
+    public static final int MAX_HOURS_NOTE_LENGTH = 255;
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -29,6 +33,20 @@ public class Restaurant {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "contact_id")
     private Contact contact;
+
+    // Opening hours as text (see OpeningHours.format); null = not known
+    @Column(name = "opening_hours", length = 1000)
+    private String openingHoursText;
+
+    // Anything the hours don't say, e.g. "Closed on public holidays"
+    @Column(length = MAX_HOURS_NOTE_LENGTH)
+    private String openingHoursNote;
+
+    // openingHoursText parsed, kept until the text changes
+    @Transient
+    private OpeningHours openingHours;
+    @Transient
+    private String openingHoursParsedFrom;
 
     public Restaurant() {
 
@@ -69,6 +87,37 @@ public class Restaurant {
 
     public void setContact(Contact contact) {
         this.contact = contact;
+    }
+
+    /** The opening hours; {@link OpeningHours#NONE} when nobody has entered them. */
+    public OpeningHours getOpeningHours() {
+        if (openingHours == null || !Objects.equals(openingHoursParsedFrom, openingHoursText)) {
+            openingHours = OpeningHours.parse(openingHoursText);
+            openingHoursParsedFrom = openingHoursText;
+        }
+        return openingHours;
+    }
+
+    public void setOpeningHours(OpeningHours hours) {
+        this.openingHoursText = hours != null ? hours.format() : null;
+    }
+
+    public String getOpeningHoursNote() {
+        return openingHoursNote;
+    }
+
+    public void setOpeningHoursNote(String openingHoursNote) {
+        this.openingHoursNote = openingHoursNote;
+    }
+
+    /** Hours were entered and say it's closed all that day. */
+    public boolean isClosedOn(DayOfWeek day) {
+        return getOpeningHours().isClosedOn(day);
+    }
+
+    /** Anything to show about when it's open: hours or a note. */
+    public boolean hasOpeningHoursInfo() {
+        return getOpeningHours().isKnown() || openingHoursNote != null;
     }
 
     /**
@@ -112,5 +161,12 @@ public class Restaurant {
     public static String clean(String name) {
         String n = name == null ? "" : name.trim().replaceAll("\\s+", " ");
         return n.length() <= MAX_NAME_LENGTH ? n : n.substring(0, MAX_NAME_LENGTH).trim();
+    }
+
+    /** The note on the hours as stored: trimmed, spaces collapsed, cut to its length; null if empty. */
+    public static String cleanHoursNote(String note) {
+        String n = note == null ? "" : note.trim().replaceAll("\\s+", " ");
+        if (n.isEmpty()) return null;
+        return n.length() <= MAX_HOURS_NOTE_LENGTH ? n : n.substring(0, MAX_HOURS_NOTE_LENGTH).trim();
     }
 }
