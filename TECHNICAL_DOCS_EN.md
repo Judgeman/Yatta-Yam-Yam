@@ -282,8 +282,10 @@ A place to order from (table `restaurant`). Picked in the order form instead of 
 | `name`     | String        | Name (required, at most 100 characters); unique per location, ignoring case and extra spaces |
 | `location` | Location      | KASSEL or FRANKFURT (required for new ones). An order can only have a restaurant of its location (`isAt`); one without location fits everywhere |
 | `contact`  | Contact (FK)  | Contact book entry with address and phone numbers (optional) |
+| `openingHoursText` | String | Opening hours as text (column `opening_hours`, optional), e.g. `TUESDAY=11:30-14:30,17:30-22:00;SATURDAY=12:00-22:00`; see *Opening hours* |
+| `openingHoursNote` | String | What the hours don't say, e.g. "Closed on public holidays" (optional, at most 255 characters) |
 
-`getAddress()` comes from the contact. `Restaurant.normalize` (trimmed, single spaces, lower case) is used to compare names.
+`getAddress()` comes from the contact. `getOpeningHours()` reads the hours as an `OpeningHours` (`OpeningHours.NONE` when nobody entered any), `isClosedOn(day)` says whether they leave that weekday out. `Restaurant.normalize` (trimmed, single spaces, lower case) is used to compare names.
 
 A restaurant has its menu lists (`ItemList.restaurant`), usually one, more after a price change (see *Copying a list*). A restaurant with orders or lists can't be deleted. `ItemList.fits(restaurant)`: the list is the restaurant's or has none yet; `ItemList.isOf(restaurant)`: it is the restaurant's. `FoodOrder.isListOfOtherRestaurant()`: the order was moved to another restaurant and its list stayed (see *Moving orders and their lists*).
 
@@ -543,7 +545,7 @@ Each of the four POST actions stores a `PaymentEvent` when it changes the status
 
 | Method | Path                        | Description                                             |
 |--------|-----------------------------|---------------------------------------------------------|
-| GET    | `/restaurants`              | List with order count, item lists (linked to their pages under `/orders/itemlists/{listId}`), address and phone numbers, optionally filtered (`?location=KASSEL`) |
+| GET    | `/restaurants`              | List with order count, item lists (linked to their pages under `/orders/itemlists/{listId}`), address and phone numbers, opening hours, optionally filtered (`?location=KASSEL`) |
 | GET    | `/restaurants/new`          | Form: new restaurant (`returnTo`, optional `location`)   |
 | POST   | `/restaurants/new`          | Create restaurant                                        |
 | GET    | `/restaurants/{id}/edit`    | Form: edit restaurant                                    |
@@ -552,7 +554,7 @@ Each of the four POST actions stores a `PaymentEvent` when it changes the status
 | GET    | `/restaurants/assign`       | Give older orders their restaurant (hidden page, not linked anywhere; logged-in users only) |
 | POST   | `/restaurants/assign`       | Assign the ticked orders (`orderIds`) to a restaurant (`restaurantId` or `new` with `newRestaurantName` and `newRestaurantLocation`); `keepOldText` keeps the old place as the order's name |
 
-The list is reachable via the "Restaurants" button on the dashboard. Create and edit take `name`, `location`, `contactChoice` (`new`, the id of a contact, or `none` to unlink), `detailsFor`, `address`, `phoneNumbers` and `returnTo`. Address and phone numbers are stored in the contact: in the one picked (changing it there as well), or in a new one, which is only created when an address or a number was entered. `detailsFor` names the entry whose details the form showed, so details are never written to another entry by mistake. A second restaurant with the same name at the same location is refused.
+The list is reachable via the "Restaurants" button on the dashboard. Create and edit take `name`, `location`, `contactChoice` (`new`, the id of a contact, or `none` to unlink), `detailsFor`, `address`, `phoneNumbers`, the opening hours (`hoursDay`, `hoursOpens`, `hoursCloses`: one value each per time range, in the same order, e.g. `TUESDAY`, `11:30`, `14:30`) with `hoursNote`, and `returnTo`. Address and phone numbers are stored in the contact: in the one picked (changing it there as well), or in a new one, which is only created when an address or a number was entered. `detailsFor` names the entry whose details the form showed, so details are never written to another entry by mistake. A second restaurant with the same name at the same location is refused.
 
 **Hidden page `/restaurants/assign`:** lists all orders without a restaurant, grouped by the place typed in. Spellings that only differ in case, spaces, punctuation or umlauts ("Döner Bude", "Doener-Bude") land in one group (`RestaurantService.groupKey`). Each group suggests a matching restaurant, otherwise "New restaurant…" with the most common spelling and location. All orders of a group are ticked; single ones can be unticked. With "Keep the old text as the order's name" the typed-in place stays as the name, unless it is the same as the restaurant's. Below, "By restaurant" lists every restaurant's orders, to move wrongly assigned ones; restaurants without orders can be deleted there. Moved orders take their list along where no other restaurant's orders use it any more; the message names those lists.
 
@@ -617,6 +619,7 @@ ARCHIVED
 
 1. **Create order** — Creator chooses a location, the restaurant, date and menu list.
    - The restaurant is picked from a list that holds only the chosen location's restaurants (and those without location). While no location is chosen, all of them are there, grouped by location, and picking one fills in its location. When the location changes, the restaurant only stays if it fits there; otherwise it's back to "Choose a restaurant…" (`js/restaurant-select.js`, on the edit form too). "New restaurant…" creates one from the name typed in at the location; if that name already exists there, a hint offers to pick it instead. The server refuses a restaurant of another location ("Burger Barn is in Frankfurt. …").
+   - Below the restaurant, its opening hours on the weekday of the chosen date, or that it's closed then (see *Opening hours*).
    - On the edit form the order's own restaurant stays selectable while its location stays, even if the restaurant is at another location (older orders). The server only checks the location there when the restaurant or the location changes, and otherwise sends the user back to the form with the message.
    - Optionally the order gets a name ("Christmas order"), shown on the tile next to the restaurant.
    - "Paid By" as well as the PayPal and Wero links can optionally be entered right away if already known.
@@ -668,6 +671,17 @@ A menu list can contain items that are only offered on certain weekdays – for 
   - The phone order dialog shows the same banner; the affected rows are highlighted, with a days badge and "Picked by …". The date there includes the weekday.
   - In "My Summary", "All Participants" and "Your Order" every such line carries an amber badge such as "Tue only" (fragment `fragments/weekdays :: offDayTag`, look `daysTag`).
   - **Already while changing the date** (`order-edit.html`, open or ordered order) a "Not on Thursday's menu" warning below the date field lists every pick that isn't offered on the chosen date's weekday. It updates in the browser whenever the date changes (the picks with days come as `dayPicks` from `OrderController.editForm`, their days are in `data-days`) and disappears when everything fits. Saving still works; the warning doesn't block anything.
+
+### Opening hours
+
+A restaurant can have opening hours: per weekday up to three time ranges (`OpeningHours.MAX_RANGES_PER_DAY`, e.g. lunch and dinner), and a note for what they don't say ("Closed on public holidays"). Public holidays and holiday closures aren't modelled; that's what the note is for.
+
+- **Entering** on the restaurant form (`restaurant-edit.html`, script `js/opening-hours.js`): "+ Time range" adds one to a day, × removes it, "Same as Tue" takes over the day before's hours, "Remove all" clears the week. A range with only one time, or the same time twice, can't be sent: the browser says why, and the server refuses it too (`OpeningHours.fromForm`, message via `RestaurantService.openingHours`). Ranges that overlap or touch become one; seconds are dropped.
+- **Stored** in the column `restaurant.opening_hours` as text, Monday first: `TUESDAY=11:30-14:30,17:30-22:00;WEDNESDAY=…` (`OpeningHours.format` / `parse`). As soon as any day has hours, a day without counts as closed. Without any (null) nothing is known: no status, no warnings. A range that ends at or before its start runs past midnight (`18:00-02:00`, still open on the next day until 02:00); `18:00-00:00` ends at midnight.
+- **Restaurants page:** "Open now · until 14:30", "Closed now · opens at 17:30" or "Closed today · opens tomorrow at 11:30" (`OpeningHours.statusAt`, by the server's clock). A click unfolds the week: days in a row with the same hours share a line ("Tue–Fri", "Sat, Sun"; `getLines`), today's line in bold, then the note.
+- **Order form** (create and edit): below the restaurant select, its hours on the weekday of the chosen date ("Open on Tuesday 11:30–14:30, 17:30–22:00") or, in amber, "Pizza Palace is closed on Mondays." The hint follows the restaurant and the date as they change; each option carries the week as `data-hours` (Monday first, separated by `|`, empty for a closed day: `OpeningHours.getDayLabels`). It doesn't block anything.
+- **Order page,** while the order is open or ordered: the hours of the order's day next to the date. If the restaurant is closed on that weekday (`Restaurant.isClosedOn`), an amber banner "Pizza Palace is closed on Mondays." tells the creator to check with the restaurant or change date or restaurant, and everyone else to check with the creator.
+- **Phone order dialog:** next to numbers and address, the hours of the order's day or "Closed on Mondays"; on the order's day itself also "Open now, until 14:30" or "Closed now, opens at 17:30" (the model's `now`); then the note.
 
 ### Categories
 
@@ -1026,6 +1040,7 @@ Yatta-Yam-Yam/
 │   ├── controller/ItemListAccessTest.java  # Who may edit menu lists where, the way back
 │   ├── model/ItemOptionsTest.java          # Prices and names with extras and choices
 │   ├── model/WeekdaysTest.java
+│   ├── model/OpeningHoursTest.java         # Opening hours: entering, storing, showing, "Open now", past midnight
 │   ├── model/MenuSectionTest.java
 │   ├── model/ItemListRestaurantTest.java   # Which restaurant a list belongs to, orders moved away from it
 │   ├── model/RestaurantLocationTest.java   # Which restaurants fit an order's location
@@ -1076,10 +1091,11 @@ Yatta-Yam-Yam/
     │   │   ├── ItemOption.java               # Extra (with a base price) or choice (without one) of an item
     │   │   ├── MenuAttachment.java           # Kept restaurant menu: PDF, picture or link
     │   │   ├── MenuSection.java              # Items grouped by category (display, not an entity)
+    │   │   ├── OpeningHours.java             # A restaurant's opening hours: store, read, "Tue–Fri", "Open now"
     │   │   ├── OrderNote.java                # A user's note on an order (private or public)
     │   │   ├── OrderThanks.java              # "Say thanks": who thanked for an order
     │   │   ├── PaymentEvent.java             # Change of a payment status (for "Last transactions")
-    │   │   ├── Restaurant.java               # Restaurant (name, location, contact book entry)
+    │   │   ├── Restaurant.java               # Restaurant (name, location, contact book entry, opening hours)
     │   │   ├── SelectionItem.java            # Links UserOrderSelection to Item + picked options + comment + quantity
     │   │   ├── Song.java                     # Song for the jukebox (title, date, play count)
     │   │   ├── UserOrderSelection.java       # User's selection for an order
@@ -1170,12 +1186,13 @@ Yatta-Yam-Yam/
         │       ├── money.js                  # Money visitors: winged banknotes, piggy bank, rolling coin, coin on a line, empty wallet
         │       ├── muertos.js                # Día de los Muertos visitors: monarchs, Catrina, guitar skeleton
         │       ├── music-links.js            # /music: link generator, one song at a time
+        │       ├── opening-hours.js          # Opening hours in the restaurant form: time ranges per day, "Same as Mon", checks
         │       ├── pasta.js                  # Pasta visitors: farfalle, meatball, pasta parade
         │       ├── payment-calculator.js     # Payment calculator on the dashboard: filters, unticking, totals, sharing
         │       ├── pelmeni.js                # Pelmeni visitors: spoon surfer, dumpling parade, fork
         │       ├── pokemon.js                # Pokémon visitors: made-up pixel lunch monsters, roast chicken, cartridge
         │       ├── pizza.js                  # Pizza visitors: flying pizza, pizza slice, pizzaiolo
-        │       ├── restaurant-select.js      # Restaurant choice in the order form: only the location's, "New restaurant…", duplicate hint
+        │       ├── restaurant-select.js      # Restaurant choice in the order form: only the location's, "New restaurant…", duplicate hint, hours on the order date
         │       ├── symbolics.js              # Symbolics mode: a working command line with Tab completion
         │       ├── symbolics-apps.js         # Programs of the command line: GREP, TOP, PS, NEOFETCH, VIM, SL, ...
         │       ├── symbolics-chat.js         # The #lunch chat (CHAT, WALL, WHO) and the kitchen bot (TALK)
@@ -1202,7 +1219,7 @@ Yatta-Yam-Yam/
             ├── contacts.html                 # Contact book (list with location filter)
             ├── contact-edit.html             # Create / edit contact
             ├── restaurants.html              # Restaurants (list with location filter)
-            ├── restaurant-edit.html          # Create / edit restaurant (with contact book entry)
+            ├── restaurant-edit.html          # Create / edit restaurant (with contact book entry and opening hours)
             ├── restaurant-assign.html        # Hidden page: give older orders their restaurant
             ├── itemlists.html                # Hidden page: all menu lists by restaurant with their use + visibility toggle, assign a restaurant
             ├── itemlist-edit.html            # Hidden page: edit one menu list without an order

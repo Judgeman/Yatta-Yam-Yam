@@ -1125,6 +1125,8 @@ public class OrderController {
         model.addAttribute("listHasDayItems", listHasDayItems);
         model.addAttribute("orderDay", orderDay);
         model.addAttribute("orderDayName", Weekdays.fullName(orderDay));
+        // For the restaurant's hours in the phone dialog: open right now or not
+        model.addAttribute("now", LocalDateTime.now());
         model.addAttribute("weekdayOptions", Weekdays.OPTIONS);
         model.addAttribute("participantTotals", participantTotals);
         model.addAttribute("grandTotal", total.add(order.getTipAmount() != null ? order.getTipAmount() : java.math.BigDecimal.ZERO));
