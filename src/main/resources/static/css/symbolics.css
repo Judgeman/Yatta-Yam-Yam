@@ -1403,7 +1403,7 @@ html[data-yy-theme="symbolics"] .yy-jukebox-eq {
 
 /* ── Programs of the command line (symbolics-apps.js) ── */
 
-/* Full-screen programs: VIM, TOP, REBOOT, SHUTDOWN, CMATRIX */
+/* Full-screen programs: VIM, TOP, REBOOT, SHUTDOWN, CMATRIX, TELNET */
 html[data-yy-theme="symbolics"] .yy-terminal-screen {
     position: fixed;
     inset: 0;
@@ -1579,6 +1579,446 @@ html[data-yy-theme="symbolics"] .yy-sl-train {
 @keyframes yy-neo-sl {
     from { transform: translateX(100vw); }
     to   { transform: translateX(-100%); }
+}
+
+/* TELNET: the "Broiler Bros" film (symbolics-towel.js). A starry sky behind every scene */
+html[data-yy-theme="symbolics"] .yy-towel {
+    padding: 0;
+    color: var(--neo-yellow);
+    background-color: #000;
+    background-image:
+        radial-gradient(1px 1px at 23px 41px, #fff, transparent),
+        radial-gradient(1px 1px at 97px 13px, rgba(255, 255, 255, 0.75), transparent),
+        radial-gradient(1.5px 1.5px at 151px 87px, #fff, transparent),
+        radial-gradient(1px 1px at 61px 129px, rgba(255, 255, 255, 0.6), transparent),
+        radial-gradient(1px 1px at 183px 161px, #fff, transparent),
+        radial-gradient(1.5px 1.5px at 127px 197px, rgba(255, 255, 255, 0.85), transparent),
+        radial-gradient(1px 1px at 41px 277px, rgba(255, 255, 255, 0.7), transparent),
+        radial-gradient(1px 1px at 263px 59px, #fff, transparent),
+        radial-gradient(1.5px 1.5px at 301px 239px, rgba(200, 230, 255, 0.9), transparent);
+    background-size: 211px 223px, 211px 223px, 211px 223px, 211px 223px, 211px 223px, 211px 223px,
+        317px 293px, 317px 293px, 317px 293px;
+    white-space: normal;
+    cursor: pointer;
+}
+
+html[data-yy-theme="symbolics"] .yy-towel-stage,
+html[data-yy-theme="symbolics"] .yy-towel-scene {
+    position: absolute;
+    inset: 0;
+}
+
+html[data-yy-theme="symbolics"] .yy-towel-scene {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2.5vh;
+    padding: 44px 12px;
+    overflow: hidden;
+}
+
+html[data-yy-theme="symbolics"] .yy-towel-chapter {
+    position: absolute;
+    top: 14px;
+    left: 18px;
+    z-index: 4;
+    color: var(--neo-cyan);
+    font-size: 13px;
+    letter-spacing: 0.08em;
+    text-shadow: var(--neo-glow);
+}
+
+html[data-yy-theme="symbolics"] .yy-towel-caption {
+    max-width: min(46em, 92vw);
+    color: var(--neo-yellow);
+    font-size: clamp(14px, 2.2vw, 22px);
+    line-height: 1.4;
+    text-align: center;
+    text-shadow: 0 0 8px rgba(var(--neo-yellow-rgb), 0.45);
+    animation: yy-towel-fade-in 0.8s 0.4s ease both;
+}
+
+html[data-yy-theme="symbolics"] .yy-towel-art {
+    margin: 0;
+    padding: 0.4em 0.8em;
+    border-radius: 4px;
+    background: rgba(0, 0, 0, 0.7); /* no stars between the lines */
+    color: var(--neo-green);
+    font-family: var(--neo-mono);
+    font-size: clamp(8px, 2.1vw, 17px);
+    line-height: 1.2;
+    white-space: pre;
+    text-shadow: 0 0 6px rgba(var(--neo-green-rgb), 0.6);
+}
+
+html[data-yy-theme="symbolics"] .yy-towel-hint {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 10px;
+    z-index: 5;
+    color: var(--neo-dim);
+    font-size: 12px;
+    text-align: center;
+    pointer-events: none;
+    animation: yy-towel-hint 8s ease both;
+}
+
+/* The opening: a line in blue, the title flying away, the crawl into the stars */
+html[data-yy-theme="symbolics"] .yy-towel-intro {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: min(30em, 86vw);
+    transform: translate(-50%, -50%);
+    color: #4fd2ff;
+    font-size: clamp(16px, 2.8vw, 30px);
+    line-height: 1.45;
+    animation: yy-towel-intro 5.5s ease both;
+}
+
+html[data-yy-theme="symbolics"] .yy-towel-title {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    color: var(--neo-yellow);
+    font-family: var(--neo-display);
+    font-size: clamp(56px, 16vw, 220px);
+    font-weight: 900;
+    line-height: 0.9;
+    letter-spacing: 0.03em;
+    text-align: center;
+    white-space: nowrap;
+    pointer-events: none;
+    animation: yy-towel-title 8s cubic-bezier(0.25, 0, 0.9, 0.6) both;
+}
+
+@supports (-webkit-text-stroke: 1px #000) {
+    html[data-yy-theme="symbolics"] .yy-towel-title {
+        color: #000;
+        -webkit-text-stroke: clamp(2px, 0.45vw, 5px) var(--neo-yellow);
+    }
+}
+
+html[data-yy-theme="symbolics"] .yy-towel-crawl {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    perspective: 400px;
+    perspective-origin: 50% 20%;
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0%, transparent 6%, #000 42%);
+    mask-image: linear-gradient(to bottom, transparent 0%, transparent 6%, #000 42%);
+}
+
+html[data-yy-theme="symbolics"] .yy-towel-crawl-text {
+    --yy-crawl-width: min(26em, 90vw);
+    position: absolute;
+    top: 100%;
+    left: 50%;
+    width: var(--yy-crawl-width);
+    margin-left: calc(var(--yy-crawl-width) / -2);
+    transform-origin: 50% 0;
+    color: var(--neo-yellow);
+    font-family: "Helvetica Neue", Arial, system-ui, sans-serif;
+    font-size: clamp(20px, 3.8vw, 44px);
+    font-weight: 700;
+    line-height: 1.35;
+    text-align: justify;
+    -webkit-hyphens: auto;
+    hyphens: auto;
+    animation: yy-towel-crawl 42s linear both; /* duration and delay: CRAWL_MS, CRAWL_DELAY */
+}
+
+html[data-yy-theme="symbolics"] .yy-towel-crawl-text p {
+    margin: 0 0 1em;
+}
+
+html[data-yy-theme="symbolics"] .yy-towel-episode {
+    margin-bottom: 1em;
+    text-align: center;
+}
+
+html[data-yy-theme="symbolics"] .yy-towel-episode div + div {
+    font-size: 1.2em;
+    text-transform: uppercase;
+}
+
+/* The scenes */
+html[data-yy-theme="symbolics"] .yy-towel-road {
+    position: relative;
+    width: min(56em, 94vw);
+    height: 9em;
+    font-size: clamp(8px, 2.1vw, 17px);
+    border-bottom: 2px dashed rgba(var(--neo-green-rgb), 0.5);
+}
+
+html[data-yy-theme="symbolics"] .yy-towel-walkers {
+    padding: 0;
+    background: none;
+    position: absolute;
+    bottom: 4px;
+    left: -12%;
+    animation: yy-towel-walk 6.5s linear both;
+}
+
+html[data-yy-theme="symbolics"] .yy-towel-sign {
+    padding: 0;
+    background: none;
+    position: absolute;
+    right: 2%;
+    bottom: 0;
+    color: var(--neo-cyan);
+    text-shadow: var(--neo-glow);
+}
+
+html[data-yy-theme="symbolics"] .yy-towel-shout-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 2vw;
+}
+
+html[data-yy-theme="symbolics"] .yy-towel-shout {
+    color: var(--neo-yellow);
+    font-family: var(--neo-display);
+    font-size: clamp(22px, 4.6vw, 72px);
+    white-space: nowrap;
+    text-shadow: 0 0 18px rgba(var(--neo-yellow-rgb), 0.7);
+    animation: yy-towel-shake 0.1s steps(2) infinite;
+}
+
+html[data-yy-theme="symbolics"] .yy-towel-heads {
+    min-height: 2.4em;
+    color: var(--neo-cyan);
+    text-shadow: var(--neo-glow);
+}
+
+html[data-yy-theme="symbolics"] .yy-towel-note {
+    position: absolute;
+    bottom: 8%;
+    color: var(--neo-magenta);
+    font-size: clamp(18px, 3vw, 34px);
+    opacity: 0;
+    pointer-events: none;
+    animation: yy-towel-note 3s ease-out infinite;
+}
+
+html[data-yy-theme="symbolics"] .yy-towel-note:nth-of-type(3n) {
+    color: var(--neo-cyan);
+}
+
+html[data-yy-theme="symbolics"] .yy-towel-note:nth-of-type(3n + 1) {
+    color: var(--neo-yellow);
+}
+
+/* The finale: fries fall on a canvas, drumsticks dance in a conga line above it */
+html[data-yy-theme="symbolics"] .yy-towel-fries {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+}
+
+html[data-yy-theme="symbolics"] .yy-towel-banner {
+    position: absolute;
+    top: 44px;
+    left: 0;
+    right: 0;
+    z-index: 4;
+    padding: 0 12px;
+    color: var(--neo-yellow);
+    font-family: var(--neo-display);
+    font-size: clamp(20px, 4.4vw, 54px);
+    text-align: center;
+    text-shadow: 0 0 16px rgba(var(--neo-yellow-rgb), 0.7);
+    animation: yy-towel-pulse 0.64s ease-in-out infinite alternate;
+}
+
+html[data-yy-theme="symbolics"] .yy-towel-banner.is-pink {
+    color: var(--neo-magenta);
+    text-shadow: 0 0 16px rgba(var(--neo-magenta-rgb), 0.7);
+}
+
+html[data-yy-theme="symbolics"] .yy-towel-conga {
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    pointer-events: none;
+}
+
+html[data-yy-theme="symbolics"] .yy-towel-dancer {
+    position: absolute;
+    left: 0;
+    bottom: 34%;
+    font-family: var(--neo-mono);
+    font-size: clamp(12px, 2.3vw, 22px);
+    font-weight: 700;
+    animation: yy-towel-conga 10s linear infinite both;
+}
+
+html[data-yy-theme="symbolics"] .yy-towel-dancer.is-back {
+    bottom: 56%;
+    animation-name: yy-towel-conga-back;
+}
+
+html[data-yy-theme="symbolics"] .yy-towel-drumstick {
+    line-height: 1.1;
+    white-space: pre;
+    transform-origin: 50% 100%;
+    animation: yy-towel-bob 0.64s ease-in-out infinite alternate;
+}
+
+html[data-yy-theme="symbolics"] .yy-towel-drumstick .is-meat {
+    color: #ef9a42;
+    text-shadow: 0 0 6px rgba(239, 154, 66, 0.75);
+}
+
+html[data-yy-theme="symbolics"] .yy-towel-drumstick .is-bone {
+    color: #fff1d0;
+}
+
+html[data-yy-theme="symbolics"] .yy-towel-scene-finale .yy-towel-caption {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 34px;
+    z-index: 4;
+    width: fit-content;
+    max-width: 92vw;
+    margin: 0 auto;
+    padding: 4px 12px;
+    background: rgba(0, 0, 0, 0.75);
+}
+
+/* The end */
+html[data-yy-theme="symbolics"] .yy-towel-end-line {
+    max-width: 90vw;
+    color: var(--neo-cyan);
+    font-size: clamp(13px, 1.8vw, 18px);
+    text-align: center;
+    animation: yy-towel-fade-in 1.2s ease both;
+}
+
+html[data-yy-theme="symbolics"] .yy-towel-end-big {
+    margin-bottom: 3vh;
+    color: var(--neo-yellow);
+    font-family: var(--neo-display);
+    font-size: clamp(22px, 4.6vw, 56px);
+    text-shadow: 0 0 16px rgba(var(--neo-yellow-rgb), 0.6);
+}
+
+html[data-yy-theme="symbolics"] .yy-towel-end-small {
+    margin-top: 2vh;
+    color: var(--neo-dim);
+    font-size: 13px;
+}
+
+html[data-yy-theme="symbolics"] .yy-towel-end-line a {
+    color: var(--neo-magenta);
+}
+
+/* Less motion: the film as one page to scroll through */
+html[data-yy-theme="symbolics"] .yy-towel.is-still {
+    overflow-y: auto;
+    cursor: default;
+}
+
+html[data-yy-theme="symbolics"] .yy-towel.is-still * {
+    animation: none !important;
+}
+
+html[data-yy-theme="symbolics"] .yy-towel-page {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 24px;
+    padding: 32px 16px 48px;
+}
+
+html[data-yy-theme="symbolics"] .yy-towel-page .yy-towel-intro,
+html[data-yy-theme="symbolics"] .yy-towel-page .yy-towel-title,
+html[data-yy-theme="symbolics"] .yy-towel-page .yy-towel-crawl-text,
+html[data-yy-theme="symbolics"] .yy-towel-page .yy-towel-hint {
+    position: static;
+    margin: 0;
+    transform: none;
+}
+
+html[data-yy-theme="symbolics"] .yy-towel-page .yy-towel-title {
+    font-size: clamp(40px, 10vw, 110px);
+    white-space: normal;
+}
+
+html[data-yy-theme="symbolics"] .yy-towel-page .yy-towel-crawl-text {
+    width: min(36em, 92vw);
+    font-size: clamp(16px, 2.2vw, 22px);
+}
+
+@keyframes yy-towel-intro {
+    0%   { opacity: 0; }
+    15%  { opacity: 1; }
+    80%  { opacity: 1; }
+    100% { opacity: 0; }
+}
+
+@keyframes yy-towel-title {
+    0%   { opacity: 1; transform: translate(-50%, -50%) scale(1.2); }
+    85%  { opacity: 1; }
+    100% { opacity: 0; transform: translate(-50%, -50%) scale(0.03); }
+}
+
+@keyframes yy-towel-crawl {
+    from { transform: rotateX(28deg) translateY(0); }
+    to   { transform: rotateX(28deg) translateY(calc(-100% - 55vh)); }
+}
+
+@keyframes yy-towel-fade-in {
+    from { opacity: 0; transform: translateY(8px); }
+    to   { opacity: 1; transform: none; }
+}
+
+@keyframes yy-towel-hint {
+    0%, 75% { opacity: 1; }
+    100%    { opacity: 0; }
+}
+
+@keyframes yy-towel-walk {
+    from { left: -12%; }
+    to   { left: 64%; }
+}
+
+@keyframes yy-towel-shake {
+    from { transform: translate(-2px, 1px) rotate(-1deg); }
+    to   { transform: translate(2px, -1px) rotate(1deg); }
+}
+
+@keyframes yy-towel-note {
+    0%   { opacity: 0; transform: translateY(0) rotate(-10deg); }
+    15%  { opacity: 1; }
+    100% { opacity: 0; transform: translateY(-70vh) rotate(15deg); }
+}
+
+@keyframes yy-towel-pulse {
+    from { transform: scale(1); }
+    to   { transform: scale(1.08); }
+}
+
+@keyframes yy-towel-conga {
+    from { transform: translateX(-14em); }
+    to   { transform: translateX(100vw); }
+}
+
+@keyframes yy-towel-conga-back {
+    from { transform: translateX(100vw); }
+    to   { transform: translateX(-14em); }
+}
+
+@keyframes yy-towel-bob {
+    from { transform: translateY(0) rotate(-14deg); }
+    to   { transform: translateY(-1.2em) rotate(14deg); }
 }
 
 /* NEOFETCH: logo next to the facts */

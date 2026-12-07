@@ -16,6 +16,7 @@
  * Not listed (admins will find them): VIM (VI, NVIM, NANO, EMACS), SL, CMATRIX, REBOOT,
  * SHUTDOWN, UPTIME, PING, KILL, RM, MAKE, SSH, FORTUNE, COWSAY, LOLCAT, JUKEBOX. After ten
  * minutes without input, the matrix comes as a screensaver (not with reduced motion).
+ * TELNET, also hidden, and its film live in js/symbolics-towel.js.
  *
  * Styles: css/symbolics.css.
  */

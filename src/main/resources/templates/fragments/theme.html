@@ -12,7 +12,8 @@
      in the seasonal scripts (which run after it, in this order) and styled in visitors.css.
      symbolics.js builds the command line of the Symbolics mode at the bottom of the screen,
      symbolics-apps.js adds its extra programs (GREP, TOP, NEOFETCH, VIM, ...),
-     symbolics-chat.js the chat (CHAT, WALL, WHO) and the kitchen bot (TALK).
+     symbolics-chat.js the chat (CHAT, WALL, WHO) and the kitchen bot (TALK),
+     symbolics-towel.js TELNET and the film behind it.
      theme-info.js adds the (i) button about the current look to the menu bar.
      jukebox.js opens the jukebox at the bottom right when a link has ?music=1,2,3
      (built on the hidden page /music) and keeps it for the rest of the tab. -->
@@ -52,6 +53,7 @@
     <script th:src="@{/js/symbolics.js}" defer></script>
     <script th:src="@{/js/symbolics-apps.js}" defer></script>
     <script th:src="@{/js/symbolics-chat.js}" defer></script>
+    <script th:src="@{/js/symbolics-towel.js}" defer></script>
     <script th:src="@{/js/theme-info.js}" defer></script>
     <script th:src="@{/js/jukebox.js}" defer></script>
     <!-- 15 December to 31 January only (wrappedYear from WrappedHintAdvice), for logged-in
