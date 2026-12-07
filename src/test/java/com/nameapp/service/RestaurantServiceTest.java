@@ -4,6 +4,7 @@ import com.nameapp.model.AppUser;
 import com.nameapp.model.Contact;
 import com.nameapp.model.FoodOrder;
 import com.nameapp.model.ItemList;
+import com.nameapp.model.OpeningHours;
 import com.nameapp.model.Restaurant;
 import com.nameapp.repository.ContactRepository;
 import com.nameapp.repository.FoodOrderRepository;
@@ -14,6 +15,7 @@ import com.nameapp.service.RestaurantService.RestaurantException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicLong;
@@ -164,7 +166,7 @@ class RestaurantServiceTest {
     void refusesEmptyNames() {
         assertThrows(RestaurantException.class, () -> service.findOrCreate("   ", KASSEL));
         assertThrows(RestaurantException.class,
-                () -> service.save(new Restaurant(), " ", KASSEL, null, null, null, null));
+                () -> service.save(new Restaurant(), " ", KASSEL, null, null, null, null, OpeningHours.NONE, null));
         assertTrue(restaurants.isEmpty());
     }
 
@@ -174,11 +176,11 @@ class RestaurantServiceTest {
         Restaurant doener = restaurant("Döner Bude", KASSEL);
 
         RestaurantException e = assertThrows(RestaurantException.class,
-                () -> service.save(doener, "PIZZA PALACE", KASSEL, null, null, null, null));
+                () -> service.save(doener, "PIZZA PALACE", KASSEL, null, null, null, null, OpeningHours.NONE, null));
         assertTrue(e.getMessage().contains("already"), e.getMessage());
         assertEquals("Döner Bude", doener.getName());
 
-        service.save(doener, "döner bude", KASSEL, null, null, null, null);
+        service.save(doener, "döner bude", KASSEL, null, null, null, null, OpeningHours.NONE, null);
         assertEquals("döner bude", doener.getName());
     }
 
@@ -187,7 +189,7 @@ class RestaurantServiceTest {
     @Test
     void detailsEnteredCreateAPhoneBookEntry() {
         Restaurant r = service.save(new Restaurant(), "Pizza Palace", KASSEL, RestaurantService.NEW_CONTACT,
-                RestaurantService.NEW_CONTACT, " Hauptstr. 1 ", Arrays.asList("+49 561 1", " ", null));
+                RestaurantService.NEW_CONTACT, " Hauptstr. 1 ", Arrays.asList("+49 561 1", " ", null), OpeningHours.NONE, null);
 
         Contact c = r.getContact();
         assertNotNull(c);
@@ -200,7 +202,7 @@ class RestaurantServiceTest {
     @Test
     void noDetailsNoPhoneBookEntry() {
         Restaurant r = service.save(new Restaurant(), "Pizza Palace", KASSEL, RestaurantService.NEW_CONTACT,
-                RestaurantService.NEW_CONTACT, "  ", List.of(""));
+                RestaurantService.NEW_CONTACT, "  ", List.of(""), OpeningHours.NONE, null);
 
         assertNull(r.getContact());
         assertTrue(contacts.isEmpty());
@@ -212,7 +214,7 @@ class RestaurantServiceTest {
         String id = String.valueOf(entry.getId());
 
         Restaurant r = service.save(new Restaurant(), "Pizza Palace", KASSEL, id, id, "New street 2",
-                List.of("111", "222"));
+                List.of("111", "222"), OpeningHours.NONE, null);
 
         assertSame(entry, r.getContact());
         assertEquals("New street 2", entry.getAddress());
@@ -227,7 +229,7 @@ class RestaurantServiceTest {
 
         // Picked the entry, but the fields still show what was typed for a new one (no script)
         Restaurant r = service.save(new Restaurant(), "Pizza Palace", KASSEL, id, RestaurantService.NEW_CONTACT,
-                "Somewhere else", List.of("999"));
+                "Somewhere else", List.of("999"), OpeningHours.NONE, null);
 
         assertSame(entry, r.getContact());
         assertEquals("Hauptstr. 1", entry.getAddress());
@@ -241,10 +243,48 @@ class RestaurantServiceTest {
         r.setContact(entry);
 
         service.save(r, "Pizza Palace", KASSEL, RestaurantService.NO_CONTACT, RestaurantService.NO_CONTACT,
-                null, null);
+                null, null, OpeningHours.NONE, null);
 
         assertNull(r.getContact());
         assertTrue(contacts.containsValue(entry));
+    }
+
+    // ── Opening hours ─────────────────────────────────────────────────────────
+
+    @Test
+    void savesOpeningHoursAndTheirNote() {
+        OpeningHours hours = RestaurantService.openingHours(
+                List.of("TUESDAY", "TUESDAY", "WEDNESDAY"),
+                List.of("17:30", "11:30", "11:30"),
+                List.of("22:00", "14:30", "14:30"));
+
+        Restaurant r = service.save(new Restaurant(), "Pizza Palace", KASSEL, null, null, null, null,
+                hours, "  Closed on   public holidays ");
+
+        assertEquals("11:30–14:30, 17:30–22:00", r.getOpeningHours().labelOn(DayOfWeek.TUESDAY));
+        assertTrue(r.isClosedOn(DayOfWeek.MONDAY));
+        assertEquals("Closed on public holidays", r.getOpeningHoursNote());
+    }
+
+    @Test
+    void clearingTheHoursForgetsThem() {
+        Restaurant r = restaurant("Pizza Palace", KASSEL);
+        r.setOpeningHours(OpeningHours.parse("MONDAY=11:30-14:30"));
+        r.setOpeningHoursNote("Lunch only");
+
+        service.save(r, "Pizza Palace", KASSEL, null, null, null, null, OpeningHours.NONE, " ");
+
+        assertFalse(r.getOpeningHours().isKnown());
+        assertFalse(r.isClosedOn(DayOfWeek.MONDAY), "unknown hours don't make it closed");
+        assertNull(r.getOpeningHoursNote());
+        assertFalse(r.hasOpeningHoursInfo());
+    }
+
+    @Test
+    void hoursWithOnlyOneTimeAreRefusedWithAMessage() {
+        RestaurantException e = assertThrows(RestaurantException.class, () -> RestaurantService.openingHours(
+                List.of("FRIDAY"), List.of("11:30"), List.of("")));
+        assertTrue(e.getMessage().contains("Friday"), e.getMessage());
     }
 
     @Test

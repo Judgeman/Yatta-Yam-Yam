@@ -117,6 +117,68 @@
                 </div>
             </div>
 
+            <!-- Opening hours: per day up to maxHoursRanges time ranges (lunch and dinner).
+                 Every range sends its day, opening and closing time (hoursDay, hoursOpens,
+                 hoursCloses), in the same order. Script: /js/opening-hours.js -->
+            <div class="d-flex align-items-baseline justify-content-between gap-2 mb-1">
+                <h5 class="fw-semibold mb-0">
+                    <i class="bi bi-clock"></i> Opening hours
+                    <span class="text-muted fw-normal small">(optional)</span>
+                </h5>
+                <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" id="clearHours" hidden>
+                    Remove all
+                </button>
+            </div>
+            <p class="text-muted small mb-2">
+                Lunch and dinner? Add a second time range. Once any day has hours, days without
+                count as closed.
+            </p>
+
+            <div id="openingHours" class="hours-editor mb-3" th:attr="data-max-ranges=${maxHoursRanges}"
+                 th:with="days=${restaurant.openingHours.days}">
+                <div class="hours-day" th:each="d, st : ${days}" th:attr="data-day=${d.name}">
+                    <div class="hours-day-name" th:text="${d.shortName}" th:title="${d.fullName}">Mon</div>
+                    <div class="hours-day-body">
+                        <div class="hours-ranges">
+                            <div class="input-group input-group-sm hours-range" th:each="range : ${d.ranges}">
+                                <input type="hidden" name="hoursDay" th:value="${d.name}"/>
+                                <input type="time" name="hoursOpens" class="form-control" th:value="${range.opensText}"
+                                       th:aria-label="${d.fullName} + ', opens'"/>
+                                <span class="input-group-text">–</span>
+                                <input type="time" name="hoursCloses" class="form-control" th:value="${range.closesText}"
+                                       th:aria-label="${d.fullName} + ', closes'"/>
+                                <button type="button" class="btn btn-outline-danger" data-remove-range
+                                        title="Remove time range">
+                                    <i class="bi bi-x-lg"></i>
+                                </button>
+                            </div>
+                        </div>
+                        <div class="hours-day-actions">
+                            <span class="hours-closed text-muted" data-closed="Closed" data-unknown="No hours">Closed</span>
+                            <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" data-add-range>
+                                <i class="bi bi-plus-lg"></i> Time range
+                            </button>
+                            <button th:unless="${st.first}" type="button"
+                                    class="btn btn-link btn-sm p-0 text-decoration-none" data-copy-previous
+                                    th:with="previous=${days[st.index - 1]}"
+                                    th:title="'Same hours as ' + ${previous.fullName}">
+                                <i class="bi bi-copy"></i>
+                                <span th:text="'Same as ' + ${previous.shortName}">Same as Mon</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="mb-4">
+                <label class="form-label fw-semibold" for="hoursNote">
+                    Note on the hours <span class="text-muted fw-normal small">(optional)</span>
+                </label>
+                <input type="text" name="hoursNote" id="hoursNote" class="form-control"
+                       th:value="${restaurant.openingHoursNote}" th:maxlength="${maxHoursNote}"
+                       placeholder="e.g. Closed on public holidays, lunch menu until 14:00"/>
+            </div>
+
             <div class="d-grid gap-2">
                 <button type="submit" class="btn btn-primary btn-lg"
                         th:text="${restaurant.id != null} ? 'Save Changes' : 'Create Restaurant'">Save</button>
@@ -149,6 +211,18 @@
     <div class="version-footer"><a th:href="@{/version}" th:text="'v' + ${@environment.getProperty('spring.application.version')}">v?</a></div>
 </div>
 
+<template id="hoursRangeTemplate">
+    <div class="input-group input-group-sm hours-range">
+        <input type="hidden" name="hoursDay"/>
+        <input type="time" name="hoursOpens" class="form-control" aria-label="Opens"/>
+        <span class="input-group-text">–</span>
+        <input type="time" name="hoursCloses" class="form-control" aria-label="Closes"/>
+        <button type="button" class="btn btn-outline-danger" data-remove-range title="Remove time range">
+            <i class="bi bi-x-lg"></i>
+        </button>
+    </div>
+</template>
+
 <template id="phoneRowTemplate">
     <div class="input-group mb-2 phone-row">
         <span class="input-group-text"><i class="bi bi-telephone"></i></span>
@@ -160,6 +234,7 @@
 </template>
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script th:src="@{/js/opening-hours.js}"></script>
 <script th:inline="javascript">
     (function () {
         // Address and numbers of every phone book entry, by id
