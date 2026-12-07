@@ -6,7 +6,9 @@
      "New restaurant…" and type its name; the new restaurant is added at the order's
      location when the form is saved. savedId is the order's own restaurant (edit form),
      which stays selectable while the order's location is kept. A model attribute
-     newRestaurantName fills in the name of the new one. Script: /js/restaurant-select.js -->
+     newRestaurantName fills in the name of the new one. Below the select, the chosen
+     restaurant's hours on the day of the order (date field #orderDate), or that it's closed
+     then. Script: /js/restaurant-select.js -->
 <th:block th:fragment="select(groups, selectedId, savedId)">
     <label class="form-label fw-semibold" for="restaurantId">Restaurant</label>
     <select name="restaurantId" id="restaurantId" class="form-select form-select-lg" required
@@ -15,6 +17,10 @@
         <option value="new" th:selected="${groups.empty}">➕ New restaurant…</option>
         <th:block th:replace="~{fragments/restaurant-select :: options(${groups}, ${selectedId})}"></th:block>
     </select>
+    <div id="restaurantHours" class="form-text" hidden>
+        <i class="bi bi-clock" aria-hidden="true"></i>
+        <span id="restaurantHoursText">Open on Monday 11:30–14:30</span>
+    </div>
     <div id="newRestaurantSection" class="mt-2" hidden>
         <input type="text" name="newRestaurantName" id="newRestaurantName" class="form-control"
                th:value="${newRestaurantName}" maxlength="100" placeholder="Name of the new restaurant, e.g. Pizza Palace" autocomplete="off"/>
@@ -30,13 +36,16 @@
     </div>
 </th:block>
 
-<!-- The restaurants as options, one group per location (also used on /restaurants/assign) -->
+<!-- The restaurants as options, one group per location (also used on /restaurants/assign).
+     data-hours: each day's opening hours, Monday first, empty when closed (OpeningHours.dayLabels);
+     missing when nobody has entered them -->
 <th:block th:fragment="options(groups, selectedId)">
     <optgroup th:each="group : ${groups}" th:label="${group.key}"
               th:attr="data-location=${#strings.toUpperCase(group.key)}">
         <option th:each="r : ${group.value}" th:value="${r.id}" th:text="${r.name}"
                 th:selected="${selectedId != null and r.id == selectedId}"
-                th:attr="data-location=${r.location}, data-location-name=${r.locationName}">Pizza Palace</option>
+                th:attr="data-location=${r.location}, data-location-name=${r.locationName},
+                         data-hours=${r.openingHours.dayLabels}">Pizza Palace</option>
     </optgroup>
 </th:block>
 

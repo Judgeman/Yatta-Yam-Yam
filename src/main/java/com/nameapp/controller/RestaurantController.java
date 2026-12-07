@@ -3,6 +3,7 @@ package com.nameapp.controller;
 import com.nameapp.model.AppUser;
 import com.nameapp.model.Contact;
 import com.nameapp.model.FoodOrder;
+import com.nameapp.model.OpeningHours;
 import com.nameapp.model.Restaurant;
 import com.nameapp.service.AppUserService;
 import com.nameapp.service.ContactService;
@@ -14,6 +15,8 @@ import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
+import java.time.Clock;
+import java.time.LocalDateTime;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -24,12 +27,15 @@ public class RestaurantController {
     private final RestaurantService restaurantService;
     private final ContactService contactService;
     private final AppUserService userService;
+    // The restaurants' clock (TimeConfig), for "Open now"
+    private final Clock clock;
 
     public RestaurantController(RestaurantService restaurantService, ContactService contactService,
-                                AppUserService userService) {
+                                AppUserService userService, Clock clock) {
         this.restaurantService = restaurantService;
         this.contactService = contactService;
         this.userService = userService;
+        this.clock = clock;
     }
 
     // ── Helper: redirect to home, preserving the intended URL in session ────────
@@ -90,6 +96,10 @@ public class RestaurantController {
         model.addAttribute("orderCounts", restaurantService.getOrderCounts());
         model.addAttribute("itemLists", restaurantService.getItemListsByRestaurant());
         model.addAttribute("locations", FoodOrder.Location.values());
+        // For "Open now" and today's line in the opening hours: the time where the restaurants are
+        LocalDateTime now = LocalDateTime.now(clock);
+        model.addAttribute("now", now);
+        model.addAttribute("today", now.getDayOfWeek());
         model.addAttribute("selectedLocation", locationFilter != null ? locationFilter.name() : null);
         model.addAttribute("returnTo", locationFilter != null ? "/restaurants?location=" + locationFilter.name() : "/restaurants");
         return "restaurants";
@@ -146,9 +156,23 @@ public class RestaurantController {
                 ? restaurantService.getOrderCounts().getOrDefault(restaurant.getId(), 0L) : 0L);
         model.addAttribute("listCount", restaurant.getId() != null
                 ? restaurantService.getItemListsByRestaurant().getOrDefault(restaurant.getId(), List.of()).size() : 0);
+        model.addAttribute("maxHoursRanges", OpeningHours.MAX_RANGES_PER_DAY);
+        model.addAttribute("maxHoursNote", Restaurant.MAX_HOURS_NOTE_LENGTH);
         model.addAttribute("newContact", RestaurantService.NEW_CONTACT);
         model.addAttribute("noContact", RestaurantService.NO_CONTACT);
         return "restaurant-edit";
+    }
+
+    // The form's time ranges, read as sent (empty times included), so that the n-th day,
+    // opening and closing time belong to the same range
+    private static OpeningHours openingHours(HttpServletRequest request) {
+        return RestaurantService.openingHours(values(request, "hoursDay"), values(request, "hoursOpens"),
+                values(request, "hoursCloses"));
+    }
+
+    private static List<String> values(HttpServletRequest request, String name) {
+        String[] values = request.getParameterValues(name);
+        return values != null ? Arrays.asList(values) : List.of();
     }
 
     @PostMapping("/new")
@@ -158,6 +182,7 @@ public class RestaurantController {
                          @RequestParam(required = false) String detailsFor,
                          @RequestParam(required = false) String address,
                          @RequestParam(required = false) List<String> phoneNumbers,
+                         @RequestParam(required = false) String hoursNote,
                          @RequestParam(required = false) String returnTo,
                          HttpServletRequest request, RedirectAttributes redirect) {
         Optional<AppUser> user = currentUser(request);
@@ -165,7 +190,7 @@ public class RestaurantController {
 
         try {
             restaurantService.save(new Restaurant(), name, parseLocation(location), contactChoice, detailsFor,
-                    address, phoneNumbers);
+                    address, phoneNumbers, openingHours(request), hoursNote);
         } catch (RestaurantException e) {
             redirect.addFlashAttribute("error", e.getMessage());
             redirect.addAttribute("returnTo", safeReturnTo(returnTo));
@@ -182,6 +207,7 @@ public class RestaurantController {
                        @RequestParam(required = false) String detailsFor,
                        @RequestParam(required = false) String address,
                        @RequestParam(required = false) List<String> phoneNumbers,
+                       @RequestParam(required = false) String hoursNote,
                        @RequestParam(required = false) String returnTo,
                        HttpServletRequest request, RedirectAttributes redirect) {
         Optional<AppUser> user = currentUser(request);
@@ -191,7 +217,7 @@ public class RestaurantController {
         if (restaurant.isEmpty()) return "redirect:/restaurants";
         try {
             restaurantService.save(restaurant.get(), name, parseLocation(location), contactChoice, detailsFor,
-                    address, phoneNumbers);
+                    address, phoneNumbers, openingHours(request), hoursNote);
         } catch (RestaurantException e) {
             redirect.addFlashAttribute("error", e.getMessage());
             redirect.addAttribute("returnTo", safeReturnTo(returnTo));
