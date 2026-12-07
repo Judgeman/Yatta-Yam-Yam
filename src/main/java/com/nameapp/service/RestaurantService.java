@@ -3,6 +3,7 @@ package com.nameapp.service;
 import com.nameapp.model.Contact;
 import com.nameapp.model.FoodOrder;
 import com.nameapp.model.ItemList;
+import com.nameapp.model.OpeningHours;
 import com.nameapp.model.Restaurant;
 import com.nameapp.repository.ContactRepository;
 import com.nameapp.repository.FoodOrderRepository;
@@ -143,9 +144,11 @@ public class RestaurantService {
      * links that one. detailsFor is the choice the address and phone fields were filled
      * for (the form's script sets it): only then are they written to the entry, so
      * picking another entry can't overwrite it with the details of the previous one.
+     * Opening hours (see {@link #openingHours}) and their note belong to the restaurant itself.
      */
     public Restaurant save(Restaurant restaurant, String name, FoodOrder.Location location,
-                           String contactChoice, String detailsFor, String address, List<String> phoneNumbers) {
+                           String contactChoice, String detailsFor, String address, List<String> phoneNumbers,
+                           OpeningHours openingHours, String openingHoursNote) {
         String clean = Restaurant.clean(name);
         if (clean.isEmpty()) throw new RestaurantException("Enter the restaurant's name.");
         if (location == null) throw new RestaurantException("Choose the restaurant's location.");
@@ -158,6 +161,8 @@ public class RestaurantService {
 
         restaurant.setName(clean);
         restaurant.setLocation(location);
+        restaurant.setOpeningHours(openingHours);
+        restaurant.setOpeningHoursNote(Restaurant.cleanHoursNote(openingHoursNote));
 
         String choice = contactChoice == null || contactChoice.isBlank() ? NEW_CONTACT : contactChoice.trim();
         String cleanAddress = address != null && !address.isBlank() ? address.trim() : null;
@@ -192,6 +197,18 @@ public class RestaurantService {
             restaurant.setContact(contact);
         }
         return restaurantRepo.save(restaurant);
+    }
+
+    /**
+     * The opening hours from the form: per time range its day ("MONDAY"), when it opens and
+     * when it closes ("11:30"), in the same order. See {@link OpeningHours#fromForm}.
+     */
+    public static OpeningHours openingHours(List<String> days, List<String> opens, List<String> closes) {
+        try {
+            return OpeningHours.fromForm(days, opens, closes);
+        } catch (IllegalArgumentException e) {
+            throw new RestaurantException(e.getMessage());
+        }
     }
 
     private static Optional<Long> parseId(String value) {

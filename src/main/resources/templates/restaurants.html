@@ -97,6 +97,29 @@
                     <div th:if="${r.address != null}" class="text-muted small mt-1">
                         <i class="bi bi-house"></i> <span th:text="${r.address}">Address</span>
                     </div>
+                    <!-- Opening hours: open now or not, and the week (today's line in bold) -->
+                    <details th:if="${r.openingHours.known}" class="opening-hours small mt-1"
+                             th:with="status=${r.openingHours.statusAt(now)}">
+                        <summary>
+                            <i class="bi bi-clock"></i>
+                            <span th:class="${status.open} ? 'text-success fw-semibold' : 'text-danger-emphasis fw-semibold'"
+                                  th:text="${status.headline}">Open now</span>
+                            <span th:if="${status.detail != null}" class="text-muted"
+                                  th:text="'· ' + ${status.detail}">· until 14:30</span>
+                        </summary>
+                        <table class="opening-hours-table">
+                            <tr th:each="line : ${r.openingHours.lines}"
+                                th:classappend="${line.includes(today)} ? 'opening-hours-today'">
+                                <th scope="row" th:text="${line.days}">Tue–Fri</th>
+                                <td th:text="${line.hours}" th:classappend="${line.closed} ? 'text-muted'">11:30–14:30, 17:30–22:00</td>
+                            </tr>
+                        </table>
+                        <div th:if="${r.openingHoursNote != null}" class="text-muted opening-hours-table"
+                             th:text="${r.openingHoursNote}">Closed on public holidays</div>
+                    </details>
+                    <div th:if="${!r.openingHours.known and r.openingHoursNote != null}" class="text-muted small mt-1">
+                        <i class="bi bi-clock"></i> <span th:text="${r.openingHoursNote}">Closed on public holidays</span>
+                    </div>
                     <div class="mt-2 d-flex flex-wrap gap-2 align-items-center">
                         <th:block th:if="${contact != null}">
                             <a th:each="phone : ${contact.phoneNumbers}" th:href="'tel:' + ${phone}"

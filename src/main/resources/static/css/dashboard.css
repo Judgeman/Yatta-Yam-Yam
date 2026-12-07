@@ -587,6 +587,88 @@
     color: white;
 }
 
+/* ── Opening hours ── */
+
+/* Restaurant form: one row per weekday, its time ranges, then "Closed" and the buttons */
+.hours-editor {
+    border-top: 1px solid var(--bs-border-color-translucent);
+}
+
+.hours-day {
+    display: grid;
+    grid-template-columns: 3rem 1fr;
+    gap: 8px;
+    padding: 6px 0;
+    border-bottom: 1px solid var(--bs-border-color-translucent);
+}
+
+.hours-day-name {
+    font-weight: 600;
+    padding-top: 4px;
+}
+
+.hours-day-closed .hours-day-name {
+    color: var(--bs-secondary-color);
+}
+
+.hours-range {
+    max-width: 320px;
+    margin-bottom: 4px;
+}
+
+.hours-day-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 16px;
+    min-height: 31px;
+    font-size: 0.875rem;
+}
+
+/* Narrow screens: room for both time fields (with AM/PM where the browser shows it) */
+@media (max-width: 575.98px) {
+    .hours-day {
+        grid-template-columns: 2.25rem 1fr;
+    }
+
+    .hours-range .form-control {
+        padding-left: 6px;
+        padding-right: 4px;
+    }
+
+    .hours-range .input-group-text {
+        padding-left: 4px;
+        padding-right: 4px;
+    }
+}
+
+/* Restaurants page: "Open now" with the week folded away below it */
+.opening-hours summary {
+    cursor: pointer;
+    list-style-position: outside;
+    width: fit-content;
+}
+
+.opening-hours-table {
+    margin: 4px 0 0 18px;
+}
+
+.opening-hours-table th,
+.opening-hours-table td {
+    padding: 1px 0;
+    vertical-align: top;
+}
+
+.opening-hours-table th {
+    font-weight: normal;
+    padding-right: 16px;
+    white-space: nowrap;
+}
+
+.opening-hours-table tr.opening-hours-today > * {
+    font-weight: 600;
+}
+
 /* ── Qty control ── */
 .qty-control {
     display: flex;

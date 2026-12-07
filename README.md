@@ -16,6 +16,7 @@ An internal web app for ordering food together. Everyone picks their dishes from
 - **Menu import** from a PDF, a photo or a website, with a review step before anything is saved (uses Claude if an API key is set, otherwise simple text recognition)
 - **Restaurant menu at hand**: keep the original menu (PDFs, photos, links) with a menu list to check items and prices
 - **Restaurants** to pick from instead of typing the place, linked to the contact book for address and phone numbers; an order can also get a name ("Christmas order")
+- **Opening hours** per restaurant, lunch and dinner included: whether it's open right now, its hours on the order date, and a warning when an order falls on a day it's closed
 - **Menu lists per restaurant**: a new order offers the chosen restaurant's lists only; when prices change, start the next list as a copy of the old one, and the old orders keep their prices
 - **Phone-order view** for calling the restaurant, plus a contact book with addresses and phone numbers
 - **Cost split** orders: one person buys everything and the total is split evenly
@@ -59,6 +60,7 @@ An internal web app for ordering food together. Everyone picks their dishes from
 | `YATTA_YAM_YAM_REMEMBER_ME_KEY` | Recommended     | Secret that signs the remember-me cookies, e.g. from `openssl rand -base64 32`. Without it a public built-in key is used. Changing it logs everyone out. |
 | `ANTHROPIC_API_KEY`             | No              | Enables the menu import with Claude (scanned PDFs, photos, better results). |
 | `YATTA_MENU_IMPORT_MODEL`       | No              | Claude model for the menu import (default: `claude-opus-5-5`).          |
+| `YATTA_TIME_ZONE`               | No              | Time zone of the restaurants, for "Open now" (default: `Europe/Berlin`), whatever the server's own. |
 
 ### Start
 

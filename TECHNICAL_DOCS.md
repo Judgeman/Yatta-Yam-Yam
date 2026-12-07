@@ -1,6 +1,6 @@
 # Yatta-Yam-Yam – Technische Dokumentation
 
-**Version:** 1.15.0  
+**Version:** 1.16.0  
 **Stand:** Dezember 2026
 
 ---
@@ -282,8 +282,10 @@ Ein Ort, bei dem bestellt wird (Tabelle `restaurant`). Wird im Bestellformular a
 | `name`     | String        | Name (Pflicht, höchstens 100 Zeichen); je Standort eindeutig, ohne Beachtung von Groß-/Kleinschreibung und überzähligen Leerzeichen |
 | `location` | Location      | KASSEL oder FRANKFURT (Pflicht bei neuen). Eine Bestellung kann nur ein Restaurant ihres Standorts haben (`isAt`); eins ohne Standort passt überall |
 | `contact`  | Contact (FK)  | Kontaktbuch-Eintrag mit Adresse und Telefonnummern (optional) |
+| `openingHoursText` | String | Öffnungszeiten als Text (Spalte `opening_hours`, optional), z. B. `TUESDAY=11:30-14:30,17:30-22:00;SATURDAY=12:00-22:00`; siehe *Öffnungszeiten* |
+| `openingHoursNote` | String | Was die Zeiten nicht sagen, z. B. „Closed on public holidays“ (optional, höchstens 255 Zeichen) |
 
-`getAddress()` kommt aus dem Kontakt. Namen werden über `Restaurant.normalize` verglichen (getrimmt, einfache Leerzeichen, klein geschrieben).
+`getAddress()` kommt aus dem Kontakt. `getOpeningHours()` liest die Zeiten als `OpeningHours` (`OpeningHours.NONE`, wenn niemand welche eingetragen hat), `isClosedOn(day)` sagt, ob sie diesen Wochentag auslassen. Namen werden über `Restaurant.normalize` verglichen (getrimmt, einfache Leerzeichen, klein geschrieben).
 
 Ein Restaurant hat seine Menülisten (`ItemList.restaurant`), meist eine, nach einer Preisänderung mehr (siehe *Liste kopieren*). Ein Restaurant mit Bestellungen oder Listen lässt sich nicht löschen. `ItemList.fits(restaurant)`: Die Liste gehört dem Restaurant oder hat noch keins; `ItemList.isOf(restaurant)`: Sie gehört ihm. `FoodOrder.isListOfOtherRestaurant()`: Die Bestellung wurde zu einem anderen Restaurant verschoben und ihre Liste ist geblieben (siehe *Bestellungen und ihre Listen verschieben*).
 
@@ -543,7 +545,7 @@ Jede der vier POST-Aktionen speichert ein `PaymentEvent`, wenn sich der Status d
 
 | Methode | Pfad                        | Beschreibung                                            |
 |---------|-----------------------------|---------------------------------------------------------|
-| GET     | `/restaurants`              | Liste mit Anzahl Bestellungen, Menülisten (verlinkt auf ihre Seiten unter `/orders/itemlists/{listId}`), Adresse und Telefonnummern, optional gefiltert (`?location=KASSEL`) |
+| GET     | `/restaurants`              | Liste mit Anzahl Bestellungen, Menülisten (verlinkt auf ihre Seiten unter `/orders/itemlists/{listId}`), Adresse und Telefonnummern, Öffnungszeiten, optional gefiltert (`?location=KASSEL`) |
 | GET     | `/restaurants/new`          | Formular: Neues Restaurant (`returnTo`, optional `location`) |
 | POST    | `/restaurants/new`          | Restaurant anlegen                                      |
 | GET     | `/restaurants/{id}/edit`    | Formular: Restaurant bearbeiten                         |
@@ -552,7 +554,7 @@ Jede der vier POST-Aktionen speichert ein `PaymentEvent`, wenn sich der Status d
 | GET     | `/restaurants/assign`       | Älteren Bestellungen ihr Restaurant geben (versteckte Seite, nirgends verlinkt; nur für eingeloggte Nutzer) |
 | POST    | `/restaurants/assign`       | Die angehakten Bestellungen (`orderIds`) einem Restaurant zuordnen (`restaurantId` oder `new` mit `newRestaurantName` und `newRestaurantLocation`); `keepOldText` behält den alten Ort als Namen der Bestellung |
 
-Die Liste ist über den Knopf „Restaurants“ im Dashboard erreichbar. Anlegen und Bearbeiten nehmen `name`, `location`, `contactChoice` (`new`, die ID eines Kontakts oder `none` zum Lösen), `detailsFor`, `address`, `phoneNumbers` und `returnTo`. Adresse und Telefonnummern werden im Kontakt gespeichert: im gewählten (sie ändern sich dort also mit) oder in einem neuen, der nur angelegt wird, wenn eine Adresse oder Nummer eingetragen ist. `detailsFor` nennt den Eintrag, dessen Angaben das Formular gezeigt hat, damit sie nie versehentlich in einen anderen geschrieben werden. Ein zweites Restaurant mit gleichem Namen am gleichen Standort wird abgelehnt.
+Die Liste ist über den Knopf „Restaurants“ im Dashboard erreichbar. Anlegen und Bearbeiten nehmen `name`, `location`, `contactChoice` (`new`, die ID eines Kontakts oder `none` zum Lösen), `detailsFor`, `address`, `phoneNumbers`, die Öffnungszeiten (`hoursDay`, `hoursOpens`, `hoursCloses`: je ein Wert pro Zeitspanne, in derselben Reihenfolge, z. B. `TUESDAY`, `11:30`, `14:30`) mit `hoursNote` sowie `returnTo`. Adresse und Telefonnummern werden im Kontakt gespeichert: im gewählten (sie ändern sich dort also mit) oder in einem neuen, der nur angelegt wird, wenn eine Adresse oder Nummer eingetragen ist. `detailsFor` nennt den Eintrag, dessen Angaben das Formular gezeigt hat, damit sie nie versehentlich in einen anderen geschrieben werden. Ein zweites Restaurant mit gleichem Namen am gleichen Standort wird abgelehnt.
 
 **Versteckte Seite `/restaurants/assign`:** listet alle Bestellungen ohne Restaurant, gruppiert nach dem eingetippten Ort. Schreibweisen, die sich nur in Groß-/Kleinschreibung, Leerzeichen, Satzzeichen oder Umlauten unterscheiden („Döner Bude“, „Doener-Bude“), landen in einer Gruppe (`RestaurantService.groupKey`). Jede Gruppe schlägt ein passendes Restaurant vor, sonst „New restaurant…“ mit der häufigsten Schreibweise und dem häufigsten Standort. Alle Bestellungen einer Gruppe sind angehakt; einzelne lassen sich abwählen. Mit „Keep the old text as the order's name“ bleibt der eingetippte Ort als Name erhalten, außer er gleicht dem Restaurantnamen. Darunter listet „By restaurant“ die Bestellungen jedes Restaurants, um falsch zugeordnete umzuhängen; Restaurants ohne Bestellungen lassen sich dort löschen. Verschobene Bestellungen nehmen ihre Liste mit, wenn keine Bestellungen anderer Restaurants sie mehr nutzen; die Meldung nennt diese Listen.
 
@@ -617,6 +619,7 @@ ARCHIVED
 
 1. **Bestellung erstellen** — Ersteller wählt Standort, Restaurant, Datum und Menüliste.
    - Das Restaurant wird aus einer Liste gewählt, die nur die Restaurants des gewählten Standorts enthält (und solche ohne Standort). Solange kein Standort gewählt ist, stehen alle da, nach Standort gruppiert; wer dann ein Restaurant wählt, bekommt dessen Standort eingetragen. Wechselt der Standort, bleibt das Restaurant nur, wenn es dorthin passt, sonst heißt es wieder „Choose a restaurant…“ (`js/restaurant-select.js`, auch im Bearbeiten-Formular). „New restaurant…“ legt eins mit dem eingetippten Namen am Standort an; gibt es den Namen dort schon, bietet ein Hinweis an, stattdessen das vorhandene zu wählen. Ein Restaurant eines anderen Standorts weist der Server zurück („Burger Barn is in Frankfurt. …“).
+   - Unter dem Restaurant stehen seine Öffnungszeiten am Wochentag des gewählten Datums, oder dass es dann geschlossen hat (siehe *Öffnungszeiten*).
    - Im Bearbeiten-Formular bleibt das bisherige Restaurant der Bestellung wählbar, solange ihr Standort bleibt, auch wenn es an einem anderen Standort liegt (ältere Bestellungen). Der Server prüft den Standort dort nur, wenn sich Restaurant oder Standort ändern, und schickt sonst mit der Meldung zurück ins Formular.
    - Optional bekommt die Bestellung einen Namen („Weihnachtsbestellung“), der auf der Kachel neben dem Restaurant steht.
    - Optional können bereits hier „Paid By" sowie PayPal- und Wero-Link angegeben werden, falls schon bekannt.
@@ -668,6 +671,18 @@ Eine Menüliste kann Artikel enthalten, die es nur an bestimmten Wochentagen gib
   - Im Telefon-Bestell-Popup erscheint dasselbe Banner; die betroffenen Zeilen sind gelb hinterlegt, mit Tag-Badge und „Picked by …“. Das Datum zeigt dort den Wochentag.
   - In „My Summary“, „All Participants“ und „Your Order“ trägt jede solche Zeile ein gelbes Badge wie „Tue only“ (Fragment `fragments/weekdays :: offDayTag`, Darstellung `daysTag`).
   - **Schon beim Ändern des Datums** (`order-edit.html`, offene oder bestellte Bestellung) erscheint unter dem Datumsfeld eine Warnung „Not on Thursday's menu“ mit allen Auswahlen, die es am Wochentag des gewählten Datums nicht gibt. Sie aktualisiert sich bei jeder Datumsänderung im Browser (die Auswahlen mit Tagen kommen als `dayPicks` aus `OrderController.editForm`, die Tage stehen in `data-days`); passt alles, verschwindet sie. Gespeichert wird trotzdem, die Warnung blockiert nichts.
+
+### Öffnungszeiten
+
+Ein Restaurant kann Öffnungszeiten haben: pro Wochentag bis zu drei Zeitspannen (`OpeningHours.MAX_RANGES_PER_DAY`, z. B. Mittag und Abend) und eine Notiz für das, was sie nicht sagen („Closed on public holidays“). Feiertage und Betriebsferien sind nicht abgebildet; dafür ist die Notiz da.
+
+- **Eintragen** im Restaurant-Formular (`restaurant-edit.html`, Skript `js/opening-hours.js`): „+ Time range“ fügt einem Tag eine Spanne hinzu, × entfernt sie, „Same as Tue“ übernimmt die Zeiten des Vortags, „Remove all“ leert die Woche. Eine Spanne mit nur einer Uhrzeit oder zweimal derselben lässt sich nicht abschicken: Der Browser sagt warum, und der Server lehnt sie ebenfalls ab (`OpeningHours.fromForm`, Meldung über `RestaurantService.openingHours`). Spannen, die sich überschneiden oder berühren, werden zu einer; Sekunden fallen weg.
+- **Gespeichert** in der Spalte `restaurant.opening_hours` als Text, Montag zuerst: `TUESDAY=11:30-14:30,17:30-22:00;WEDNESDAY=…` (`OpeningHours.format` / `parse`). Sobald irgendein Tag Zeiten hat, gilt ein Tag ohne als geschlossen. Ohne Zeiten (null) ist nichts bekannt: kein Status, keine Warnungen. Eine Spanne, die zu oder vor ihrem Beginn endet, geht über Mitternacht (`18:00-02:00`, am nächsten Tag bis 02:00 offen); `18:00-00:00` endet um Mitternacht.
+- **Restaurant-Seite:** „Open now · until 14:30“, „Closed now · opens at 17:30“ oder „Closed today · opens tomorrow at 11:30“ (`OpeningHours.statusAt`). Ein Klick klappt die Woche auf: aufeinanderfolgende Tage mit gleichen Zeiten teilen sich eine Zeile („Tue–Fri“, „Sat, Sun“; `getLines`), die Zeile von heute fett, darunter die Notiz.
+- **Bestellformular** (Anlegen und Bearbeiten): unter der Restaurantauswahl seine Zeiten am Wochentag des gewählten Datums („Open on Tuesday 11:30–14:30, 17:30–22:00“) oder in Gelb „Pizza Palace is closed on Mondays.“ Der Hinweis folgt Restaurant und Datum, wenn sie sich ändern; jede Option trägt die Woche als `data-hours` (Montag zuerst, getrennt durch `|`, leer für einen geschlossenen Tag: `OpeningHours.getDayLabels`). Er blockiert nichts.
+- **Bestellseite,** solange die Bestellung offen oder bestellt ist: die Zeiten des Bestelltags neben dem Datum. Hat das Restaurant an diesem Wochentag geschlossen (`Restaurant.isClosedOn`), warnt ein gelbes Banner „Pizza Palace is closed on Mondays.“: Der Ersteller soll beim Restaurant nachfragen oder Datum bzw. Restaurant ändern, alle anderen beim Ersteller nachfragen.
+- **Telefon-Bestell-Popup:** neben Nummern und Adresse die Zeiten des Bestelltags oder „Closed on Mondays“; am Bestelltag selbst zusätzlich „Open now, until 14:30“ oder „Closed now, opens at 17:30“ (`now` im Model); darunter die Notiz.
+- **Wie spät es ist,** sagt die Uhr der Restaurants, nicht die des Servers: Die `Clock`-Bean aus `config/TimeConfig` läuft in der Zeitzone `yatta.time-zone` (Umgebungsvariable `YATTA_TIME_ZONE`, Standard `Europe/Berlin`). Ein Server auf UTC läge sonst im Winter eine, im Sommer zwei Stunden daneben und um Mitternacht sogar beim falschen Tag. Die Uhr des Browsers wird nicht verwendet; die Bestellformulare brauchen nur den Wochentag des gewählten Datums.
 
 ### Kategorien
 
@@ -906,10 +921,10 @@ Haben mindestens zwei Standorte Bestellungen, vergleicht eine Folie sie direkt (
 | Größte Bestellung | höchster eigener Betrag einer Bestellung |
 | Trinkgeldanteil | Summe der eigenen Trinkgeldanteile |
 | Organisiert | gezählte Bestellungen, die der Nutzer angelegt hat |
-| Geld ausgelegt | gezählte Bestellungen, deren Empfänger der Nutzer ist (`paidByName`, sonst der Ersteller – wie bei den offenen Beträgen), mit Gesamtbetrag |
+| Geld ausgelegt | gezählte Bestellungen, deren Empfänger der Nutzer ist (`paidByName`, sonst der Ersteller – wie bei den offenen Beträgen), mit Gesamtbetrag; als Randnotiz auf „A little thank you“, oder auf „Behind the scenes“, wenn diese Folie nicht erscheint |
 | Platzierung | Platz nach Anzahl Bestellungen unter allen, die im Jahr bestellt haben (gleiche Anzahl = gleicher Platz); nur angezeigt für die Top 3 oder die obere Hälfte |
 | Mittagspartner („Your lunch buddy“) | wer am häufigsten in denselben gezählten Bestellungen war, mindestens zweimal (bei Gleichstand wer zuerst vorkam), mit dem Restaurant, in dem das am häufigsten war; dazu das Gericht, das beide am häufigsten hatten (die größte der beiden kleineren Mengen, bei Gleichstand das, das der Nutzer öfter hatte), und mit wie vielen verschiedenen Leuten der Nutzer insgesamt gegessen hat |
-| Dankeschön („A little thank you“) | bis zu drei Personen, die für den Nutzer das Geld ausgelegt haben (Empfänger nach `getPayee`, nie der Nutzer selbst), nach Anzahl, dann nach den Beträgen des Nutzers in diesen Bestellungen |
+| Dankeschön („A little thank you“) | bis zu drei Personen, die für den Nutzer das Geld ausgelegt haben (Empfänger nach `getPayee`, nie der Nutzer selbst), nach Anzahl, dann nach den Beträgen des Nutzers in diesen Bestellungen; darunter abgesetzt, wie oft der Nutzer selbst ausgelegt hat („Geld ausgelegt“), damit es sich weder so liest, als fehle er, noch so, als danke er sich selbst |
 | Erhaltene Danke | `OrderThanks` anderer zu gezählten Bestellungen, für die der Nutzer Empfänger ist (`ThanksService.isRecipient`); nur angezeigt, wenn es welche gibt |
 
 Bei Gleichstand gewinnt der Eintrag, der im Jahr zuerst vorkam. Der Standort, an dem der Nutzer am häufigsten bestellt hat, kommt zuerst. Wer im Jahr an keiner Bestellung teilgenommen hat, sieht statt der persönlichen Folien eine Hinweisfolie. Die Folien „Your lunch buddy“ und „A little thank you“ erscheinen nur, wenn es einen Mittagspartner bzw. jemanden gibt, der Geld ausgelegt hat; die Zusammenfassung nennt den Mittagspartner.
@@ -944,6 +959,7 @@ Alle Einstellungen befinden sich in `src/main/resources/application.properties`.
 | `yatta.menu-import.effort`               | `medium` (Denkaufwand von Claude beim Lesen der Karte) |
 | `yatta.menu-import.fallbacks`            | `true`: abgelehnte Anfragen serverseitig auf dem empfohlenen Ausweichmodell wiederholen |
 | `yatta.menu-import.base-url`             | Optional: andere Adresse für die Claude-API (z. B. ein Gateway); leer = Standard |
+| `yatta.time-zone`                        | Aus `YATTA_TIME_ZONE`, Standard `Europe/Berlin`: Zeitzone der Restaurants für die Öffnungszeiten („Open now“), siehe *Öffnungszeiten* |
 
 ### Umgebungsvariablen
 
@@ -953,6 +969,7 @@ Alle Einstellungen befinden sich in `src/main/resources/application.properties`.
 | `YATTA_YAM_YAM_REMEMBER_ME_KEY` | Nein, aber empfohlen | Geheimer Schlüssel, der die Remember-Me-Cookies signiert (z. B. `openssl rand -base64 32`). Ein neuer Schlüssel meldet alle ab. Ohne ihn gilt ein eingebauter, öffentlicher Schlüssel |
 | `ANTHROPIC_API_KEY`        | Nein    | API-Key für den Menü-Import mit Claude (gescannte PDFs, Fotos, bessere Erkennung). Ohne Key nur einfache Texterkennung |
 | `YATTA_MENU_IMPORT_MODEL`  | Nein    | Anderes Claude-Modell für den Menü-Import (Standard `claude-opus-5-5`) |
+| `YATTA_TIME_ZONE`          | Nein    | Zeitzone der Restaurants (Standard `Europe/Berlin`). „Open now“ richtet sich nach der Uhrzeit dort, egal wie der Server eingestellt ist. Ein unbekannter Name stoppt den Start mit einer Meldung |
 
 ### Datei-Uploads
 
@@ -1003,7 +1020,7 @@ Anwendung erreichbar unter: `http://localhost:38443`
 
 ```bash
 mvn package
-java -DYATTA_YAM_YAM_PASSWORD=deinPasswort -jar target/yatta-yam-yam-1.15.0.jar
+java -DYATTA_YAM_YAM_PASSWORD=deinPasswort -jar target/yatta-yam-yam-1.16.0.jar
 ```
 
 ### Tests
@@ -1023,9 +1040,11 @@ Yatta-Yam-Yam/
 ├── pom.xml
 ├── src/test/java/com/nameapp/              # Unit-Tests (mvn test)
 │   ├── config/SecurityConfigRememberMeTest.java # Remember-Me übersteht Neustarts
+│   ├── config/TimeConfigTest.java          # Zeitzone der Restaurants, Standard Europe/Berlin
 │   ├── controller/ItemListAccessTest.java  # Wer Menülisten wo bearbeiten darf, Rückweg
 │   ├── model/ItemOptionsTest.java          # Preise und Namen mit Extras und Auswahl
 │   ├── model/WeekdaysTest.java
+│   ├── model/OpeningHoursTest.java         # Öffnungszeiten: eintragen, speichern, anzeigen, „Open now“, über Mitternacht
 │   ├── model/MenuSectionTest.java
 │   ├── model/ItemListRestaurantTest.java   # Zu welchem Restaurant eine Liste gehört, davon weg verschobene Bestellungen
 │   ├── model/RestaurantLocationTest.java   # Welche Restaurants zum Standort einer Bestellung passen
@@ -1049,6 +1068,7 @@ Yatta-Yam-Yam/
     │   │   ├── DatabaseMigration.java        # Datenbankmigrationslogik
     │   │   ├── OpenDebtInterceptor.java      # Offene Beträge des Nutzers für das Badge in der Menüleiste
     │   │   ├── SecurityConfig.java           # Spring Security Konfiguration
+    │   │   ├── TimeConfig.java               # Uhr in der Zeitzone der Restaurants (yatta.time-zone) für „Open now“
     │   │   ├── WebConfig.java                # Web-Konfiguration (z. B. statische Ressourcen)
     │   │   ├── WrappedHintAdvice.java        # wrappedYear vom 15.12. bis 31.01. für den Wrapped-Hinweis
     │   │   └── WrappedPreview.java           # Wrapped-Vorschau zum Testen (?preview=on, pro Sitzung)
@@ -1076,10 +1096,11 @@ Yatta-Yam-Yam/
     │   │   ├── ItemOption.java               # Extra (mit Grundpreis) oder Auswahl (ohne) eines Artikels
     │   │   ├── MenuAttachment.java           # Hinterlegte Speisekarte: PDF, Bild oder Link
     │   │   ├── MenuSection.java              # Artikel nach Kategorie gruppiert (Anzeige, keine Entität)
+    │   │   ├── OpeningHours.java             # Öffnungszeiten eines Restaurants: speichern, lesen, „Tue–Fri“, „Open now“
     │   │   ├── OrderNote.java                # Notiz eines Nutzers zu einer Bestellung (privat oder öffentlich)
     │   │   ├── OrderThanks.java              # „Say thanks“: wer sich für eine Bestellung bedankt hat
     │   │   ├── PaymentEvent.java             # Änderung des Zahlungsstatus (für „Last transactions“)
-    │   │   ├── Restaurant.java               # Restaurant (Name, Standort, Kontaktbuch-Eintrag)
+    │   │   ├── Restaurant.java               # Restaurant (Name, Standort, Kontaktbuch-Eintrag, Öffnungszeiten)
     │   │   ├── SelectionItem.java            # Verbindet UserOrderSelection mit Item + gewählten Optionen + Kommentar + Menge
     │   │   ├── Song.java                     # Song für die Jukebox (Titel, Datum, Zähler)
     │   │   ├── UserOrderSelection.java       # Nutzerauswahl für eine Bestellung
@@ -1170,12 +1191,13 @@ Yatta-Yam-Yam/
         │       ├── money.js                  # Money-Besucher: geflügelte Scheine, Sparschwein, rollende Münze, Münze an der Schnur, leeres Portemonnaie
         │       ├── muertos.js                # Día-de-los-Muertos-Besucher: Monarchfalter, Catrina, Skelett mit Gitarre
         │       ├── music-links.js            # /music: Link-Generator, immer nur ein Song gleichzeitig
+        │       ├── opening-hours.js          # Öffnungszeiten im Restaurant-Formular: Zeitspannen pro Tag, „Same as Mon“, Prüfungen
         │       ├── pasta.js                  # Pasta-Besucher: Farfalle, Fleischbällchen, Nudel-Parade
         │       ├── payment-calculator.js     # Zahlungsrechner auf dem Dashboard: Filter, Abwahl, Summen, Teilen
         │       ├── pelmeni.js                # Pelmeni-Besucher: Löffel-Surfer, Teigtaschen-Parade, Gabel
         │       ├── pokemon.js                # Pokémon-Besucher: erfundene Pixel-Essensmonster, Grillhähnchen, Spielmodul
         │       ├── pizza.js                  # Pizza-Besucher: fliegende Pizza, Pizzastück, Pizzabäcker
-        │       ├── restaurant-select.js      # Restaurantauswahl im Bestellformular: nur die des Standorts, „New restaurant…“, Duplikat-Hinweis
+        │       ├── restaurant-select.js      # Restaurantauswahl im Bestellformular: nur die des Standorts, „New restaurant…“, Duplikat-Hinweis, Zeiten am Bestelldatum
         │       ├── symbolics.js              # Symbolics-Modus: bedienbare Kommandozeile mit Tab-Vervollständigung
         │       ├── symbolics-apps.js         # Programme der Kommandozeile: GREP, TOP, PS, NEOFETCH, VIM, SL, ...
         │       ├── symbolics-chat.js         # Chat #lunch (CHAT, WALL, WHO) und der Küchen-Bot (TALK)
@@ -1203,7 +1225,7 @@ Yatta-Yam-Yam/
             ├── contacts.html                 # Kontaktbuch (Liste mit Standortfilter)
             ├── contact-edit.html             # Kontakt anlegen / bearbeiten
             ├── restaurants.html              # Restaurants (Liste mit Standortfilter)
-            ├── restaurant-edit.html          # Restaurant anlegen / bearbeiten (mit Kontaktbuch-Eintrag)
+            ├── restaurant-edit.html          # Restaurant anlegen / bearbeiten (mit Kontaktbuch-Eintrag und Öffnungszeiten)
             ├── restaurant-assign.html        # Versteckte Seite: älteren Bestellungen ihr Restaurant geben
             ├── itemlists.html                # Versteckte Seite: alle Menülisten nach Restaurant mit Nutzung + Sichtbarkeitsschalter, Restaurant zuordnen
             ├── itemlist-edit.html            # Versteckte Seite: eine Menüliste ohne Bestellung bearbeiten
