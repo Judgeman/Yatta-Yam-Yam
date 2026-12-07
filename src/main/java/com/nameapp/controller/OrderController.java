@@ -27,6 +27,7 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -50,13 +51,15 @@ public class OrderController {
     private final ThanksService thanksService;
     private final MomentService momentService;
     private final UsualDishService usualDishService;
+    // The restaurants' clock (TimeConfig), for "Open now" in the phone dialog
+    private final Clock clock;
 
     public OrderController(OrderService orderService, AppUserService userService,
                            ContactService contactService, PaymentCalculatorService paymentCalculatorService,
                            OrderNoteService noteService, TransactionService transactionService,
                            RestaurantService restaurantService, ItemListCopyService copyService,
                            ItemListAccess listAccess, JsonMapper jsonMapper, ThanksService thanksService,
-                           MomentService momentService, UsualDishService usualDishService) {
+                           MomentService momentService, UsualDishService usualDishService, Clock clock) {
         this.orderService = orderService;
         this.userService = userService;
         this.contactService = contactService;
@@ -70,6 +73,7 @@ public class OrderController {
         this.thanksService = thanksService;
         this.momentService = momentService;
         this.usualDishService = usualDishService;
+        this.clock = clock;
     }
 
     // ── Helper: redirect to home, preserving the intended URL in session ────────
@@ -1125,8 +1129,9 @@ public class OrderController {
         model.addAttribute("listHasDayItems", listHasDayItems);
         model.addAttribute("orderDay", orderDay);
         model.addAttribute("orderDayName", Weekdays.fullName(orderDay));
-        // For the restaurant's hours in the phone dialog: open right now or not
-        model.addAttribute("now", LocalDateTime.now());
+        // For the restaurant's hours in the phone dialog: open right now or not, by the
+        // time where the restaurants are (TimeConfig)
+        model.addAttribute("now", LocalDateTime.now(clock));
         model.addAttribute("weekdayOptions", Weekdays.OPTIONS);
         model.addAttribute("participantTotals", participantTotals);
         model.addAttribute("grandTotal", total.add(order.getTipAmount() != null ? order.getTipAmount() : java.math.BigDecimal.ZERO));

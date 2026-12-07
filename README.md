@@ -60,6 +60,7 @@ An internal web app for ordering food together. Everyone picks their dishes from
 | `YATTA_YAM_YAM_REMEMBER_ME_KEY` | Recommended     | Secret that signs the remember-me cookies, e.g. from `openssl rand -base64 32`. Without it a public built-in key is used. Changing it logs everyone out. |
 | `ANTHROPIC_API_KEY`             | No              | Enables the menu import with Claude (scanned PDFs, photos, better results). |
 | `YATTA_MENU_IMPORT_MODEL`       | No              | Claude model for the menu import (default: `claude-opus-5-5`).          |
+| `YATTA_TIME_ZONE`               | No              | Time zone of the restaurants, for "Open now" (default: `Europe/Berlin`), whatever the server's own. |
 
 ### Start
 

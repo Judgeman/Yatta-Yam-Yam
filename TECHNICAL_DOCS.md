@@ -678,10 +678,11 @@ Ein Restaurant kann Öffnungszeiten haben: pro Wochentag bis zu drei Zeitspannen
 
 - **Eintragen** im Restaurant-Formular (`restaurant-edit.html`, Skript `js/opening-hours.js`): „+ Time range“ fügt einem Tag eine Spanne hinzu, × entfernt sie, „Same as Tue“ übernimmt die Zeiten des Vortags, „Remove all“ leert die Woche. Eine Spanne mit nur einer Uhrzeit oder zweimal derselben lässt sich nicht abschicken: Der Browser sagt warum, und der Server lehnt sie ebenfalls ab (`OpeningHours.fromForm`, Meldung über `RestaurantService.openingHours`). Spannen, die sich überschneiden oder berühren, werden zu einer; Sekunden fallen weg.
 - **Gespeichert** in der Spalte `restaurant.opening_hours` als Text, Montag zuerst: `TUESDAY=11:30-14:30,17:30-22:00;WEDNESDAY=…` (`OpeningHours.format` / `parse`). Sobald irgendein Tag Zeiten hat, gilt ein Tag ohne als geschlossen. Ohne Zeiten (null) ist nichts bekannt: kein Status, keine Warnungen. Eine Spanne, die zu oder vor ihrem Beginn endet, geht über Mitternacht (`18:00-02:00`, am nächsten Tag bis 02:00 offen); `18:00-00:00` endet um Mitternacht.
-- **Restaurant-Seite:** „Open now · until 14:30“, „Closed now · opens at 17:30“ oder „Closed today · opens tomorrow at 11:30“ (`OpeningHours.statusAt`, nach der Uhr des Servers). Ein Klick klappt die Woche auf: aufeinanderfolgende Tage mit gleichen Zeiten teilen sich eine Zeile („Tue–Fri“, „Sat, Sun“; `getLines`), die Zeile von heute fett, darunter die Notiz.
+- **Restaurant-Seite:** „Open now · until 14:30“, „Closed now · opens at 17:30“ oder „Closed today · opens tomorrow at 11:30“ (`OpeningHours.statusAt`). Ein Klick klappt die Woche auf: aufeinanderfolgende Tage mit gleichen Zeiten teilen sich eine Zeile („Tue–Fri“, „Sat, Sun“; `getLines`), die Zeile von heute fett, darunter die Notiz.
 - **Bestellformular** (Anlegen und Bearbeiten): unter der Restaurantauswahl seine Zeiten am Wochentag des gewählten Datums („Open on Tuesday 11:30–14:30, 17:30–22:00“) oder in Gelb „Pizza Palace is closed on Mondays.“ Der Hinweis folgt Restaurant und Datum, wenn sie sich ändern; jede Option trägt die Woche als `data-hours` (Montag zuerst, getrennt durch `|`, leer für einen geschlossenen Tag: `OpeningHours.getDayLabels`). Er blockiert nichts.
 - **Bestellseite,** solange die Bestellung offen oder bestellt ist: die Zeiten des Bestelltags neben dem Datum. Hat das Restaurant an diesem Wochentag geschlossen (`Restaurant.isClosedOn`), warnt ein gelbes Banner „Pizza Palace is closed on Mondays.“: Der Ersteller soll beim Restaurant nachfragen oder Datum bzw. Restaurant ändern, alle anderen beim Ersteller nachfragen.
 - **Telefon-Bestell-Popup:** neben Nummern und Adresse die Zeiten des Bestelltags oder „Closed on Mondays“; am Bestelltag selbst zusätzlich „Open now, until 14:30“ oder „Closed now, opens at 17:30“ (`now` im Model); darunter die Notiz.
+- **Wie spät es ist,** sagt die Uhr der Restaurants, nicht die des Servers: Die `Clock`-Bean aus `config/TimeConfig` läuft in der Zeitzone `yatta.time-zone` (Umgebungsvariable `YATTA_TIME_ZONE`, Standard `Europe/Berlin`). Ein Server auf UTC läge sonst im Winter eine, im Sommer zwei Stunden daneben und um Mitternacht sogar beim falschen Tag. Die Uhr des Browsers wird nicht verwendet; die Bestellformulare brauchen nur den Wochentag des gewählten Datums.
 
 ### Kategorien
 
@@ -958,6 +959,7 @@ Alle Einstellungen befinden sich in `src/main/resources/application.properties`.
 | `yatta.menu-import.effort`               | `medium` (Denkaufwand von Claude beim Lesen der Karte) |
 | `yatta.menu-import.fallbacks`            | `true`: abgelehnte Anfragen serverseitig auf dem empfohlenen Ausweichmodell wiederholen |
 | `yatta.menu-import.base-url`             | Optional: andere Adresse für die Claude-API (z. B. ein Gateway); leer = Standard |
+| `yatta.time-zone`                        | Aus `YATTA_TIME_ZONE`, Standard `Europe/Berlin`: Zeitzone der Restaurants für die Öffnungszeiten („Open now“), siehe *Öffnungszeiten* |
 
 ### Umgebungsvariablen
 
@@ -967,6 +969,7 @@ Alle Einstellungen befinden sich in `src/main/resources/application.properties`.
 | `YATTA_YAM_YAM_REMEMBER_ME_KEY` | Nein, aber empfohlen | Geheimer Schlüssel, der die Remember-Me-Cookies signiert (z. B. `openssl rand -base64 32`). Ein neuer Schlüssel meldet alle ab. Ohne ihn gilt ein eingebauter, öffentlicher Schlüssel |
 | `ANTHROPIC_API_KEY`        | Nein    | API-Key für den Menü-Import mit Claude (gescannte PDFs, Fotos, bessere Erkennung). Ohne Key nur einfache Texterkennung |
 | `YATTA_MENU_IMPORT_MODEL`  | Nein    | Anderes Claude-Modell für den Menü-Import (Standard `claude-opus-5-5`) |
+| `YATTA_TIME_ZONE`          | Nein    | Zeitzone der Restaurants (Standard `Europe/Berlin`). „Open now“ richtet sich nach der Uhrzeit dort, egal wie der Server eingestellt ist. Ein unbekannter Name stoppt den Start mit einer Meldung |
 
 ### Datei-Uploads
 
@@ -1037,6 +1040,7 @@ Yatta-Yam-Yam/
 ├── pom.xml
 ├── src/test/java/com/nameapp/              # Unit-Tests (mvn test)
 │   ├── config/SecurityConfigRememberMeTest.java # Remember-Me übersteht Neustarts
+│   ├── config/TimeConfigTest.java          # Zeitzone der Restaurants, Standard Europe/Berlin
 │   ├── controller/ItemListAccessTest.java  # Wer Menülisten wo bearbeiten darf, Rückweg
 │   ├── model/ItemOptionsTest.java          # Preise und Namen mit Extras und Auswahl
 │   ├── model/WeekdaysTest.java
@@ -1064,6 +1068,7 @@ Yatta-Yam-Yam/
     │   │   ├── DatabaseMigration.java        # Datenbankmigrationslogik
     │   │   ├── OpenDebtInterceptor.java      # Offene Beträge des Nutzers für das Badge in der Menüleiste
     │   │   ├── SecurityConfig.java           # Spring Security Konfiguration
+    │   │   ├── TimeConfig.java               # Uhr in der Zeitzone der Restaurants (yatta.time-zone) für „Open now“
     │   │   ├── WebConfig.java                # Web-Konfiguration (z. B. statische Ressourcen)
     │   │   ├── WrappedHintAdvice.java        # wrappedYear vom 15.12. bis 31.01. für den Wrapped-Hinweis
     │   │   └── WrappedPreview.java           # Wrapped-Vorschau zum Testen (?preview=on, pro Sitzung)

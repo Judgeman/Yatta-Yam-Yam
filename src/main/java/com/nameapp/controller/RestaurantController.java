@@ -15,6 +15,7 @@ import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
+import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -26,12 +27,15 @@ public class RestaurantController {
     private final RestaurantService restaurantService;
     private final ContactService contactService;
     private final AppUserService userService;
+    // The restaurants' clock (TimeConfig), for "Open now"
+    private final Clock clock;
 
     public RestaurantController(RestaurantService restaurantService, ContactService contactService,
-                                AppUserService userService) {
+                                AppUserService userService, Clock clock) {
         this.restaurantService = restaurantService;
         this.contactService = contactService;
         this.userService = userService;
+        this.clock = clock;
     }
 
     // ── Helper: redirect to home, preserving the intended URL in session ────────
@@ -92,8 +96,8 @@ public class RestaurantController {
         model.addAttribute("orderCounts", restaurantService.getOrderCounts());
         model.addAttribute("itemLists", restaurantService.getItemListsByRestaurant());
         model.addAttribute("locations", FoodOrder.Location.values());
-        // For "Open now" and today's line in the opening hours
-        LocalDateTime now = LocalDateTime.now();
+        // For "Open now" and today's line in the opening hours: the time where the restaurants are
+        LocalDateTime now = LocalDateTime.now(clock);
         model.addAttribute("now", now);
         model.addAttribute("today", now.getDayOfWeek());
         model.addAttribute("selectedLocation", locationFilter != null ? locationFilter.name() : null);

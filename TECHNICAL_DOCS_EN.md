@@ -678,10 +678,11 @@ A restaurant can have opening hours: per weekday up to three time ranges (`Openi
 
 - **Entering** on the restaurant form (`restaurant-edit.html`, script `js/opening-hours.js`): "+ Time range" adds one to a day, × removes it, "Same as Tue" takes over the day before's hours, "Remove all" clears the week. A range with only one time, or the same time twice, can't be sent: the browser says why, and the server refuses it too (`OpeningHours.fromForm`, message via `RestaurantService.openingHours`). Ranges that overlap or touch become one; seconds are dropped.
 - **Stored** in the column `restaurant.opening_hours` as text, Monday first: `TUESDAY=11:30-14:30,17:30-22:00;WEDNESDAY=…` (`OpeningHours.format` / `parse`). As soon as any day has hours, a day without counts as closed. Without any (null) nothing is known: no status, no warnings. A range that ends at or before its start runs past midnight (`18:00-02:00`, still open on the next day until 02:00); `18:00-00:00` ends at midnight.
-- **Restaurants page:** "Open now · until 14:30", "Closed now · opens at 17:30" or "Closed today · opens tomorrow at 11:30" (`OpeningHours.statusAt`, by the server's clock). A click unfolds the week: days in a row with the same hours share a line ("Tue–Fri", "Sat, Sun"; `getLines`), today's line in bold, then the note.
+- **Restaurants page:** "Open now · until 14:30", "Closed now · opens at 17:30" or "Closed today · opens tomorrow at 11:30" (`OpeningHours.statusAt`). A click unfolds the week: days in a row with the same hours share a line ("Tue–Fri", "Sat, Sun"; `getLines`), today's line in bold, then the note.
 - **Order form** (create and edit): below the restaurant select, its hours on the weekday of the chosen date ("Open on Tuesday 11:30–14:30, 17:30–22:00") or, in amber, "Pizza Palace is closed on Mondays." The hint follows the restaurant and the date as they change; each option carries the week as `data-hours` (Monday first, separated by `|`, empty for a closed day: `OpeningHours.getDayLabels`). It doesn't block anything.
 - **Order page,** while the order is open or ordered: the hours of the order's day next to the date. If the restaurant is closed on that weekday (`Restaurant.isClosedOn`), an amber banner "Pizza Palace is closed on Mondays." tells the creator to check with the restaurant or change date or restaurant, and everyone else to check with the creator.
 - **Phone order dialog:** next to numbers and address, the hours of the order's day or "Closed on Mondays"; on the order's day itself also "Open now, until 14:30" or "Closed now, opens at 17:30" (the model's `now`); then the note.
+- **What time it is** goes by the restaurants' clock, not the server's: the `Clock` bean from `config/TimeConfig` runs in the time zone `yatta.time-zone` (env `YATTA_TIME_ZONE`, default `Europe/Berlin`). A server on UTC would otherwise be an hour off in winter and two in summer, and around midnight even on the wrong day. The browser's clock isn't used; the order forms only need the weekday of the date chosen.
 
 ### Categories
 
@@ -958,6 +959,7 @@ All settings are in `src/main/resources/application.properties`.
 | `yatta.menu-import.effort`               | `medium` (how much Claude thinks while reading the menu) |
 | `yatta.menu-import.fallbacks`            | `true`: retry declined requests server-side on the recommended fallback model |
 | `yatta.menu-import.base-url`             | Optional: other address for the Claude API (e.g. a gateway); empty = default |
+| `yatta.time-zone`                        | From `YATTA_TIME_ZONE`, default `Europe/Berlin`: time zone of the restaurants for opening hours ("Open now"), see *Opening hours* |
 
 ### Environment Variables
 
@@ -967,6 +969,7 @@ All settings are in `src/main/resources/application.properties`.
 | `YATTA_YAM_YAM_REMEMBER_ME_KEY` | No, but recommended | Secret key that signs the remember-me cookies (e.g. `openssl rand -base64 32`). A new key logs everyone out. Without it a built-in, public key is used |
 | `ANTHROPIC_API_KEY`        | No       | API key for the menu import with Claude (scanned PDFs, photos, better recognition). Without it only the simple text recognition |
 | `YATTA_MENU_IMPORT_MODEL`  | No       | Another Claude model for the menu import (default `claude-opus-5-5`) |
+| `YATTA_TIME_ZONE`          | No       | Time zone of the restaurants (default `Europe/Berlin`). "Open now" goes by the time there, whatever the server's own. An unknown name stops the start with a message |
 
 ### File Uploads
 
@@ -1037,6 +1040,7 @@ Yatta-Yam-Yam/
 ├── pom.xml
 ├── src/test/java/com/nameapp/              # Unit tests (mvn test)
 │   ├── config/SecurityConfigRememberMeTest.java # Remember-me survives restarts
+│   ├── config/TimeConfigTest.java          # The restaurants' time zone, default Europe/Berlin
 │   ├── controller/ItemListAccessTest.java  # Who may edit menu lists where, the way back
 │   ├── model/ItemOptionsTest.java          # Prices and names with extras and choices
 │   ├── model/WeekdaysTest.java
@@ -1064,6 +1068,7 @@ Yatta-Yam-Yam/
     │   │   ├── DatabaseMigration.java        # Database migration logic
     │   │   ├── OpenDebtInterceptor.java      # The user's open amounts for the navbar badge
     │   │   ├── SecurityConfig.java           # Spring Security configuration
+    │   │   ├── TimeConfig.java               # Clock in the restaurants' time zone (yatta.time-zone) for "Open now"
     │   │   ├── WebConfig.java                # Web configuration (e.g. static resources)
     │   │   ├── WrappedHintAdvice.java        # wrappedYear from 15 Dec to 31 Jan for the Wrapped hint
     │   │   └── WrappedPreview.java           # Wrapped preview for testing (?preview=on, per session)
