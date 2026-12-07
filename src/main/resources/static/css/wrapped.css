@@ -306,6 +306,13 @@
     font-size: 0.95rem;
     color: var(--wr-text-soft);
 }
+/* A side note set apart from what comes before (the user's own advances on the thank-you slide) */
+.wr-aside {
+    margin-top: 28px;
+    padding-top: 14px;
+    border-top: 1px dashed var(--wr-line);
+    font-size: 0.88rem;
+}
 
 /* ── Stat tiles ── */
 .wr-grid {

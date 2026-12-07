@@ -330,6 +330,12 @@
                     </li>
                 </ul>
                 <p class="wr-note">Without them nobody would have eaten. Thank you! 🙏</p>
+                <!-- The user's own advances: the list above is only who paid for the user -->
+                <p th:if="${me.paidUpfrontCount > 0}" class="wr-note wr-aside">
+                    💳 And you? You advanced the money yourself
+                    <strong th:text="${me.paidUpfrontCount} + (${me.paidUpfrontCount == 1} ? ' time' : ' times')">0 times</strong>
+                    <span class="text-nowrap" th:text="'· €' + ${#numbers.formatDecimal(me.paidUpfrontAmount,1,'COMMA',2,'POINT')}">· €0.00</span>
+                </p>
             </div>
         </section>
 
@@ -358,7 +364,8 @@
                         <div><div class="wr-fact-label">Thank-yous you received</div>
                             <div class="wr-fact-value" th:text="${me.thanksReceived}">0</div></div>
                     </div>
-                    <div class="wr-fact" th:if="${me.paidUpfrontCount > 0}">
+                    <!-- Otherwise the thank-you slide right before already says it -->
+                    <div class="wr-fact" th:if="${me.paidUpfrontCount > 0 and me.helpers.empty}">
                         <span class="wr-fact-icon">💳</span>
                         <div><div class="wr-fact-label">You advanced the money</div>
                             <div class="wr-fact-value"><span th:text="${me.paidUpfrontCount} + (${me.paidUpfrontCount == 1} ? ' time' : ' times')">0 times</span>

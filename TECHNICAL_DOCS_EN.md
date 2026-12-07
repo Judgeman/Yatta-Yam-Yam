@@ -921,10 +921,10 @@ If at least two locations have orders, one slide compares them directly (orders,
 | Biggest order | the user's highest amount on one order |
 | Tip share | sum of the user's tip shares |
 | Organised | counted orders the user created |
-| Advanced the money | counted orders the user is the payee of (`paidByName`, else the creator – as for open payments), with the total amount |
+| Advanced the money | counted orders the user is the payee of (`paidByName`, else the creator – as for open payments), with the total amount; shown as a side note on "A little thank you", or on "Behind the scenes" if that slide doesn't show |
 | Ranking | place by number of orders among everyone who ordered that year (same number = same place); only shown in the top three or the top half |
 | Lunch buddy ("Your lunch buddy") | whoever was in the same counted orders most often, at least twice (on a tie whoever came first), with the restaurant where that happened most; plus the dish both had most (the highest of the two smaller counts, on a tie the one the user had more often), and with how many different people the user ate altogether |
-| Thank-you ("A little thank you") | up to three people who advanced the money for the user (payee per `getPayee`, never the user), by count, then by the user's amounts in those orders |
+| Thank-you ("A little thank you") | up to three people who advanced the money for the user (payee per `getPayee`, never the user), by count, then by the user's amounts in those orders; below them, set apart, how often the user advanced the money themselves ("Advanced the money"), so it doesn't read as if the user were left out or thanking themselves |
 | Thank-yous received | other people's `OrderThanks` for counted orders the user is a recipient of (`ThanksService.isRecipient`); only shown if there are any |
 
 On a tie, the entry that came up first in the year wins. The location where the user ordered most often comes first. Anyone who took part in no order that year gets a short note instead of the personal slides. The slides "Your lunch buddy" and "A little thank you" only show if there is a lunch buddy or someone who advanced the money; the summary names the lunch buddy.

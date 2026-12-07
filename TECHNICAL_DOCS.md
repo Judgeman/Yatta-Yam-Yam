@@ -921,10 +921,10 @@ Haben mindestens zwei Standorte Bestellungen, vergleicht eine Folie sie direkt (
 | Größte Bestellung | höchster eigener Betrag einer Bestellung |
 | Trinkgeldanteil | Summe der eigenen Trinkgeldanteile |
 | Organisiert | gezählte Bestellungen, die der Nutzer angelegt hat |
-| Geld ausgelegt | gezählte Bestellungen, deren Empfänger der Nutzer ist (`paidByName`, sonst der Ersteller – wie bei den offenen Beträgen), mit Gesamtbetrag |
+| Geld ausgelegt | gezählte Bestellungen, deren Empfänger der Nutzer ist (`paidByName`, sonst der Ersteller – wie bei den offenen Beträgen), mit Gesamtbetrag; als Randnotiz auf „A little thank you“, oder auf „Behind the scenes“, wenn diese Folie nicht erscheint |
 | Platzierung | Platz nach Anzahl Bestellungen unter allen, die im Jahr bestellt haben (gleiche Anzahl = gleicher Platz); nur angezeigt für die Top 3 oder die obere Hälfte |
 | Mittagspartner („Your lunch buddy“) | wer am häufigsten in denselben gezählten Bestellungen war, mindestens zweimal (bei Gleichstand wer zuerst vorkam), mit dem Restaurant, in dem das am häufigsten war; dazu das Gericht, das beide am häufigsten hatten (die größte der beiden kleineren Mengen, bei Gleichstand das, das der Nutzer öfter hatte), und mit wie vielen verschiedenen Leuten der Nutzer insgesamt gegessen hat |
-| Dankeschön („A little thank you“) | bis zu drei Personen, die für den Nutzer das Geld ausgelegt haben (Empfänger nach `getPayee`, nie der Nutzer selbst), nach Anzahl, dann nach den Beträgen des Nutzers in diesen Bestellungen |
+| Dankeschön („A little thank you“) | bis zu drei Personen, die für den Nutzer das Geld ausgelegt haben (Empfänger nach `getPayee`, nie der Nutzer selbst), nach Anzahl, dann nach den Beträgen des Nutzers in diesen Bestellungen; darunter abgesetzt, wie oft der Nutzer selbst ausgelegt hat („Geld ausgelegt“), damit es sich weder so liest, als fehle er, noch so, als danke er sich selbst |
 | Erhaltene Danke | `OrderThanks` anderer zu gezählten Bestellungen, für die der Nutzer Empfänger ist (`ThanksService.isRecipient`); nur angezeigt, wenn es welche gibt |
 
 Bei Gleichstand gewinnt der Eintrag, der im Jahr zuerst vorkam. Der Standort, an dem der Nutzer am häufigsten bestellt hat, kommt zuerst. Wer im Jahr an keiner Bestellung teilgenommen hat, sieht statt der persönlichen Folien eine Hinweisfolie. Die Folien „Your lunch buddy“ und „A little thank you“ erscheinen nur, wenn es einen Mittagspartner bzw. jemanden gibt, der Geld ausgelegt hat; die Zusammenfassung nennt den Mittagspartner.
