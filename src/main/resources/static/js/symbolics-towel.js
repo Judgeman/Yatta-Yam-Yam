@@ -631,6 +631,7 @@
         var token = 0;
         var index = -1;
         var stopScene = null;
+        var hint = null;
         var screen = sh.screen({
             className: 'yy-towel', label: 'Broiler Bros, a film in ASCII art',
             onKey: key,
@@ -725,6 +726,16 @@
             }, scene.ms);
         }
 
+        // Skipping a scene: the viewer knows the keys now, so the hint goes at once (on a phone
+        // it takes two lines at the bottom, where the crawl comes in)
+        function skip() {
+            if (hint) {
+                hint.remove();
+                hint = null;
+            }
+            next();
+        }
+
         function key(e) {
             var k = e.key;
             if (e.ctrlKey && k === ']') {
@@ -739,7 +750,7 @@
                 return; // the still page: arrows and Page keys scroll it
             } else if (k === ' ' || k === 'Enter' || k === 'ArrowRight') {
                 e.preventDefault();
-                next();
+                skip();
             }
         }
 
@@ -747,8 +758,9 @@
             stillPage(screen.el, api);
             return;
         }
-        screen.el.addEventListener('click', next);
-        screen.el.appendChild(make('div', 'yy-towel-hint', HINT));
+        screen.el.addEventListener('click', skip);
+        hint = make('div', 'yy-towel-hint', HINT);
+        screen.el.appendChild(hint);
         next();
     }
 
