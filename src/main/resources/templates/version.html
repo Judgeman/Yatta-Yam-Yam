@@ -31,7 +31,8 @@
 
 <div class="container py-5" style="max-width: 680px;">
     <div class="mb-4">
-        <a href="javascript:history.back()" class="text-muted text-decoration-none">
+        <!-- Goes to the dashboard; the script below turns it into a real "back" when there is a page of ours to return to -->
+        <a id="version-back" th:href="@{/orders/dashboard}" class="text-muted text-decoration-none">
             <i class="bi bi-arrow-left"></i> Back
         </a>
     </div>
@@ -536,5 +537,17 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+    (function () {
+        // Opened in a new tab, from a bookmark or from another site: there is nothing of ours to go back to,
+        // so the link keeps its href and leads to the dashboard.
+        var ref = document.referrer;
+        if (window.history.length <= 1 || !ref || ref.indexOf(location.origin + '/') !== 0) return;
+        document.getElementById('version-back').addEventListener('click', function (e) {
+            e.preventDefault();
+            window.history.back();
+        });
+    })();
+</script>
 </body>
 </html>
