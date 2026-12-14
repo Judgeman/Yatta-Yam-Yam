@@ -50,7 +50,7 @@ Yatta-Yam-Yam ist eine interne Web-App zur kollektiven Essensbestellung. Nutzer 
 - Saisonale Looks mit gelegentlichen Besuchern: Pizza (6.–12. Februar), Ostern (zwei Wochen vor Ostern bis Ostermontag), Knoblauch (19. April und 6. Oktober), Halloween (18.–31. Oktober), Día de los Muertos (1.–7. November), Weihnachten (Montag nach Totensonntag bis 26. Dezember)
 - Jahresrückblick „Wrapped“ mit Statistik pro Standort und pro Person und einer Ruhmeshalle (wer am meisten ausgab, die meisten Broiler, die meisten Pommes; insgesamt, in Kassel und in Frankfurt) (`/wrapped`)
 - Bestenliste auf einer versteckten Seite (`/leaderboard`): filtern nach Zeitraum, Standort, Restaurants und Gerichten, sortieren nach Ausgaben, Gerichten, Bestellungen, Ø pro Bestellung oder Trinkgeld; Siegertreppchen für die Top 3, Balkendiagramm und Tabelle; teilbar als Link, Export als Excel, CSV und JSON
-- Jukebox: Songs, die auf einer versteckten Seite hochgeladen werden, laufen in einem kleinen Player unten rechts, den ein Link (`?music=1,2,3`) auf jeder Seite öffnet; zählt, wie oft jeder Song lief
+- Jukebox: Songs, die auf einer versteckten Seite hochgeladen werden, laufen in einem kleinen Player unten rechts, den ein Link (`?music=1,2,3`) auf jeder Seite öffnet; zählt, wie oft jeder Song lief. Die Songs sind in Alben gruppiert, die von Hand angelegt werden; Songs ohne Album stehen unter „Unsorted“ (unsortiert)
 - Kleine Momente: „Say thanks“ an Ersteller, wer telefoniert und wer das Geld ausgelegt hat, „The usual?“ (das übliche Gericht mit einem Klick), Meilensteine (1., 10., 25., 50. … Bestellung), ein Jahrestag auf dem Dashboard und eine kleine Feier, wenn alle zurückgezahlt haben; in Wrapped der Mittagspartner und ein Dankeschön an alle, die das Geld ausgelegt haben
 
 ---
@@ -133,6 +133,8 @@ FoodOrder ──── n:1 ──► Restaurant ──── n:1 ──► Conta
 ItemList ──── n:1 ──► Restaurant   (ein Restaurant kann mehrere Listen haben, z. B. eine neue nach einer Preisänderung; Listen von vorher haben keins, bis es zugeordnet wird)
 
 Song ──── n:1 ──► AppUser   (addedBy: wer ihn hochgeladen hat; Songs für die Jukebox)
+
+Song ──── n:1 ──► SongAlbum ──── n:1 ──► AppUser   (Album optional: ohne steht der Song unter „Unsorted“; createdBy: wer das Album angelegt hat)
 
 WrappedSeason   (für sich: wann Wrapped eines Jahres öffnet und bis wann der Hinweis erscheint)
 ```
@@ -375,6 +377,18 @@ Ein Song für die [Jukebox](#13-jukebox) (Tabelle `song`), hochgeladen auf der v
 | `lastPlayedAt` | LocalDateTime | Wann zuletzt eine Wiedergabe gezählt wurde                       |
 | `addedAt`      | LocalDateTime | Zeitpunkt des Uploads                                            |
 | `addedBy`      | AppUser       | Wer ihn hochgeladen hat; nur diese Person darf ihn bearbeiten oder löschen |
+| `album`        | SongAlbum     | Das Album, in das er einsortiert ist (Spalte `album_id`); `null` = „Unsorted“, wie alle Songs aus der Zeit vor den Alben. Darf jeder ändern |
+
+### SongAlbum
+
+Ein Album auf der versteckten Seite `/music` (Tabelle `song_album`), von Hand angelegt. Es gruppiert nur: Wird es gelöscht, bleiben seine Songs erhalten und stehen wieder unter „Unsorted“.
+
+| Feld        | Typ           | Beschreibung                                                         |
+|-------------|---------------|----------------------------------------------------------------------|
+| `id`        | Long (PK)     | Auch im Anker seines Abschnitts (`/music#album-3`)                    |
+| `name`      | String        | Höchstens 100 Zeichen, eindeutig (Groß-/Kleinschreibung und Leerzeichen egal); „Unsorted“ ist für die Songs ohne Album vergeben |
+| `createdAt` | LocalDateTime | Wann es angelegt wurde                                               |
+| `createdBy` | AppUser       | Wer es angelegt hat; nur diese Person darf es umbenennen oder löschen |
 
 ### WrappedSeason
 
@@ -613,9 +627,15 @@ Alles nur mit Namens-Cookie: Die Seite schickt Besucher ohne ihn zur Namenseinga
 | Methode | Pfad                         | Beschreibung                                                     |
 |---------|------------------------------|------------------------------------------------------------------|
 | GET     | `/music`                     | Versteckte Seite (nirgends verlinkt): Songs hochladen, abspielen, herunterladen und bearbeiten, Jukebox-Links bauen |
-| POST    | `/music/upload`              | Songs hochladen (`files`, mehrere auf einmal; `songDate` = `yyyy-MM-dd` für alle, Standard heute) |
+| GET     | `/music?album=3`             | Dieselbe Seite, im Upload-Formular ist Album 3 gewählt („Upload here“ ohne JavaScript) |
+| POST    | `/music/upload`              | Songs hochladen (`files`, mehrere auf einmal; `songDate` = `yyyy-MM-dd` für alle, Standard heute; `albumId` = das Album für alle, leer = „Unsorted“) |
 | POST    | `/music/{id}/edit`           | Titel und Datum ändern (`title`, `songDate`); nur wer ihn hochgeladen hat |
 | POST    | `/music/{id}/delete`         | Song samt Datei löschen; nur wer ihn hochgeladen hat             |
+| POST    | `/music/{id}/move`           | Song in ein Album verschieben (`albumId`) oder zurück nach „Unsorted“ (`albumId` leer); jeder |
+| POST    | `/music/move`                | Mehrere Songs auf einmal verschieben (`ids=3,7,12`, die angekreuzten; `albumId` wie oben); jeder |
+| POST    | `/music/albums`              | Album anlegen (`name`); jeder                                    |
+| POST    | `/music/albums/{id}/rename`  | Album umbenennen (`name`); nur wer es angelegt hat               |
+| POST    | `/music/albums/{id}/delete`  | Album löschen; seine Songs kommen zurück nach „Unsorted“. Nur wer es angelegt hat |
 | GET     | `/music/{id}/audio`          | Die Song-Datei zum Abspielen; Range-Requests (Spulen) werden mit 206 beantwortet |
 | GET     | `/music/{id}/download`       | Die Song-Datei als Download, benannt nach dem Titel              |
 | GET     | `/music/playlist?ids=3,7,12` | JSON für die Jukebox: `[{ id, title, date, url }]` in der Reihenfolge des Links; unbekannte Nummern fallen weg |
@@ -1135,6 +1155,7 @@ Yatta-Yam-Yam/
 │   ├── service/OrderServiceOptionsTest.java # Auswahl und Kommentare speichern, Telefonbestellung, Artikel- und Preisprüfung
 │   ├── service/OrderServiceSuggestionTest.java # Gericht vorschlagen: Prüfungen, wer entfernen darf, eins in die Bestellung
 │   ├── service/RestaurantServiceTest.java  # Restaurants, ältere Bestellungen zuordnen, die Listen der Restaurants
+│   ├── service/SongAlbumServiceTest.java
 │   ├── service/SongServiceTest.java
 │   ├── service/ThanksServiceTest.java      # Danke sagen: wer wem, einmal pro Bestellung, die Karte auf dem Dashboard
 │   ├── service/UsualDishServiceTest.java   # „The usual?“: häufigstes Gericht, Optionen, Kommentar, heutige Karte, kopierte Listen
@@ -1165,7 +1186,7 @@ Yatta-Yam-Yam/
     │   │   ├── LoginController.java          # Cookie-Login, Nutzer-Flow, /users, /version, /themes, /links
     │   │   ├── MenuAttachmentController.java # Speisekarte hinterlegen: Dateien hochladen, Links, entfernen
     │   │   ├── MenuImportController.java     # Menü-Import: hochladen/URL, prüfen, übernehmen
-    │   │   ├── MusicController.java          # Jukebox: versteckte Seite /music, Song-Dateien, Playlist, Zähler
+    │   │   ├── MusicController.java          # Jukebox: versteckte Seite /music, Alben, Song-Dateien, Playlist, Zähler
     │   │   ├── OrderController.java          # Bestellungen, Auswahl, Zahlungen, Artikelverwaltung
     │   │   ├── RestaurantController.java     # Restaurants: Liste, Anlegen, Bearbeiten, Löschen; versteckte Seite /restaurants/assign
     │   │   └── WrappedController.java        # Jahresrückblick /wrapped, Zeitraum pro Jahr /wrapped/setup
@@ -1186,7 +1207,8 @@ Yatta-Yam-Yam/
     │   │   ├── PaymentEvent.java             # Änderung des Zahlungsstatus (für „Last transactions“)
     │   │   ├── Restaurant.java               # Restaurant (Name, Standort, Kontaktbuch-Eintrag, Öffnungszeiten)
     │   │   ├── SelectionItem.java            # Verbindet UserOrderSelection mit Item + gewählten Optionen + Kommentar + Menge
-    │   │   ├── Song.java                     # Song für die Jukebox (Titel, Datum, Zähler)
+    │   │   ├── Song.java                     # Song für die Jukebox (Titel, Datum, Zähler, Album)
+    │   │   ├── SongAlbum.java                # Album auf /music, gruppiert Songs
     │   │   ├── UserOrderSelection.java       # Nutzerauswahl für eine Bestellung
     │   │   ├── Weekdays.java                 # Wochentage eines Artikels: speichern, lesen, „Mon–Fri“
     │   │   └── WrappedSeason.java            # Abweichender Wrapped-Zeitraum eines Jahres (/wrapped/setup)
@@ -1204,6 +1226,7 @@ Yatta-Yam-Yam/
     │   │   ├── PaymentEventRepository.java
     │   │   ├── RestaurantRepository.java
     │   │   ├── SelectionItemRepository.java
+    │   │   ├── SongAlbumRepository.java
     │   │   ├── SongRepository.java
     │   │   ├── UserOrderSelectionRepository.java
     │   │   └── WrappedSeasonRepository.java
@@ -1223,7 +1246,8 @@ Yatta-Yam-Yam/
     │       ├── PaymentCalculatorService.java # Daten für den Zahlungsrechner (nur lesend)
     │       ├── Ranking.java                  # Platzierung mit Gleichstand (1, 1, 3) für Bestenliste und Wrapped
     │       ├── RestaurantService.java        # Restaurants: speichern mit Kontakt, Duplikate, ältere Bestellungen zuordnen, ihre Menülisten
-    │       ├── SongService.java              # Songs: Dateien prüfen und speichern, Playlist eines Links, Zähler
+    │       ├── SongAlbumService.java         # Alben: anlegen, umbenennen, löschen, Songs nach Album gruppiert
+    │       ├── SongService.java              # Songs: Dateien prüfen und speichern, in Alben verschieben, Playlist eines Links, Zähler
     │       ├── ThanksService.java            # Danke sagen: wer wem, die Karte auf dem Dashboard, Zähler
     │       ├── TransactionService.java       # Daten für „Last transactions“ (nur lesend)
     │       ├── UsualDishService.java         # „The usual?“: das übliche Gericht für eine offene Bestellung
@@ -1284,7 +1308,7 @@ Yatta-Yam-Yam/
         │       ├── moments.js                # Kleine Momente: Feiern nacheinander, schließbare Karten, Konfetti und Herzen
         │       ├── money.js                  # Money-Besucher: geflügelte Scheine, Sparschwein, rollende Münze, Münze an der Schnur, leeres Portemonnaie
         │       ├── muertos.js                # Día-de-los-Muertos-Besucher: Monarchfalter, Catrina, Skelett mit Gitarre
-        │       ├── music-links.js            # /music: Link-Generator, immer nur ein Song gleichzeitig
+        │       ├── music-links.js            # /music: Link-Generator, Album ankreuzen, Angekreuztes verschieben, immer nur ein Song gleichzeitig
         │       ├── opening-hours.js          # Öffnungszeiten im Restaurant-Formular: Zeitspannen pro Tag, „Same as Mon“, Prüfungen
         │       ├── pasta.js                  # Pasta-Besucher: Farfalle, Fleischbällchen, Nudel-Parade
         │       ├── payment-calculator.js     # Zahlungsrechner auf dem Dashboard: Filter, Abwahl, Summen, Teilen
@@ -1324,7 +1348,7 @@ Yatta-Yam-Yam/
             ├── itemlists.html                # Versteckte Seite: alle Menülisten nach Restaurant mit Nutzung + Sichtbarkeitsschalter, Restaurant zuordnen
             ├── itemlist-edit.html            # Versteckte Seite: eine Menüliste ohne Bestellung bearbeiten
             ├── links.html                    # Versteckte Seite: Übersicht aller versteckten Seiten und Funktionen
-            ├── music.html                    # Versteckte Seite: Songs für die Jukebox und der Link-Generator
+            ├── music.html                    # Versteckte Seite: Songs für die Jukebox nach Album und der Link-Generator
             ├── last-transactions.html        # Versteckte Seite: letzte Bezahlt-Markierungen und Rücknahmen
             ├── leaderboard.html              # Versteckte Seite: Bestenliste mit Treppchen, Balken, Tabelle und Export
             ├── themes.html                   # Versteckte Seite: alle Looks mit Vorschau-Links
@@ -1466,8 +1490,10 @@ Eine versteckte Musikecke: Songs werden auf der versteckten Seite `/music` hochg
 
 `music.html`, `MusicController`, `SongService`. Nirgends verlinkt; ohne Namens-Cookie schickt sie Besucher zur Namenseingabe und danach zurück.
 
-- **Hochladen:** eine oder mehrere Dateien auf einmal, mit einem Datum für alle (Standard: heute). Erlaubt sind MP3, M4A/AAC, OGG/Opus, WAV, FLAC und WebM, bis 50 MB pro Datei. Der Typ wird an den ersten Bytes der Datei erkannt, nicht am Namen oder an der Angabe des Browsers; alles andere wird mit Meldung abgelehnt. Der Titel kommt aus dem Dateinamen (ohne Endung, `_` → Leerzeichen). Dieselbe Datei zweimal (gleicher SHA-256) wird nur einmal gespeichert – die Seite meldet, dass sie schon da war.
-- **Liste:** alle Songs, neuestes Datum zuerst, jeweils mit Titel, Datum, Format und Größe, wie oft er in der Jukebox lief (Tooltip: wann zuletzt), wer ihn hinzugefügt hat, einem Player und einem **Download**-Knopf (die Datei heißt wie der Titel; Zeichen, die Dateisysteme nicht mögen, werden ersetzt). Ein Song, der auf der Seite startet, pausiert die anderen und die Jukebox.
+- **Hochladen:** eine oder mehrere Dateien auf einmal, mit einem Datum für alle (Standard: heute) und einem Album für alle (Standard: „Unsorted“). Erlaubt sind MP3, M4A/AAC, OGG/Opus, WAV, FLAC und WebM, bis 50 MB pro Datei. Der Typ wird an den ersten Bytes der Datei erkannt, nicht am Namen oder an der Angabe des Browsers; alles andere wird mit Meldung abgelehnt. Der Titel kommt aus dem Dateinamen (ohne Endung, `_` → Leerzeichen). Dieselbe Datei zweimal (gleicher SHA-256) wird nur einmal gespeichert – die Seite meldet, dass sie schon da war.
+- **Liste:** die Songs nach Album gruppiert: jedes Album nach Namen (Groß-/Kleinschreibung egal), auch leere, danach **Unsorted** mit den Songs ohne Album (fehlt, wenn leer, außer es gibt gar keine Alben; alle Songs aus der Zeit vor den Alben stehen anfangs dort). Eine Reihe Knöpfe darüber springt zu einem Album (mit der Zahl seiner Songs). Innerhalb einer Gruppe stehen die Songs mit dem neuesten Datum zuerst, jeweils mit Titel, Datum, Format und Größe, wie oft er in der Jukebox lief (Tooltip: wann zuletzt), wer ihn hinzugefügt hat, einem Player und einem **Download**-Knopf (die Datei heißt wie der Titel; Zeichen, die Dateisysteme nicht mögen, werden ersetzt). Ein Song, der auf der Seite startet, pausiert die anderen und die Jukebox.
+- **Alben** (`SongAlbum`, `SongAlbumService`): Jeder kann mit **New album** eines anlegen; Namen sind eindeutig (Groß-/Kleinschreibung und Leerzeichen egal), „Unsorted“ geht nicht. Nur wer ein Album angelegt hat, kann es **umbenennen** oder **löschen**; beim Löschen bleiben die Songs erhalten und kommen zurück nach „Unsorted“. Jedes Album und „Unsorted“ hat **Tick all** (kreuzt seine Songs für den Jukebox-Link an) und **Upload here** (wählt es im Upload-Formular und scrollt dorthin; ohne JavaScript tut der Link `/music?album=3#upload` dasselbe).
+- **Einsortieren:** Jeder darf jeden Song einsortieren, es ändert sonst nichts: mit **Move** am Song (ein Menü mit den anderen Alben und „Unsorted“), direkt beim Hochladen (das Feld **Album** gilt für alle Songs des Uploads; eine Datei, die schon da ist, bleibt, wo sie ist) oder für mehrere Songs auf einmal: ankreuzen und unter dem Link-Generator **Move the ticked songs to** nutzen. Nach dem Verschieben springt die Seite zum Song bzw. zum Album.
 - **Bearbeiten / Löschen:** nur wer einen Song hochgeladen hat, kann Titel und Datum ändern oder ihn löschen (samt Datei).
 - **Link-Generator:** Songs in der Liste ankreuzen; sie erscheinen rechts in der Reihenfolge des Ankreuzens, ↑/↓ ändern die Reihenfolge, × nimmt einen heraus („All“/„None“ für alle). Dazu die Seite wählen, auf der der Link öffnet: Dashboard, Startseite, Archiv, Kontakte, diese Seite oder eine andere Seite der App (ein eingefügter Link behält seine eigenen Parameter und seinen `#Anker`; Links auf fremde Seiten werden abgelehnt). Der Link (z. B. `…/orders/dashboard?music=3,1,2`) lässt sich kopieren oder in einem neuen Tab öffnen. Höchstens 50 Songs pro Link.
 

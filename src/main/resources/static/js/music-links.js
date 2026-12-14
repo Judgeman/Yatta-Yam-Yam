@@ -1,7 +1,9 @@
 /*
  * Hidden page /music: builds jukebox links (…?music=3,7,12) from the ticked songs,
  * in the order they were ticked, and makes sure only one song plays at a time.
- * The jukebox that such a link opens is js/jukebox.js.
+ * The ticked songs can also be moved into an album at once ("Move the ticked songs
+ * to"), "Tick all" ticks the songs of one album, and "Upload here" picks the album in
+ * the upload form. The jukebox that such a link opens is js/jukebox.js.
  */
 (function () {
     'use strict';
@@ -22,6 +24,9 @@
     var output = document.getElementById('mu-link');
     var copyButton = document.getElementById('mu-copy');
     var openLink = document.getElementById('mu-open');
+    var moveIds = document.getElementById('mu-move-ids');
+    var moveButton = document.getElementById('mu-move-button');
+    var uploadAlbum = document.getElementById('mu-album');
 
     var picked = []; // song ids in playing order
 
@@ -125,6 +130,10 @@
             if (row) row.classList.toggle('is-picked', box.checked);
         });
         count.textContent = '(' + picked.length + ')';
+        if (moveButton) {
+            moveIds.value = picked.join(',');
+            moveButton.disabled = picked.length === 0;
+        }
         emptyNote.classList.toggle('d-none', picked.length > 0);
         tooMany.classList.toggle('d-none', picked.length <= max);
 
@@ -199,6 +208,35 @@
             box.checked = true;
         });
         render();
+    });
+
+    // "Tick all" of one album (or of "Unsorted"): adds its songs that aren't ticked yet
+    document.querySelectorAll('.mu-tick-shelf').forEach(function (button) {
+        button.addEventListener('click', function () {
+            var shelf = document.getElementById(button.getAttribute('data-shelf'));
+            if (!shelf) return;
+            shelf.querySelectorAll('.mu-pick').forEach(function (box) {
+                var id = box.getAttribute('data-id');
+                if (picked.indexOf(id) < 0) picked.push(id);
+                box.checked = true;
+            });
+            render();
+        });
+    });
+
+    // "Upload here": pick the album in the upload form and go there, without reloading
+    // (the link itself, /music?album=3#upload, does the same without JavaScript)
+    document.querySelectorAll('.mu-upload-here').forEach(function (link) {
+        link.addEventListener('click', function (event) {
+            if (!uploadAlbum) return;
+            event.preventDefault();
+            uploadAlbum.value = link.getAttribute('data-album') || '';
+            var upload = document.getElementById('upload');
+            var calm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+            upload.scrollIntoView({behavior: calm ? 'auto' : 'smooth', block: 'start'});
+            var files = document.getElementById('mu-files');
+            if (files) files.focus({preventScroll: true});
+        });
     });
 
     document.getElementById('mu-none').addEventListener('click', function () {
