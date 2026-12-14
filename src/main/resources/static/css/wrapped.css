@@ -459,6 +459,92 @@
 .wr-duel td.is-leader { color: var(--wr-accent); }
 .wr-crown { font-size: 13px; margin-left: 2px; }
 
+/* ── Hall of fame: a podium for everyone, the first places per location ── */
+.wr-podium {
+    list-style: none;
+    margin: 22px 0 0;
+    padding: 0;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    gap: 8px;
+}
+/* In the list by rank (for screen readers), on screen 2 – 1 – 3 */
+.wr-step {
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: 132px;
+    display: flex;
+    flex-direction: column;
+}
+.wr-step-1 { order: 2; }
+.wr-step-2 { order: 1; }
+.wr-step-3 { order: 3; }
+.wr-step-person { margin-bottom: 8px; }
+.wr-step-name {
+    display: block;
+    font-weight: 700;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+}
+.wr-step-1 .wr-step-name { font-size: 1.2rem; }
+.wr-step-value {
+    display: block;
+    font-size: 14px;
+    color: var(--wr-text-soft);
+    font-variant-numeric: tabular-nums;
+}
+.wr-step-block {
+    display: flex;
+    justify-content: center;
+    padding-top: 8px;
+    border-radius: 12px 12px 4px 4px;
+    background: var(--wr-glass-strong);
+    font-size: 1.6rem;
+    line-height: 1;
+}
+.wr-step-1 .wr-step-block { height: 104px; background: rgba(255, 255, 255, 0.3); }
+.wr-step-2 .wr-step-block { height: 76px; }
+.wr-step-3 .wr-step-block { height: 54px; background: var(--wr-glass); }
+.wr-hof-locations {
+    display: grid;
+    gap: 10px;
+    margin-top: 18px;
+    text-align: left;
+}
+.wr-hof-location {
+    padding: 10px 14px;
+    border-radius: 14px;
+    background: var(--wr-glass);
+}
+.wr-hof-list {
+    list-style: none;
+    margin: 4px 0 0;
+    padding: 0;
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 14px;
+    row-gap: 2px;
+}
+.wr-hof-list li { white-space: nowrap; font-weight: 600; }
+.wr-hof-value { color: var(--wr-text-soft); font-weight: 500; font-variant-numeric: tabular-nums; }
+.wr-hof-none { font-size: 14px; color: var(--wr-text-soft); }
+.wr-podium .is-me .wr-step-name,
+.wr-hof-list .is-me .wr-hof-name { color: var(--wr-accent); }
+.wr-you {
+    display: inline-block;
+    margin-left: 5px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: var(--wr-accent);
+    color: #1e1b4b;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    vertical-align: 0.15em;
+}
+
 /* ── Summary card ── */
 .wr-summary {
     background: var(--wr-glass);
