@@ -729,7 +729,7 @@ public class WrappedService {
         public int getCompanionCount() { return companionCount; }
         /** Up to three people who advanced the money for the user, most often first. */
         public List<Helper> getHelpers() { return helpers; }
-        /** Thanks other people said for orders the user organised or advanced the money for. */
+        /** Thanks other people said for orders the user organised, phoned through or advanced the money for. */
         public int getThanksReceived() { return thanksReceived; }
     }
 

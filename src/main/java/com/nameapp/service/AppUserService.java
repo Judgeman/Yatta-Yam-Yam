@@ -69,7 +69,7 @@ public class AppUserService {
         stats.put("participated", participated);
         stats.put("openPayments", openPayments);
         stats.put("openAmount", openAmount);
-        // Thanks other people said for the orders the user organised or advanced the money for
+        // Thanks other people said for the orders the user organised, phoned through or advanced the money for
         stats.put("thanksReceived", thanksService.countReceived(user));
         return stats;
     }
