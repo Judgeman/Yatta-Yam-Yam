@@ -15,9 +15,9 @@ import java.util.*;
 import java.util.stream.Collectors;
 
 /**
- * "Say thanks": whoever ate along thanks the people who did the work for an order,
- * the creator (who phoned it through) and, if someone else advanced the money, that
- * person as well. Once per person and order, from the moment the order is placed.
+ * "Say thanks": whoever ate along thanks the people who did the work for an order:
+ * the creator, whoever phoned it through and whoever advanced the money, each once.
+ * Once per person and order, from the moment the order is placed.
  *
  * The people thanked find a card on the dashboard ("Anna, Ben and 3 others say thank
  * you for Pizza Palace") until they close it, at most CARD_DAYS days. Wrapped counts
@@ -46,16 +46,20 @@ public class ThanksService {
     // ── Who is thanked ────────────────────────────────────────────────────────
 
     /**
-     * Who did the work: the creator and, if someone else is "Paid by", that person
-     * (the same payee as for the open payments). Names, each only once.
+     * Who did the work: the creator, whoever phoned the order through (FoodOrder.caller)
+     * and whoever is "Paid by" (the same payee as for the open payments). Names, each
+     * only once, in that order.
      */
     public static List<String> recipientsOf(FoodOrder order) {
         List<String> names = new ArrayList<>();
-        String creator = order.getCreator().getName();
-        names.add(creator);
-        String payee = OrderService.getPayee(order);
-        if (!payee.equalsIgnoreCase(creator)) names.add(payee);
+        addOnce(names, order.getCreator().getName());
+        if (order.getCaller() != null) addOnce(names, order.getCaller().getName());
+        addOnce(names, OrderService.getPayee(order));
         return names;
+    }
+
+    private static void addOnce(List<String> names, String name) {
+        if (names.stream().noneMatch(n -> n.equalsIgnoreCase(name))) names.add(name);
     }
 
     /** The people the user would thank: everyone who did the work except the user. */
@@ -70,7 +74,7 @@ public class ThanksService {
         return recipientsOf(order).stream().anyMatch(name -> name.equalsIgnoreCase(user.getName()));
     }
 
-    /** "Otto", "Otto and Nik". */
+    /** "Otto", "Otto and Nik", "Otto, Paula and Nik". */
     public static String namesLabel(List<String> names) {
         if (names.isEmpty()) return "";
         if (names.size() == 1) return names.get(0);

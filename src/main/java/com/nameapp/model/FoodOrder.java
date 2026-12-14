@@ -59,7 +59,17 @@ public class FoodOrder {
     @Column(precision = 10, scale = 2)
     private BigDecimal splitTotal;
 
+    // The contact name typed in when marking the order as ordered, shown to the others while
+    // it is ORDERED so late joiners know whom to ask; cleared when the order is reopened
     private String orderedByContact;
+
+    // Who phoned the order through: the user who marked it as ordered. Kept when the order
+    // is reopened (the call did happen), replaced when it is marked as ordered again. Shown
+    // on the order page and thanked along with the creator and the payee
+    // (ThanksService.recipientsOf). null on cost splits and orders placed before it was kept.
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "caller_id")
+    private AppUser caller;
 
     // Person who advanced/fronted the money for this order (editable by the owner)
     private String paidByName;
@@ -228,6 +238,14 @@ public class FoodOrder {
 
     public void setOrderedByContact(String orderedByContact) {
         this.orderedByContact = orderedByContact;
+    }
+
+    public AppUser getCaller() {
+        return caller;
+    }
+
+    public void setCaller(AppUser caller) {
+        this.caller = caller;
     }
 
     public Location getLocation() {

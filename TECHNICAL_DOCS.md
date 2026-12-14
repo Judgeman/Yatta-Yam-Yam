@@ -50,7 +50,7 @@ Yatta-Yam-Yam ist eine interne Web-App zur kollektiven Essensbestellung. Nutzer 
 - Saisonale Looks mit gelegentlichen Besuchern: Pizza (6.–12. Februar), Ostern (zwei Wochen vor Ostern bis Ostermontag), Knoblauch (19. April und 6. Oktober), Halloween (18.–31. Oktober), Día de los Muertos (1.–7. November), Weihnachten (Montag nach Totensonntag bis 26. Dezember)
 - Jahresrückblick „Wrapped“ mit Statistik pro Standort und pro Person (`/wrapped`)
 - Jukebox: Songs, die auf einer versteckten Seite hochgeladen werden, laufen in einem kleinen Player unten rechts, den ein Link (`?music=1,2,3`) auf jeder Seite öffnet; zählt, wie oft jeder Song lief
-- Kleine Momente: „Say thanks“ an Ersteller und wer das Geld ausgelegt hat, „The usual?“ (das übliche Gericht mit einem Klick), Meilensteine (1., 10., 25., 50. … Bestellung), ein Jahrestag auf dem Dashboard und eine kleine Feier, wenn alle zurückgezahlt haben; in Wrapped der Mittagspartner und ein Dankeschön an alle, die das Geld ausgelegt haben
+- Kleine Momente: „Say thanks“ an Ersteller, wer telefoniert und wer das Geld ausgelegt hat, „The usual?“ (das übliche Gericht mit einem Klick), Meilensteine (1., 10., 25., 50. … Bestellung), ein Jahrestag auf dem Dashboard und eine kleine Feier, wenn alle zurückgezahlt haben; in Wrapped der Mittagspartner und ein Dankeschön an alle, die das Geld ausgelegt haben
 
 ---
 
@@ -159,7 +159,8 @@ Song ──── n:1 ──► AppUser   (addedBy: wer ihn hochgeladen hat; Son
 | `tipAmount`        | BigDecimal       | Gesamttrinkgeld (wird gleichmäßig aufgeteilt)        |
 | `paypalLink`       | String           | PayPal.me-Link des Erstellers                        |
 | `weroLink`         | String           | Wero-Link des Erstellers                             |
-| `orderedByContact` | String           | Name der Person, die telefonisch bestellt hat        |
+| `orderedByContact` | String           | Kontaktname, den der Anrufer beim „Mark as Ordered“ angibt; steht im Hinweis „Order already placed!“, solange die Bestellung ORDERED ist. Reopen leert ihn |
+| `caller`           | AppUser (FK)     | Wer telefonisch bestellt hat: der Nutzer, der „Mark as Ordered“ bestätigt hat (Spalte `caller_id`). Steht ab dem Bestellen im Kopf der Bestellseite („Called in by …“) und wird mitbedankt (siehe [Danke sagen](#danke-sagen)). Reopen behält ihn, erneutes „Mark as Ordered“ ersetzt ihn. `null` bei Kostenaufteilungen und bei Bestellungen von davor |
 | `paidByName`       | String           | Name der Person, die das Geld ausgelegt hat (beim Anlegen, Schließen und Bearbeiten angebbar, per Knopf "I'm paying" mit dem eigenen Namen vorbelegbar) |
 | `orderType`        | OrderType        | ITEMS (Artikelauswahl aus Menüliste) oder SPLIT (Kostenaufteilung); `null` bei Altbestand = ITEMS |
 | `splitTotal`       | BigDecimal       | Nur SPLIT: Gesamtbetrag, der auf alle Teilnehmer aufgeteilt wird. Beim Anlegen optional, zum Schließen Pflicht |
@@ -345,7 +346,7 @@ Eine Änderung des Zahlungsstatus einer Teilnahme, für die versteckte Seite [Le
 
 ### OrderThanks
 
-Ein Danke für eine Bestellung (Tabelle `order_thanks`, eindeutig pro `order_id` und `user_id`), siehe [Danke sagen](#danke-sagen). Wem es gilt, wird nicht gespeichert, sondern aus der Bestellung abgeleitet (`ThanksService.recipientsOf`: der Ersteller und, falls jemand anderes, der Empfänger nach `OrderService.getPayee`). Ändert sich „Paid by“, gilt es also dem neuen Empfänger.
+Ein Danke für eine Bestellung (Tabelle `order_thanks`, eindeutig pro `order_id` und `user_id`), siehe [Danke sagen](#danke-sagen). Wem es gilt, wird nicht gespeichert, sondern aus der Bestellung abgeleitet (`ThanksService.recipientsOf`: der Ersteller, der Anrufer `FoodOrder.caller` und der Empfänger nach `OrderService.getPayee`, jeder nur einmal). Ändert sich „Paid by“ oder ruft jemand anderes an, gilt es also den neuen.
 
 | Feld        | Typ            | Beschreibung                          |
 |-------------|----------------|---------------------------------------|
@@ -604,7 +605,7 @@ Alles nur mit Namens-Cookie: Die Seite schickt Besucher ohne ihn zur Namenseinga
 
 ```
 OPEN
-  │  Ersteller klickt „Als bestellt markieren"
+  │  Wer telefoniert, klickt „Als bestellt markieren"
   ▼
 ORDERED  ←──── (Reopen setzt Status zurück auf OPEN)
   │  Ersteller klickt „Bestellung schließen"
@@ -630,7 +631,7 @@ ARCHIVED
    - Mit „Fill it from a menu right away" geht es nach dem Anlegen direkt zum Menü-Import für die neue Liste.
    - Bei Listen mit tagesabhängigen Artikeln zeigt ein Badge, wie viele Artikel es am gewählten Datum gibt („4 on Monday“).
 2. **Teilnehmer wählen Speisen** — Jeder Nutzer wählt Menüpositionen mit Mengen aus, und zwar aus dem Angebot des Wochentags der Bestellung (siehe *Tagesabhängige Menüs*), bei Artikeln mit Optionen pro Gericht auch die Auswahl bzw. Extras (siehe *Extras und Auswahl*). Die Auswahl wird als `UserOrderSelection` mit `SelectionItem`-Einträgen gespeichert.
-3. **Als bestellt markieren** (ORDERED) — Ersteller gibt an, wer telefonisch bestellt hat. Nutzer sehen eine Warnung, wenn sie danach noch ihre Auswahl ändern.
+3. **Als bestellt markieren** (ORDERED) — Wer telefonisch bestellt hat, bestätigt im Telefon-Dialog „Mark as Ordered“ und gibt einen Kontaktnamen an (vorbelegt mit dem eigenen Namen). Der angemeldete Nutzer wird als Anrufer gespeichert (`FoodOrder.caller`): Ab dann steht im Kopf der Bestellseite „Called in by …“ (neben „Created by“ und „Paid by“), und er wird mitbedankt (siehe *Danke sagen*). Wird die Bestellung wiedereröffnet, bleibt der Anrufer gespeichert, wird aber erst wieder angezeigt, wenn sie erneut bestellt oder geschlossen ist; wer sie danach als bestellt markiert, wird der neue Anrufer. Nutzer sehen eine Warnung, wenn sie danach noch ihre Auswahl ändern.
 4. **Bestellung schließen** (CLOSED) — Ersteller gibt optional das Gesamttrinkgeld **oder** den insgesamt bezahlten Betrag ein (das jeweils andere Feld wird berechnet: Trinkgeld = Gesamtbetrag − Bestellsumme) und kann „Paid By" sowie PayPal- und Wero-Link ergänzen oder korrigieren. Das Trinkgeld wird gleichmäßig auf alle Teilnehmer mit mindestens einem Artikel aufgeteilt.
 5. **Zahlungen verwalten** — Nutzer markieren sich selbst als bezahlt; Ersteller kann Zahlungen bestätigen oder widerrufen. In „All Participants“ fällt bei geschlossenen oder archivierten Bestellungen auf, wer noch zahlen muss: hellrote Zeile mit rotem Balken links, Betrag in Rot und rotes Badge „UNPAID“ (`.participant-unpaid` in `dashboard.css`). Zeilen ohne Artikel bei einer normalen Bestellung schulden nichts und behalten das graue Badge, ebenso alle Zeilen, solange die Bestellung noch offen oder bestellt ist.
 6. **Archivieren** (ARCHIVED) — Bestellung verschwindet aus dem Dashboard und landet im Archiv.
@@ -1415,7 +1416,7 @@ Kleine Überraschungen, die sich gut anfühlen sollen: selten, verdient und ohne
 
 ### Danke sagen
 
-`ThanksService`. Wer bei einer Bestellung mitgegessen hat (`OrderService.isParticipant`), kann ab dem Bestellen (Status ORDERED, CLOSED oder ARCHIVED) unter „My Summary“ einmal „🙏 Say thanks to …“ klicken (`POST /orders/{id}/thanks`). Bedankt werden der Ersteller, der telefoniert hat, und, wenn jemand anderes das Geld ausgelegt hat (`OrderService.getPayee`), auch diese Person; man selbst nie. Wer alles selbst gemacht hat, sieht den Knopf nicht. Direkt nach dem eigenen „Paid“ leuchtet der Knopf kurz auf („Paid and done. Make their day:“). Beim Klick steigen ein paar Herzen auf, dann geht das Formular ab; danach steht dort „You said thanks to …“. Unter „All Participants“ steht ein 🙏 neben den Namen derer, die Danke gesagt haben.
+`ThanksService`. Wer bei einer Bestellung mitgegessen hat (`OrderService.isParticipant`), kann ab dem Bestellen (Status ORDERED, CLOSED oder ARCHIVED) unter „My Summary“ einmal „🙏 Say thanks to …“ klicken (`POST /orders/{id}/thanks`). Bedankt werden der Ersteller, wer telefoniert hat (`FoodOrder.caller`, siehe *Als bestellt markieren*), und wer das Geld ausgelegt hat (`OrderService.getPayee`), jeder nur einmal („Say thanks to Otto, Paula and Nik“); man selbst nie. Wer alles selbst gemacht hat, sieht den Knopf nicht. Direkt nach dem eigenen „Paid“ leuchtet der Knopf kurz auf („Paid and done. Make their day:“). Beim Klick steigen ein paar Herzen auf, dann geht das Formular ab; danach steht dort „You said thanks to …“. Unter „All Participants“ steht ein 🙏 neben den Namen derer, die Danke gesagt haben.
 
 Die Bedankten sehen auf dem Dashboard eine Karte „A little thank you“: pro Bestellung, wer Danke gesagt hat („Paula, Lea and 3 others say thank you for Pizzeria Roma“), neueste zuerst. „💛 Aww, thanks!“ schließt sie (`POST /orders/thanks/seen` setzt `AppUser.thanksSeenAt`); spätere Danke bringen sie zurück. Ohne Schließen fallen Danke nach 14 Tagen heraus (`ThanksService.CARD_DAYS`). Die Übersicht (`/`) zählt alle erhaltenen Danke („Thank-yous received“), Wrapped die des Jahres.
 

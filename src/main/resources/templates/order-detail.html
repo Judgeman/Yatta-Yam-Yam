@@ -63,6 +63,13 @@
                     <i class="bi bi-geo-alt"></i>
                     <span th:text="${#strings.capitalize(#strings.toLowerCase(order.location.name()))}">Location</span>
                 </th:block>
+                <!-- Who phoned it through (whoever marked it as ordered), once it's placed; a reopened
+                     order keeps the caller but doesn't show it until it's placed again -->
+                <th:block th:if="${order.caller != null and order.status.name() != 'OPEN'}">
+                    &nbsp;·&nbsp;
+                    <i class="bi bi-telephone"></i>
+                    Called in by <span th:text="${order.caller.name}">Name</span>
+                </th:block>
                 <th:block th:if="${order.paidByName != null}">
                     &nbsp;·&nbsp;
                     <i class="bi bi-cash-coin"></i>
@@ -819,8 +826,8 @@
                     </div>
                 </div>
 
-                <!-- Say thanks to whoever did the work: the creator, and whoever advanced the money
-                     (ThanksService). Once per person, from the moment the order is placed. Right after
+                <!-- Say thanks to whoever did the work: the creator, whoever phoned it through and whoever
+                     advanced the money (ThanksService). Once per person, from the moment the order is placed. Right after
                      paying (justPaid) it lights up; moments.js lets a few hearts fly before sending. -->
                 <div th:if="${mayThank}" class="thanks-box"
                      th:classappend="${justPaid == true and !hasThanked} ? 'thanks-box-glow'">
@@ -1387,6 +1394,7 @@
                 <p>Are you sure you want to mark this order as placed?</p>
                 <p class="text-muted small">
                     Other users will see a warning that the order has already been called in.
+                    The order will show that you called it in, so the thanks reach you too.
                 </p>
                 <form th:action="@{'/orders/' + ${order.id} + '/mark-ordered'}"
                       method="post" id="markOrderedForm">
