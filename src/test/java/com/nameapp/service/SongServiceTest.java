@@ -2,6 +2,7 @@ package com.nameapp.service;
 
 import com.nameapp.model.AppUser;
 import com.nameapp.model.Song;
+import com.nameapp.model.SongAlbum;
 import com.nameapp.repository.SongRepository;
 import com.nameapp.service.SongService.SongException;
 import org.junit.jupiter.api.BeforeEach;
@@ -18,6 +19,7 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.*;
 
 class SongServiceTest {
@@ -69,7 +71,7 @@ class SongServiceTest {
     @Test
     void storesSongUnderGeneratedNameWithTitleFromFileName() throws Exception {
         LocalDate date = LocalDate.of(2025, 6, 13);
-        Song song = service.addFile(MP3_ID3, "C:\\Music\\Broiler_Blues.mp3", date, user).getSong();
+        Song song = service.addFile(MP3_ID3, "C:\\Music\\Broiler_Blues.mp3", date, null, user).getSong();
 
         assertEquals("Broiler Blues", song.getTitle());
         assertEquals(date, song.getSongDate());
@@ -85,24 +87,24 @@ class SongServiceTest {
 
     @Test
     void dateDefaultsToToday() {
-        Song song = service.addFile(MP3_FRAME, "song.mp3", null, user).getSong();
+        Song song = service.addFile(MP3_FRAME, "song.mp3", null, null, user).getSong();
         assertEquals(LocalDate.now(), song.getSongDate());
     }
 
     @Test
     void refusesOtherFilesEvenWithASongName() {
         SongException e = assertThrows(SongException.class, () ->
-                service.addFile(ascii("<html>evil</html>xxxx"), "hit.mp3", null, user));
+                service.addFile(ascii("<html>evil</html>xxxx"), "hit.mp3", null, null, user));
         assertTrue(e.getMessage().contains("hit.mp3"), e.getMessage());
         verify(repo, never()).save(any());
     }
 
     @Test
     void sameFileTwiceIsKeptOnce() {
-        Song first = service.addFile(MP3_ID3, "a.mp3", null, user).getSong();
+        Song first = service.addFile(MP3_ID3, "a.mp3", null, null, user).getSong();
         when(repo.findFirstBySha256(first.getSha256())).thenReturn(Optional.of(first));
 
-        SongService.Added again = service.addFile(MP3_ID3, "copy of a.mp3", null, user);
+        SongService.Added again = service.addFile(MP3_ID3, "copy of a.mp3", null, null, user);
 
         assertTrue(again.isDuplicate());
         assertSame(first, again.getSong());
@@ -114,7 +116,7 @@ class SongServiceTest {
         SongService.UploadResult result = service.addFiles(List.of(
                 new MockMultipartFile("files", "one.mp3", "audio/mpeg", MP3_FRAME),
                 new MockMultipartFile("files", "notes.txt", "text/plain", ascii("just some text here")),
-                new MockMultipartFile("files", "empty.mp3", "audio/mpeg", new byte[0])), null, user);
+                new MockMultipartFile("files", "empty.mp3", "audio/mpeg", new byte[0])), null, null, user);
 
         assertEquals(1, result.getAdded());
         assertEquals(1, result.getErrors().size());
@@ -123,8 +125,71 @@ class SongServiceTest {
     }
 
     @Test
+    void uploadGoesStraightIntoTheChosenAlbum() {
+        SongAlbum album = new SongAlbum();
+        album.setId(3L);
+        album.setName("Christmas party");
+
+        SongService.UploadResult result = service.addFiles(List.of(
+                new MockMultipartFile("files", "one.mp3", "audio/mpeg", MP3_FRAME),
+                new MockMultipartFile("files", "two.mp3", "audio/mpeg", MP3_ID3)), null, album, user);
+
+        assertEquals(2, result.getAdded());
+        verify(repo, times(2)).save(argThat(song -> song.getAlbum() == album));
+        assertNull(service.addFile(ascii("ID3\u0004\0\0\0\0\0\0 other"), "three.mp3", null, null, user)
+                .getSong().getAlbum(), "without an album a song is unsorted");
+    }
+
+    @Test
+    void aFileThatIsAlreadyThereStaysInItsAlbum() {
+        SongAlbum before = new SongAlbum();
+        before.setId(1L);
+        SongAlbum chosen = new SongAlbum();
+        chosen.setId(2L);
+        Song first = service.addFile(MP3_ID3, "a.mp3", null, before, user).getSong();
+        when(repo.findFirstBySha256(first.getSha256())).thenReturn(Optional.of(first));
+
+        SongService.Added again = service.addFile(MP3_ID3, "a.mp3", null, chosen, user);
+
+        assertTrue(again.isDuplicate());
+        assertSame(before, again.getSong().getAlbum());
+    }
+
+    @Test
+    void movesSongsIntoAnAlbumAndBack() {
+        SongAlbum album = new SongAlbum();
+        album.setId(3L);
+        Song song = service.addFile(MP3_ID3, "a.mp3", null, null, user).getSong();
+
+        service.move(song, album);
+        assertSame(album, song.getAlbum());
+
+        service.move(song, null);
+        assertNull(song.getAlbum());
+    }
+
+    @Test
+    void movesSeveralSongsAtOnceAndSkipsUnknownOnes() {
+        SongAlbum album = new SongAlbum();
+        album.setId(3L);
+        Song a = new Song();
+        a.setId(1L);
+        Song b = new Song();
+        b.setId(2L);
+        when(repo.findAllById(List.of(1L, 2L, 9L))).thenReturn(List.of(a, b));
+
+        assertEquals(2, service.moveAll(List.of(1L, 2L, 9L), album));
+        assertSame(album, a.getAlbum());
+        assertSame(album, b.getAlbum());
+        verify(repo).saveAll(List.of(a, b));
+
+        assertEquals(0, service.moveAll(List.of(), album));
+        assertEquals(0, service.moveAll(null, album));
+    }
+
+    @Test
     void updateKeepsOldValuesForEmptyInput() {
-        Song song = service.addFile(MP3_ID3, "a.mp3", LocalDate.of(2024, 1, 1), user).getSong();
+        Song song = service.addFile(MP3_ID3, "a.mp3", LocalDate.of(2024, 1, 1), null, user).getSong();
 
         service.update(song, "  Broiler\nHymne  ", null);
         assertEquals("Broiler Hymne", song.getTitle());
@@ -137,7 +202,7 @@ class SongServiceTest {
 
     @Test
     void deleteRemovesTheFile() {
-        Song song = service.addFile(MP3_ID3, "a.mp3", null, user).getSong();
+        Song song = service.addFile(MP3_ID3, "a.mp3", null, null, user).getSong();
         Path file = music.resolve(song.getFileName());
         assertTrue(Files.exists(file));
 
@@ -164,6 +229,10 @@ class SongServiceTest {
         assertEquals(List.of(), SongService.parseIds("99999999999999999999999"));
         assertEquals(SongService.MAX_PLAYLIST, SongService.parseIds(
                 String.join(",", java.util.stream.IntStream.rangeClosed(1, 80).mapToObj(String::valueOf).toList())).size());
+        // Moving the ticked songs isn't limited like a jukebox link
+        assertEquals(80, SongService.parseIds(
+                String.join(",", java.util.stream.IntStream.rangeClosed(1, 80).mapToObj(String::valueOf).toList()),
+                Integer.MAX_VALUE).size());
     }
 
     @Test

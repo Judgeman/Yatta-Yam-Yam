@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8"/>
+    <link rel="icon" type="image/svg+xml" href="/images/favicon.svg"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1"/>
+    <title>Leaderboard – Yatta-Yam-Yam</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"/>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css"/>
+    <link rel="stylesheet" th:href="@{/css/style.css}"/>
+    <link rel="stylesheet" th:href="@{/css/dashboard.css}"/>
+    <link rel="stylesheet" th:href="@{/css/leaderboard.css}"/>
+    <th:block th:replace="~{fragments/theme :: head}"></th:block>
+</head>
+<!-- data-lb-query: the link to exactly this view; leaderboard.js puts it in the address bar -->
+<body th:attr="data-lb-query=${filter.query}">
+
+<nav class="navbar navbar-expand-lg navbar-dark sticky-top">
+    <div class="container">
+        <a class="navbar-brand fw-bold" th:href="@{/orders/dashboard}">Yatta-Yam-Yam</a>
+        <div class="d-flex align-items-center gap-3">
+            <a th:href="@{/}" class="d-flex align-items-center gap-2 text-decoration-none">
+                <div class="user-badge">
+                    <span th:text="${#strings.toUpperCase(#strings.substring(user.name,0,1))}">A</span>
+                </div>
+                <span class="text-white fw-semibold" th:text="${user.name}">Name</span>
+                <span th:replace="~{fragments/open-debt-badge :: badge}"></span>
+            </a>
+        </div>
+    </div>
+</nav>
+
+<!-- Hidden page (not linked anywhere, listed on /links): who spent the most, ate the most
+     broilers … in a period, by location, restaurants and dishes. Everything is in the link
+     (GET form), so a view can be shared as it is. Figures: LeaderboardService. -->
+<div class="container py-4 lb-page"
+     th:with="dishPicks=${filter.groups.size() + filter.dishes.size()}">
+    <div class="d-flex justify-content-between align-items-start gap-3 mb-3">
+        <div>
+            <h2 class="fw-bold mb-1"><i class="bi bi-trophy"></i> Leaderboard</h2>
+            <p class="text-muted mb-0">Who spent the most, ate the most broilers or joined the most orders?
+                Pick a period, a location, restaurants and dishes, and share the view as a link.</p>
+        </div>
+        <a th:href="@{/orders/dashboard}" class="btn btn-outline-secondary btn-sm text-nowrap">
+            <i class="bi bi-arrow-left"></i> Dashboard
+        </a>
+    </div>
+
+    <!-- ── Filters (GET: the URL holds them all) ─────────────────────────── -->
+    <form th:action="@{/leaderboard}" method="get" class="card shadow-sm mb-3 lb-filters" id="lb-form">
+        <div class="card-body">
+            <div class="row g-3">
+                <div class="col-12 col-lg-5">
+                    <span class="form-label small text-muted mb-1 d-block" id="lb-period-label">Period</span>
+                    <div class="d-flex gap-2 align-items-center" role="group" aria-labelledby="lb-period-label">
+                        <input type="date" name="from" id="lb-from" class="form-control form-control-sm"
+                               th:value="${filter.from}" aria-label="From" required/>
+                        <span class="text-muted" aria-hidden="true">–</span>
+                        <input type="date" name="to" id="lb-to" class="form-control form-control-sm"
+                               th:value="${filter.to}" aria-label="To, included" aria-describedby="lb-to-hint" required/>
+                    </div>
+                    <div class="form-text" id="lb-to-hint">
+                        <i class="bi bi-info-circle"></i> Both days count: orders on the end date are included.
+                    </div>
+                    <div class="d-flex flex-wrap gap-1 mt-2">
+                        <a th:each="p : ${presets}" th:href="@{${'/leaderboard?' + p.query}}"
+                           class="btn btn-sm lb-preset" th:classappend="${p.active} ? 'btn-primary' : 'btn-outline-secondary'"
+                           th:attr="aria-current=${p.active} ? 'true' : null" th:text="${p.label}">This year</a>
+                    </div>
+                </div>
+
+                <div class="col-12 col-sm-5 col-lg-3">
+                    <label for="lb-location" class="form-label small text-muted mb-1">Location</label>
+                    <select id="lb-location" name="location" class="form-select form-select-sm">
+                        <option value="">All locations</option>
+                        <option th:each="l : ${locations}" th:value="${#strings.toLowerCase(l.name())}"
+                                th:selected="${l == filter.location}"
+                                th:text="${#strings.capitalize(#strings.toLowerCase(l.name()))}">Kassel</option>
+                    </select>
+                </div>
+
+                <div class="col-12 col-sm-7 col-lg-4">
+                    <label for="lb-sort" class="form-label small text-muted mb-1">Rank by</label>
+                    <div class="input-group input-group-sm">
+                        <select id="lb-sort" name="sort" class="form-select">
+                            <option th:each="m : ${metrics}" th:if="${m.isAvailable(filter)}" th:value="${m.key}"
+                                    th:selected="${m == filter.sort}" th:text="${m.label}">Money spent</option>
+                        </select>
+                        <select name="dir" class="form-select" aria-label="Order">
+                            <option value="desc" th:selected="${!filter.ascending}">Most first</option>
+                            <option value="asc" th:selected="${filter.ascending}">Fewest first</option>
+                        </select>
+                    </div>
+                </div>
+
+                <!-- Restaurants: checkboxes in a dropdown with a search field -->
+                <div class="col-12 col-md-6">
+                    <span class="form-label small text-muted mb-1 d-block">Restaurants</span>
+                    <div class="dropdown lb-pick" data-lb-pick data-lb-all="All restaurants" data-lb-many="restaurants">
+                        <button type="button" class="form-select form-select-sm text-start lb-pick-toggle"
+                                data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false">
+                            <span data-lb-pick-summary
+                                  th:text="${filter.restaurants.empty} ? 'All restaurants' : (${filter.restaurants.size() == 1} ? ${filter.restaurants[0]} : ${filter.restaurants.size()} + ' restaurants')">All restaurants</span>
+                        </button>
+                        <div class="dropdown-menu lb-pick-menu p-2">
+                            <input type="search" class="form-control form-control-sm mb-2" placeholder="Search restaurants…"
+                                   aria-label="Search restaurants" data-lb-pick-search/>
+                            <div class="lb-pick-list">
+                                <label th:each="o : ${board.restaurantOptions}" class="lb-pick-item" data-lb-pick-item
+                                       th:attr="data-lb-name=${#strings.toLowerCase(o.name)}">
+                                    <input type="checkbox" class="form-check-input" name="restaurant"
+                                           th:value="${o.name}" th:checked="${o.selected}"/>
+                                    <span class="lb-pick-name" th:text="${o.name}">Place</span>
+                                    <span class="lb-pick-detail" th:if="${o.detail != null}" th:text="${o.detail}">Kassel</span>
+                                    <span class="lb-pick-count" th:title="${o.count} + (${o.count == 1} ? ' order' : ' orders') + ' in this period'"
+                                          th:text="${o.count}">3</span>
+                                </label>
+                                <div th:if="${board.restaurantOptions.empty}" class="small text-muted px-1 py-2">
+                                    No orders in this period.</div>
+                                <div class="small text-muted px-1 py-2" data-lb-pick-nothing hidden>Nothing found.</div>
+                            </div>
+                            <div class="d-flex justify-content-between align-items-center border-top mt-2 pt-2">
+                                <button type="button" class="btn btn-link btn-sm p-0" data-lb-pick-clear>All restaurants</button>
+                                <button type="submit" class="btn btn-primary btn-sm">Apply</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Dishes: broilers and fries as groups, then every dish by name -->
+                <div class="col-12 col-md-6">
+                    <span class="form-label small text-muted mb-1 d-block">Dishes</span>
+                    <div class="dropdown lb-pick" data-lb-pick data-lb-dishes data-lb-all="All dishes" data-lb-many="dishes">
+                        <button type="button" class="form-select form-select-sm text-start lb-pick-toggle"
+                                data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false">
+                            <span data-lb-pick-summary
+                                  th:text="${dishPicks == 0} ? 'All dishes' : (${dishPicks > 1} ? ${dishPicks} + ' dishes' : (${filter.groups.empty} ? ${filter.dishes[0]} : 'All ' + ${#strings.toLowerCase(filter.groups.iterator().next().label)}))">All dishes</span>
+                        </button>
+                        <div class="dropdown-menu lb-pick-menu p-2">
+                            <div class="lb-pick-section">From every restaurant</div>
+                            <label th:each="g : ${board.groupOptions}" class="lb-pick-item lb-pick-group" data-lb-pick-item
+                                   th:attr="data-lb-name=${#strings.toLowerCase(g.group.label)},data-lb-label='All ' + ${#strings.toLowerCase(g.group.label)}">
+                                <input type="checkbox" class="form-check-input" name="group"
+                                       th:value="${g.group.key}" th:checked="${g.selected}"/>
+                                <span class="lb-pick-name">
+                                    <span th:text="${g.group.emoji}" aria-hidden="true">🍗</span>
+                                    <span th:text="'All ' + ${#strings.toLowerCase(g.group.label)}">All broilers</span>
+                                </span>
+                                <span class="lb-pick-detail"
+                                      th:text="${g.group.key == 'broiler'} ? 'half and whole chickens' : 'Pommes, Fritten, fries'">half and whole chickens</span>
+                                <span class="lb-pick-count" th:text="${g.count}">0</span>
+                            </label>
+                            <input type="search" class="form-control form-control-sm my-2" placeholder="Search dishes…"
+                                   aria-label="Search dishes" data-lb-pick-search/>
+                            <div class="lb-pick-list">
+                                <label th:each="o : ${board.dishOptions}" class="lb-pick-item" data-lb-pick-item
+                                       th:attr="data-lb-name=${#strings.toLowerCase(o.name)}">
+                                    <input type="checkbox" class="form-check-input" name="dish"
+                                           th:value="${o.name}" th:checked="${o.selected}"/>
+                                    <span class="lb-pick-name" th:text="${o.name}">Dish</span>
+                                    <span class="lb-pick-detail" th:if="${o.detail != null}" th:text="${o.detail}">Place</span>
+                                    <span class="lb-pick-count" th:title="${o.count} + ' ordered in this period'"
+                                          th:text="${o.count}">3</span>
+                                </label>
+                                <div th:if="${board.dishOptions.empty}" class="small text-muted px-1 py-2">
+                                    No dishes in this period.</div>
+                                <div class="small text-muted px-1 py-2" data-lb-pick-nothing hidden>Nothing found.</div>
+                            </div>
+                            <div class="d-flex justify-content-between align-items-center border-top mt-2 pt-2">
+                                <button type="button" class="btn btn-link btn-sm p-0" data-lb-pick-clear>All dishes</button>
+                                <button type="submit" class="btn btn-primary btn-sm">Apply</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="d-flex flex-wrap gap-2 align-items-center mt-3">
+                <button type="submit" class="btn btn-primary btn-sm"><i class="bi bi-funnel"></i> Apply</button>
+                <a th:if="${filter.anyFilter or !filter.defaultPeriod or !filter.sortedByDefault}"
+                   th:href="@{/leaderboard}" class="btn btn-link btn-sm">Reset</a>
+                <div class="ms-auto d-flex flex-wrap gap-2">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-lb-copy
+                            th:attr="data-lb-url=${shareUrl}" title="Copy a link to exactly this view">
+                        <i class="bi bi-link-45deg"></i> <span data-lb-copy-label>Copy link</span>
+                    </button>
+                    <div class="dropdown">
+                        <button type="button" class="btn btn-outline-secondary btn-sm dropdown-toggle"
+                                data-bs-toggle="dropdown" aria-expanded="false">
+                            <i class="bi bi-download"></i> Export
+                        </button>
+                        <ul class="dropdown-menu dropdown-menu-end lb-export">
+                            <li><h6 class="dropdown-header">This view, with its filters</h6></li>
+                            <li><a class="dropdown-item" th:href="@{${'/leaderboard/export?format=xlsx&' + filter.query}}">
+                                <i class="bi bi-file-earmark-spreadsheet"></i> Excel (.xlsx)
+                                <span class="lb-export-note">Leaderboard, orders, dishes and filters</span></a></li>
+                            <li><hr class="dropdown-divider"/></li>
+                            <th:block th:each="d : ${exportData}">
+                                <li><h6 class="dropdown-header"
+                                        th:text="${d.key == 'leaderboard'} ? 'Leaderboard' : (${d.key == 'orders'} ? 'Orders behind it (person × order)' : 'Every dish ordered')">Leaderboard</h6></li>
+                                <li class="d-flex">
+                                    <a class="dropdown-item" th:href="@{${'/leaderboard/export?format=csv&data=' + d.key + '&' + filter.query}}">
+                                        <i class="bi bi-filetype-csv"></i> CSV</a>
+                                    <a class="dropdown-item" th:href="@{${'/leaderboard/export?format=json&data=' + d.key + '&' + filter.query}}">
+                                        <i class="bi bi-filetype-json"></i> JSON</a>
+                                </li>
+                            </th:block>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+            <!-- Shown by leaderboard.js when the browser won't copy: the link to select by hand -->
+            <input type="text" class="form-control form-control-sm mt-2" th:value="${shareUrl}" readonly
+                   aria-label="Link to this view" data-lb-copy-field hidden/>
+        </div>
+    </form>
+
+    <!-- ── What is shown: the period and every filter, each removable ────── -->
+    <div class="d-flex flex-wrap gap-2 align-items-center mb-2 lb-chips">
+        <span class="lb-chip">
+            <i class="bi bi-calendar3"></i>
+            <span th:text="${#temporals.format(filter.from,'d MMM yyyy',en)} + ' – ' + ${#temporals.format(filter.to,'d MMM yyyy',en)}">1 Jan 2026 – 31 Dec 2026</span>
+            <span class="text-muted">(end date included)</span>
+        </span>
+        <a th:if="${filter.location != null}" class="lb-chip lb-chip-x"
+           th:href="@{${'/leaderboard?' + filter.withoutLocation().query}}"
+           th:title="'Remove: ' + ${filter.locationName}">
+            <i class="bi bi-geo-alt"></i> <span th:text="${filter.locationName}">Kassel</span> <i class="bi bi-x-lg"></i></a>
+        <a th:each="r : ${filter.restaurants}" class="lb-chip lb-chip-x"
+           th:href="@{${'/leaderboard?' + filter.withoutRestaurant(r).query}}" th:title="'Remove: ' + ${r}">
+            <i class="bi bi-shop"></i> <span th:text="${r}">Place</span> <i class="bi bi-x-lg"></i></a>
+        <a th:each="g : ${filter.groups}" class="lb-chip lb-chip-x"
+           th:href="@{${'/leaderboard?' + filter.withoutGroup(g).query}}" th:title="'Remove: all ' + ${#strings.toLowerCase(g.label)}">
+            <span th:text="${g.emoji}" aria-hidden="true">🍗</span> <span th:text="'All ' + ${#strings.toLowerCase(g.label)}">All broilers</span>
+            <i class="bi bi-x-lg"></i></a>
+        <a th:each="d : ${filter.dishes}" class="lb-chip lb-chip-x"
+           th:href="@{${'/leaderboard?' + filter.withoutDish(d).query}}" th:title="'Remove: ' + ${d}">
+            <i class="bi bi-egg-fried"></i> <span th:text="${d}">Dish</span> <i class="bi bi-x-lg"></i></a>
+        <span th:unless="${filter.anyFilter}" class="small text-muted">No filters: all locations, restaurants and dishes.</span>
+    </div>
+
+    <!-- ── From when the figures really count ────────────────────────────── -->
+    <div th:if="${filter.datesSwapped}" class="alert alert-info small py-2 mb-2" role="note">
+        <i class="bi bi-arrow-left-right"></i> The end date was before the start date, so the two were swapped.
+    </div>
+    <div th:if="${board.startsLater}" class="alert alert-warning small py-2 mb-2 d-flex gap-2" role="note">
+        <i class="bi bi-calendar-event mt-1"></i>
+        <div>
+            <strong>With these filters the data only starts in
+                <span th:text="${#temporals.format(board.firstOrderDate,'MMMM yyyy',en)}">March 2026</span>.</strong>
+            The first order that counts is from
+            <span th:text="${#temporals.format(board.firstOrderDate,'EEEE, d MMMM yyyy',en)}">Tuesday, 3 March 2026</span>,
+            so there is nothing to count from
+            <span th:text="${#temporals.format(filter.from,'d MMMM yyyy',en)}">1 January 2026</span> until then.
+        </div>
+    </div>
+    <p th:unless="${board.empty}" class="small text-muted mb-3 lb-coverage">
+        Data from <strong th:text="${#temporals.format(board.firstOrderDate,'d MMM yyyy',en)}">3 Mar 2026</strong>
+        to <strong th:text="${#temporals.format(board.lastOrderDate,'d MMM yyyy',en)}">11 Dec 2026</strong>
+        (first and last order that count) ·
+        <span th:text="${board.orderCount} + (${board.orderCount == 1} ? ' order' : ' orders')">0 orders</span> ·
+        <span th:text="${board.peopleCount} + (${board.peopleCount == 1} ? ' person' : ' people')">0 people</span> ·
+        <span th:text="${board.dishCount} + (${board.dishCount == 1} ? ' dish' : ' dishes')">0 dishes</span> ·
+        <span th:text="'€' + ${#numbers.formatDecimal(board.totalSpent,1,'COMMA',2,'POINT')}">€0.00</span>
+        <th:block th:if="${filter.dishFilter}"><br/>Amounts count only the dishes picked, without tip.</th:block>
+    </p>
+    <div th:if="${board.empty}" class="card shadow-sm mb-3">
+        <div class="card-body text-center text-muted py-5">
+            <div class="fs-1 mb-2" aria-hidden="true">🍽️</div>
+            No closed orders match these filters between
+            <span th:text="${#temporals.format(filter.from,'d MMM yyyy',en)}">1 Jan 2026</span> and
+            <span th:text="${#temporals.format(filter.to,'d MMM yyyy',en)}">31 Dec 2026</span> (both included).
+        </div>
+    </div>
+
+    <th:block th:unless="${board.empty}">
+        <!-- ── Podium: the first three ───────────────────────────────────── -->
+        <div class="card shadow-sm mb-3">
+            <div class="card-body">
+                <h5 class="fw-bold mb-3">
+                    <span th:text="${board.entries.size() >= 3} ? 'Top 3' : 'Top ' + ${board.entries.size()}">Top 3</span>
+                    · <span th:text="${filter.sort.label}">Money spent</span><span
+                        th:if="${filter.ascending}" class="text-muted fw-normal"> (fewest first)</span>
+                </h5>
+                <ol class="lb-podium">
+                    <li th:each="e, it : ${board.podium}" class="lb-step"
+                        th:classappend="'lb-step-' + ${e.rank} + ' lb-pos-' + ${it.index} + (${e.me} ? ' is-me' : '')">
+                        <div class="lb-step-avatar" aria-hidden="true" th:text="${e.initial}">N</div>
+                        <div class="lb-step-name">
+                            <span th:text="${e.name}">Nik</span><span th:if="${e.me}" class="lb-you">you</span>
+                        </div>
+                        <div class="lb-step-value" th:insert="~{:: metricValue(${filter.sort}, ${e})}">€0.00</div>
+                        <div class="lb-step-sub">
+                            <span th:text="${e.orders} + (${e.orders == 1} ? ' order' : ' orders')">0 orders</span>
+                            <th:block th:if="${e.dishes > 0}"> · <span th:text="${e.dishes} + (${e.dishes == 1} ? ' dish' : ' dishes')">0 dishes</span></th:block>
+                        </div>
+                        <div class="lb-step-block">
+                            <span aria-hidden="true" th:text="${e.rank == 1} ? '🥇' : (${e.rank == 2} ? '🥈' : '🥉')">🥇</span>
+                            <span class="visually-hidden" th:text="'Place ' + ${e.rank}">Place 1</span>
+                        </div>
+                    </li>
+                </ol>
+            </div>
+        </div>
+
+        <!-- ── Bars: everyone, when there are more than three ─────────────── -->
+        <div th:if="${board.entries.size() > 3}" class="card shadow-sm mb-3">
+            <div class="card-body">
+                <h5 class="fw-bold mb-3">Everyone · <span th:text="${filter.sort.label}">Money spent</span></h5>
+                <ol class="lb-bars">
+                    <li th:each="e : ${board.entries}" class="lb-bar-row" th:classappend="${e.me} ? 'is-me'" tabindex="0"
+                        th:title="${e.name} + ': €' + ${#numbers.formatDecimal(e.spent,1,'COMMA',2,'POINT')} + ' · ' + ${e.orders} + (${e.orders == 1} ? ' order' : ' orders') + ' · ' + ${e.dishes} + (${e.dishes == 1} ? ' dish' : ' dishes') + (${e.favouriteDish != null} ? ' · mostly ' + ${e.favouriteDish} : '')">
+                        <span class="lb-bar-rank" th:text="${e.rank}">1</span>
+                        <span class="lb-bar-name"><span th:text="${e.name}">Nik</span><span
+                                th:if="${e.me}" class="lb-you">you</span></span>
+                        <span class="lb-bar-track">
+                            <span class="lb-bar" th:style="'--lb-w:' + ${e.barPercent / 100}"></span>
+                            <span class="lb-bar-value" th:insert="~{:: metricValue(${filter.sort}, ${e})}">€0.00</span>
+                        </span>
+                    </li>
+                </ol>
+            </div>
+        </div>
+
+        <!-- ── Table: every figure; a click on a column ranks by it ──────── -->
+        <div class="card shadow-sm mb-3">
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0 lb-table">
+                    <caption class="visually-hidden">Everyone with all figures</caption>
+                    <thead class="table-light">
+                    <tr>
+                        <th scope="col" class="text-end">#</th>
+                        <th scope="col">Name</th>
+                        <th scope="col" th:each="m : ${metrics}" th:if="${m.isAvailable(filter)}" class="text-end"
+                            th:classappend="${m == filter.sort} ? 'is-sorted'"
+                            th:attr="aria-sort=${m == filter.sort} ? (${filter.ascending} ? 'ascending' : 'descending') : null">
+                            <a th:href="@{${'/leaderboard?' + filter.sortedBy(m).query}}" class="lb-sort"
+                               th:title="'Rank by ' + ${#strings.toLowerCase(m.label)}">
+                                <span th:text="${m.label}">Money spent</span>
+                                <i th:if="${m == filter.sort}" class="bi"
+                                   th:classappend="${filter.ascending} ? 'bi-sort-up' : 'bi-sort-down'"></i>
+                            </a>
+                        </th>
+                        <th scope="col" class="d-none d-md-table-cell">Favourite dish</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <tr th:each="e : ${board.entries}" th:classappend="${e.me} ? 'is-me'">
+                        <td class="text-end text-muted" th:text="${e.rank}">1</td>
+                        <td class="fw-semibold"><span th:text="${e.name}">Nik</span><span
+                                th:if="${e.me}" class="lb-you">you</span></td>
+                        <!-- th:insert runs before th:each: the value goes into an inner block -->
+                        <td th:each="m : ${metrics}" th:if="${m.isAvailable(filter)}" class="text-end lb-num"
+                            th:classappend="${m == filter.sort} ? 'is-sorted'"><th:block
+                                th:insert="~{:: metricValue(${m}, ${e})}">0</th:block></td>
+                        <td class="d-none d-md-table-cell small">
+                            <th:block th:if="${e.favouriteDish != null}">
+                                <span th:text="${e.favouriteDish}">Dish</span>
+                                <span class="text-muted" th:text="${e.favouriteDishCount} + '×'">0×</span>
+                            </th:block>
+                            <span th:if="${e.favouriteDish == null}" class="text-muted">–</span>
+                        </td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </th:block>
+
+    <!-- ── How it counts ──────────────────────────────────────────────────── -->
+    <details class="small text-muted mb-3 lb-howto">
+        <summary>How is it counted?</summary>
+        <ul class="mt-2 mb-0">
+            <li>Closed and archived orders only (their amounts are final), dated from the start to the end date,
+                <strong>both days included</strong>. Orders without a location count only under “All locations”.</li>
+            <li>Money spent: your own dishes plus your tip share, or your share of a cost split, paid or not
+                (like “You spent” in Wrapped). Ø per order divides it by the orders joined.</li>
+            <li>With a dish filter, only those dishes count: their price without tip, and only orders with at
+                least one of them. Cost splits have no dishes and drop out.</li>
+            <li>Restaurants and dishes are matched by name, so a dish counts across restaurants and copied lists.</li>
+            <li>All broilers: half or whole grilled chickens, e.g. “Broiler”, “1/2 Hähnchen”, “Halbes Hähnchen”,
+                “Grillhähnchen”, or “Hähnchen” with the choice “halb”; not “Hähnchenschnitzel” or “Döner mit Hähnchen”.
+                All fries: anything with “Pommes”, “Fritten”, “Frites” or “fries” in the dish or its options,
+                but not “… statt Pommes”. A whole chicken counts as one broiler.</li>
+            <li>People with the same value share a place.</li>
+        </ul>
+    </details>
+
+    <div class="version-footer"><a th:href="@{/version}" th:text="'v' + ${@environment.getProperty('spring.application.version')}">v?</a></div>
+</div>
+
+<!-- The value of one metric for one person: an amount ("€12.50") or a count ("12").
+     Only included via th:insert; never rendered here. -->
+<th:block th:if="false">
+    <th:block th:fragment="metricValue(metric, entry)"><th:block th:if="${metric.money}"
+            th:text="'€' + ${#numbers.formatDecimal(metric.of(entry),1,'COMMA',2,'POINT')}">€0.00</th:block><th:block
+            th:unless="${metric.money}" th:text="${#numbers.formatInteger(metric.of(entry),1,'COMMA')}">0</th:block></th:block>
+</th:block>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script th:src="@{/js/leaderboard.js}"></script>
+</body>
+</html>

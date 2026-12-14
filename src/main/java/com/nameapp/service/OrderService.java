@@ -142,6 +142,7 @@ public class OrderService {
         });
     }
 
+    /** Back to OPEN. The caller stays (the call did happen) until someone marks it as ordered again. */
     public void reopenOrder(Long orderId) {
         orderRepo.findById(orderId).ifPresent(order -> {
             order.setStatus(FoodOrder.OrderStatus.OPEN);
@@ -1016,10 +1017,15 @@ public class OrderService {
         });
     }
 
-    public void markAsOrdered(Long orderId, String contactName) {
+    /**
+     * The order has been phoned through: by the user who says so ("Yes, I placed the order"),
+     * who becomes the order's caller, and who can be reached under the contact name given.
+     */
+    public void markAsOrdered(Long orderId, String contactName, AppUser caller) {
         orderRepo.findById(orderId).ifPresent(order -> {
             order.setStatus(FoodOrder.OrderStatus.ORDERED);
             order.setOrderedByContact(contactName.trim());
+            order.setCaller(caller);
             orderRepo.save(order);
         });
     }

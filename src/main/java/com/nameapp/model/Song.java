@@ -10,7 +10,8 @@ import java.util.Map;
 /**
  * A song for the jukebox, uploaded on the hidden page /music. The file is kept under
  * music/ in the working directory (not under uploads/, which is public) and only
- * served to logged-in users via /music/{id}/audio.
+ * served to logged-in users via /music/{id}/audio. It may be sorted into an album
+ * (SongAlbum); without one it is shown under "Unsorted".
  */
 @Entity
 @Table(name = "song")
@@ -66,6 +67,11 @@ public class Song {
     @JoinColumn(name = "added_by_id")
     private AppUser addedBy;
 
+    // The album it is sorted into; null = "Unsorted" (like all songs from before albums existed)
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "album_id")
+    private SongAlbum album;
+
     public Song() {
     }
 
@@ -113,4 +119,6 @@ public class Song {
     public void setAddedAt(LocalDateTime addedAt) { this.addedAt = addedAt; }
     public AppUser getAddedBy() { return addedBy; }
     public void setAddedBy(AppUser addedBy) { this.addedBy = addedBy; }
+    public SongAlbum getAlbum() { return album; }
+    public void setAlbum(SongAlbum album) { this.album = album; }
 }

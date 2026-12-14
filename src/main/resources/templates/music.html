@@ -54,6 +54,30 @@
             font-family: var(--bs-font-monospace);
             font-size: 0.8rem;
         }
+        .mu-shelf,
+        .mu-song,
+        #upload {
+            scroll-margin-top: 72px; /* below the sticky navbar when jumped to */
+        }
+        .mu-shelf-name {
+            overflow-wrap: anywhere;
+        }
+        .mu-shelf-actions .btn-link {
+            text-decoration: none;
+        }
+        .mu-shelf-actions .btn-link:hover span,
+        .mu-shelf-actions .btn-link:focus-visible span {
+            text-decoration: underline;
+        }
+        .mu-song .dropdown-menu {
+            max-height: 18rem;
+            overflow-y: auto;
+        }
+        .mu-song .dropdown-item {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            max-width: 20rem;
+        }
         @media (min-width: 992px) {
             .mu-generator {
                 position: sticky;
@@ -80,14 +104,15 @@
     </div>
 </nav>
 
-<!-- Hidden page (not linked anywhere, listed on /links): songs for the jukebox and the
-     generator for jukebox links (?music=1,2,3). The jukebox itself is js/jukebox.js. -->
+<!-- Hidden page (not linked anywhere, listed on /links): songs for the jukebox, grouped by
+     album ("Unsorted" for songs without one), and the generator for jukebox links
+     (?music=1,2,3). The jukebox itself is js/jukebox.js. -->
 <div class="container py-4" style="max-width: 1140px;">
     <div class="d-flex justify-content-between align-items-center gap-3 mb-3">
         <div>
             <h2 class="fw-bold mb-1"><i class="bi bi-music-note-beamed"></i> Music</h2>
-            <p class="text-muted mb-0">Songs for the jukebox. Pick some and build a link: it opens the page
-                with a small jukebox at the bottom right.</p>
+            <p class="text-muted mb-0">Songs for the jukebox, sorted into albums. Pick some and build a link:
+                it opens the page with a small jukebox at the bottom right.</p>
         </div>
         <a th:href="@{/orders/dashboard}" class="btn btn-outline-secondary btn-sm text-nowrap">
             <i class="bi bi-arrow-left"></i> Dashboard
@@ -106,7 +131,7 @@
     </div>
 
     <!-- ── Upload ─────────────────────────────────────────────────────────── -->
-    <div class="card shadow-sm mb-4">
+    <div class="card shadow-sm mb-4" id="upload">
         <div class="card-body">
             <h5 class="fw-bold mb-3"><i class="bi bi-upload"></i> Upload songs</h5>
             <form th:action="@{/music/upload}" method="post" enctype="multipart/form-data"
@@ -116,107 +141,220 @@
                     <input id="mu-files" type="file" name="files" class="form-control" multiple required
                            accept="audio/*,.mp3,.m4a,.aac,.ogg,.oga,.opus,.wav,.flac,.webm"/>
                 </div>
-                <div class="col-7 col-md-auto">
+                <div class="col-12 col-sm col-md-3">
+                    <label for="mu-album" class="form-label small text-muted mb-1">Album</label>
+                    <select id="mu-album" name="albumId" class="form-select">
+                        <option value="">Unsorted</option>
+                        <option th:each="album : ${albums}" th:value="${album.id}" th:text="${album.name}"
+                                th:selected="${album.id == uploadAlbumId}">Album</option>
+                    </select>
+                </div>
+                <div class="col-7 col-sm-auto">
                     <label for="mu-date" class="form-label small text-muted mb-1">Date</label>
                     <input id="mu-date" type="date" name="songDate" class="form-control"
                            th:value="${today}"/>
                 </div>
-                <div class="col-5 col-md-auto">
+                <div class="col-5 col-sm-auto">
                     <button type="submit" class="btn btn-primary w-100">
                         <i class="bi bi-cloud-arrow-up"></i> Upload
                     </button>
                 </div>
             </form>
             <div class="form-text">MP3, M4A, AAC, OGG/Opus, WAV, FLAC or WebM, up to 50&nbsp;MB per song and
-                100&nbsp;MB per upload. The date applies to all songs of the upload; you can change it later.</div>
+                100&nbsp;MB per upload. Date and album apply to all songs of the upload; you can change them later.</div>
         </div>
     </div>
 
     <div class="row g-4">
-        <!-- ── Songs ──────────────────────────────────────────────────────── -->
+        <!-- ── Songs, grouped by album ─────────────────────────────────────── -->
         <div class="col-lg-7">
-            <h5 class="fw-bold mb-2">
-                Songs <span class="text-muted fw-normal" th:text="'(' + ${songs.size()} + ')'">(0)</span>
-            </h5>
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                <h5 class="fw-bold mb-0">
+                    Songs <span class="text-muted fw-normal" th:text="'(' + ${songs.size()} + ')'">(0)</span>
+                </h5>
+                <button type="button" class="btn btn-outline-primary btn-sm" data-bs-toggle="collapse"
+                        data-bs-target="#mu-new-album" aria-expanded="false" aria-controls="mu-new-album">
+                    <i class="bi bi-plus-lg"></i> New album
+                </button>
+            </div>
+            <form id="mu-new-album" class="collapse mb-3" th:action="@{/music/albums}" method="post">
+                <label for="mu-new-album-name" class="form-label small text-muted mb-1">Name of the new album</label>
+                <div class="input-group input-group-sm">
+                    <input type="text" id="mu-new-album-name" name="name" class="form-control" maxlength="100"
+                           required autocomplete="off" placeholder="Christmas party 2026"/>
+                    <button type="submit" class="btn btn-primary">Create</button>
+                </div>
+            </form>
 
-            <div th:if="${songs.isEmpty()}" class="card shadow-sm">
+            <div th:if="${songs.isEmpty() and albums.isEmpty()}" class="card shadow-sm">
                 <div class="card-body text-center text-muted py-5">
                     <i class="bi bi-music-note-list fs-1 d-block mb-2"></i>
                     No songs yet. Upload the first one above.
                 </div>
             </div>
 
-            <div th:unless="${songs.isEmpty()}" class="list-group shadow-sm">
-                <div th:each="song : ${songs}" class="list-group-item mu-song py-3"
-                     th:with="mine=${song.addedBy != null and song.addedBy.id == user.id}"
-                     th:id="'song-' + ${song.id}">
-                    <div class="d-flex gap-3 align-items-start">
-                        <input type="checkbox" class="form-check-input mu-pick flex-shrink-0"
-                               th:id="'pick-' + ${song.id}"
-                               th:attr="data-id=${song.id},data-title=${song.title}"
-                               th:aria-label="'Add “' + ${song.title} + '” to the jukebox link'"/>
-                        <div class="flex-grow-1 min-w-0" style="min-width: 0;">
-                            <div class="d-flex flex-wrap align-items-baseline column-gap-2">
-                                <label class="fw-semibold mu-title" th:for="'pick-' + ${song.id}"
-                                       th:text="${song.title}">Song</label>
-                                <code class="mu-id" th:text="'#' + ${song.id}">#1</code>
-                            </div>
-                            <div class="small text-muted mb-2">
-                                <span th:text="${#temporals.format(song.songDate, 'd MMM yyyy')}">1 Dec 2026</span>
-                                · <span th:text="${song.details}">MP3 · 4 MB</span>
-                                · <span th:title="${song.lastPlayedAt != null} ? 'Last played in the jukebox on ' + ${#temporals.format(song.lastPlayedAt, 'd MMM yyyy, HH:mm')} : 'Not played in the jukebox yet'"
-                                        ><i class="bi bi-play-circle"></i>
-                                    <span th:text="${song.playCount == 1} ? 'played once' : 'played ' + ${song.playCount} + '×'">played 0×</span></span>
-                                <span th:if="${song.addedBy != null}"
-                                      th:text="'· added by ' + ${song.addedBy.name}">· added by Anna</span>
-                            </div>
-                            <audio controls preload="metadata" th:src="@{/music/{id}/audio(id=${song.id})}"></audio>
-                            <div class="d-flex flex-wrap gap-2 mt-2">
-                                <a th:href="@{/music/{id}/download(id=${song.id})}"
-                                   class="btn btn-outline-secondary btn-sm">
-                                    <i class="bi bi-download"></i> Download
-                                </a>
-                                <th:block th:if="${mine}">
-                                    <button type="button" class="btn btn-outline-secondary btn-sm"
-                                            data-bs-toggle="collapse" th:data-bs-target="'#edit-' + ${song.id}"
-                                            aria-expanded="false" th:aria-controls="'edit-' + ${song.id}">
-                                        <i class="bi bi-pencil"></i> Edit
+            <th:block th:unless="${songs.isEmpty() and albums.isEmpty()}">
+                <!-- Quick jumps to the albums -->
+                <nav th:if="${shelves.size() > 1}" class="d-flex flex-wrap gap-1 mb-3" aria-label="Albums">
+                    <a th:each="shelf : ${shelves}" th:href="'#' + ${shelf.key}"
+                       class="btn btn-outline-secondary btn-sm rounded-pill">
+                        <i class="bi" th:classappend="${shelf.unsorted} ? 'bi-inbox' : 'bi-disc'"></i>
+                        <span th:text="${shelf.name}">Album</span>
+                        <span class="badge text-bg-secondary ms-1" th:text="${shelf.songs.size()}">0</span>
+                    </a>
+                </nav>
+
+                <section th:each="shelf : ${shelves}" th:id="${shelf.key}" class="mu-shelf mb-4"
+                         th:with="ownAlbum=${shelf.album != null and shelf.album.createdBy != null and shelf.album.createdBy.id == user.id}">
+                    <div class="d-flex flex-wrap align-items-center column-gap-3 row-gap-1 mb-2">
+                        <h6 class="fw-bold mb-0 me-auto mu-shelf-name">
+                            <i class="bi" th:classappend="${shelf.unsorted} ? 'bi-inbox' : 'bi-disc'"></i>
+                            <span th:text="${shelf.name}">Album</span>
+                            <span class="text-muted fw-normal" th:text="'(' + ${shelf.songs.size()} + ')'">(0)</span>
+                        </h6>
+                        <div class="d-flex flex-wrap align-items-center gap-3 small mu-shelf-actions">
+                            <button type="button" class="btn btn-link btn-sm p-0 mu-tick-shelf"
+                                    th:if="${!shelf.songs.isEmpty()}" th:attr="data-shelf=${shelf.key}"
+                                    th:title="'Tick all songs of “' + ${shelf.name} + '” for the jukebox link'">
+                                <i class="bi bi-check2-all"></i> <span>Tick all</span>
+                            </button>
+                            <a class="btn btn-link btn-sm p-0 mu-upload-here"
+                               th:href="${shelf.unsorted} ? @{/music} + '#upload' : @{/music(album=${shelf.album.id})} + '#upload'"
+                               th:attr="data-album=${shelf.unsorted} ? '' : ${shelf.album.id}">
+                                <i class="bi bi-cloud-arrow-up"></i> <span>Upload here</span>
+                            </a>
+                            <th:block th:if="${ownAlbum}">
+                                <button type="button" class="btn btn-link btn-sm p-0" data-bs-toggle="collapse"
+                                        th:data-bs-target="'#rename-' + ${shelf.key}" aria-expanded="false"
+                                        th:aria-controls="'rename-' + ${shelf.key}">
+                                    <i class="bi bi-pencil"></i> <span>Rename</span>
+                                </button>
+                                <form th:action="@{/music/albums/{id}/delete(id=${shelf.album.id})}" method="post"
+                                      class="d-inline"
+                                      th:attr="data-confirm='Delete the album “' + ${shelf.name} + '”? Its songs stay and go back to “Unsorted”.'"
+                                      onsubmit="return confirm(this.dataset.confirm);">
+                                    <button type="submit" class="btn btn-link btn-sm p-0 link-danger">
+                                        <i class="bi bi-trash"></i> <span>Delete</span>
                                     </button>
-                                    <form th:action="@{/music/{id}/delete(id=${song.id})}" method="post"
-                                          class="d-inline"
-                                          th:attr="data-confirm='Delete “' + ${song.title} + '”? Links with this song will just skip it.'"
-                                          onsubmit="return confirm(this.dataset.confirm);">
-                                        <button type="submit" class="btn btn-outline-danger btn-sm">
-                                            <i class="bi bi-trash"></i> Delete
-                                        </button>
-                                    </form>
-                                </th:block>
-                            </div>
-                            <form th:if="${mine}" th:id="'edit-' + ${song.id}" class="collapse mt-2"
-                                  th:action="@{/music/{id}/edit(id=${song.id})}" method="post">
-                                <div class="row g-2 align-items-end">
-                                    <div class="col-12 col-sm">
-                                        <label class="form-label small text-muted mb-1"
-                                               th:for="'title-' + ${song.id}">Title</label>
-                                        <input type="text" name="title" class="form-control form-control-sm"
-                                               maxlength="200" required
-                                               th:id="'title-' + ${song.id}" th:value="${song.title}"/>
-                                    </div>
-                                    <div class="col-7 col-sm-auto">
-                                        <label class="form-label small text-muted mb-1"
-                                               th:for="'date-' + ${song.id}">Date</label>
-                                        <input type="date" name="songDate" class="form-control form-control-sm"
-                                               required th:id="'date-' + ${song.id}" th:value="${song.songDate}"/>
-                                    </div>
-                                    <div class="col-5 col-sm-auto">
-                                        <button type="submit" class="btn btn-primary btn-sm w-100">Save</button>
-                                    </div>
-                                </div>
-                            </form>
+                                </form>
+                            </th:block>
                         </div>
                     </div>
-                </div>
-            </div>
+                    <form th:if="${ownAlbum}" th:id="'rename-' + ${shelf.key}" class="collapse mb-2"
+                          th:action="@{/music/albums/{id}/rename(id=${shelf.album.id})}" method="post">
+                        <div class="input-group input-group-sm">
+                            <input type="text" name="name" class="form-control" maxlength="100" required
+                                   autocomplete="off" th:value="${shelf.name}"
+                                   th:aria-label="'New name of “' + ${shelf.name} + '”'"/>
+                            <button type="submit" class="btn btn-primary">Save</button>
+                        </div>
+                    </form>
+
+                    <p th:if="${shelf.unsorted and albums.isEmpty()}" class="small text-muted mb-2">
+                        Songs without an album. Create an album with “New album” to sort them.</p>
+
+                    <div th:if="${shelf.songs.isEmpty()}" class="card shadow-sm">
+                        <div class="card-body text-center text-muted small py-4">
+                            No songs in this album yet. Upload songs here, or move songs in with “Move”.
+                        </div>
+                    </div>
+
+                    <div th:unless="${shelf.songs.isEmpty()}" class="list-group shadow-sm">
+                        <div th:each="song : ${shelf.songs}" class="list-group-item mu-song py-3"
+                             th:with="mine=${song.addedBy != null and song.addedBy.id == user.id}"
+                             th:id="'song-' + ${song.id}">
+                            <div class="d-flex gap-3 align-items-start">
+                                <input type="checkbox" class="form-check-input mu-pick flex-shrink-0"
+                                       th:id="'pick-' + ${song.id}"
+                                       th:attr="data-id=${song.id},data-title=${song.title}"
+                                       th:aria-label="'Add “' + ${song.title} + '” to the jukebox link'"/>
+                                <div class="flex-grow-1 min-w-0" style="min-width: 0;">
+                                    <div class="d-flex flex-wrap align-items-baseline column-gap-2">
+                                        <label class="fw-semibold mu-title" th:for="'pick-' + ${song.id}"
+                                               th:text="${song.title}">Song</label>
+                                        <code class="mu-id" th:text="'#' + ${song.id}">#1</code>
+                                    </div>
+                                    <div class="small text-muted mb-2">
+                                        <span th:text="${#temporals.format(song.songDate, 'd MMM yyyy')}">1 Dec 2026</span>
+                                        · <span th:text="${song.details}">MP3 · 4 MB</span>
+                                        · <span th:title="${song.lastPlayedAt != null} ? 'Last played in the jukebox on ' + ${#temporals.format(song.lastPlayedAt, 'd MMM yyyy, HH:mm')} : 'Not played in the jukebox yet'"
+                                                ><i class="bi bi-play-circle"></i>
+                                            <span th:text="${song.playCount == 1} ? 'played once' : 'played ' + ${song.playCount} + '×'">played 0×</span></span>
+                                        <span th:if="${song.addedBy != null}"
+                                              th:text="'· added by ' + ${song.addedBy.name}">· added by Anna</span>
+                                    </div>
+                                    <audio controls preload="metadata" th:src="@{/music/{id}/audio(id=${song.id})}"></audio>
+                                    <div class="d-flex flex-wrap gap-2 mt-2">
+                                        <a th:href="@{/music/{id}/download(id=${song.id})}"
+                                           class="btn btn-outline-secondary btn-sm">
+                                            <i class="bi bi-download"></i> Download
+                                        </a>
+                                        <div th:if="${!albums.isEmpty()}" class="dropdown"
+                                             th:with="otherAlbums=${albums.size() - (song.album != null ? 1 : 0)}">
+                                            <button type="button" class="btn btn-outline-secondary btn-sm dropdown-toggle"
+                                                    data-bs-toggle="dropdown" aria-expanded="false">
+                                                <i class="bi bi-folder-symlink"></i> Move
+                                            </button>
+                                            <form th:action="@{/music/{id}/move(id=${song.id})}" method="post"
+                                                  class="dropdown-menu">
+                                                <h6 class="dropdown-header">Move to</h6>
+                                                <button th:each="target : ${albums}"
+                                                        th:unless="${song.album != null and song.album.id == target.id}"
+                                                        type="submit" name="albumId" th:value="${target.id}"
+                                                        class="dropdown-item" th:title="${target.name}">
+                                                    <i class="bi bi-disc"></i> <span th:text="${target.name}">Album</span>
+                                                </button>
+                                                <th:block th:if="${song.album != null}">
+                                                    <hr th:if="${otherAlbums > 0}" class="dropdown-divider"/>
+                                                    <button type="submit" name="albumId" value="" class="dropdown-item">
+                                                        <i class="bi bi-inbox"></i> Unsorted
+                                                    </button>
+                                                </th:block>
+                                            </form>
+                                        </div>
+                                        <th:block th:if="${mine}">
+                                            <button type="button" class="btn btn-outline-secondary btn-sm"
+                                                    data-bs-toggle="collapse" th:data-bs-target="'#edit-' + ${song.id}"
+                                                    aria-expanded="false" th:aria-controls="'edit-' + ${song.id}">
+                                                <i class="bi bi-pencil"></i> Edit
+                                            </button>
+                                            <form th:action="@{/music/{id}/delete(id=${song.id})}" method="post"
+                                                  class="d-inline"
+                                                  th:attr="data-confirm='Delete “' + ${song.title} + '”? Links with this song will just skip it.'"
+                                                  onsubmit="return confirm(this.dataset.confirm);">
+                                                <button type="submit" class="btn btn-outline-danger btn-sm">
+                                                    <i class="bi bi-trash"></i> Delete
+                                                </button>
+                                            </form>
+                                        </th:block>
+                                    </div>
+                                    <form th:if="${mine}" th:id="'edit-' + ${song.id}" class="collapse mt-2"
+                                          th:action="@{/music/{id}/edit(id=${song.id})}" method="post">
+                                        <div class="row g-2 align-items-end">
+                                            <div class="col-12 col-sm">
+                                                <label class="form-label small text-muted mb-1"
+                                                       th:for="'title-' + ${song.id}">Title</label>
+                                                <input type="text" name="title" class="form-control form-control-sm"
+                                                       maxlength="200" required
+                                                       th:id="'title-' + ${song.id}" th:value="${song.title}"/>
+                                            </div>
+                                            <div class="col-7 col-sm-auto">
+                                                <label class="form-label small text-muted mb-1"
+                                                       th:for="'date-' + ${song.id}">Date</label>
+                                                <input type="date" name="songDate" class="form-control form-control-sm"
+                                                       required th:id="'date-' + ${song.id}" th:value="${song.songDate}"/>
+                                            </div>
+                                            <div class="col-5 col-sm-auto">
+                                                <button type="submit" class="btn btn-primary btn-sm w-100">Save</button>
+                                            </div>
+                                        </div>
+                                    </form>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+            </th:block>
         </div>
 
         <!-- ── Link generator (music-links.js) ───────────────────────────────── -->
@@ -274,6 +412,23 @@
                     <p class="small text-muted mt-3 mb-0">Plays are counted when someone listens to a song in
                         the jukebox for 30&nbsp;seconds (or to the end of a shorter one). Playing it on this page
                         doesn't count. <code>?music=off</code> closes the jukebox in a tab.</p>
+
+                    <!-- Sorting: the ticked songs into an album at once (music-links.js fills in the ids) -->
+                    <form th:if="${!albums.isEmpty()}" th:action="@{/music/move}" method="post" id="mu-move"
+                          class="border-top pt-3 mt-3">
+                        <label for="mu-move-album" class="form-label small fw-semibold mb-1">Move the ticked songs to</label>
+                        <input type="hidden" name="ids" id="mu-move-ids"/>
+                        <div class="input-group input-group-sm">
+                            <select id="mu-move-album" name="albumId" class="form-select">
+                                <option th:each="album : ${albums}" th:value="${album.id}"
+                                        th:text="${album.name}">Album</option>
+                                <option value="">Unsorted</option>
+                            </select>
+                            <button type="submit" class="btn btn-outline-primary" id="mu-move-button" disabled>
+                                <i class="bi bi-folder-symlink"></i> Move
+                            </button>
+                        </div>
+                    </form>
                 </div>
             </div>
         </div>

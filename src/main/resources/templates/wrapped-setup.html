@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8"/>
+    <link rel="icon" type="image/svg+xml" href="/images/favicon.svg"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1"/>
+    <title>Wrapped Setup – Yatta-Yam-Yam</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"/>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css"/>
+    <link rel="stylesheet" th:href="@{/css/style.css}"/>
+    <th:block th:replace="~{fragments/theme :: head}"></th:block>
+</head>
+<body>
+
+<nav class="navbar navbar-expand-lg navbar-dark sticky-top">
+    <div class="container">
+        <a class="navbar-brand fw-bold" th:href="@{/orders/dashboard}">Yatta-Yam-Yam</a>
+    </div>
+</nav>
+
+<!-- Hidden page (not linked anywhere, listed on /links): per year, when its Wrapped
+     opens and until when the hint shows on every page (WrappedSeasons). Without a
+     setting: 15 December to 31 January. -->
+<div class="container py-4" style="max-width: 760px;">
+    <div class="d-flex justify-content-between align-items-start gap-3 mb-3">
+        <div>
+            <h2 class="fw-bold mb-1"><i class="bi bi-gift"></i> Wrapped Setup</h2>
+            <p class="text-muted mb-0">
+                Usually a year's Wrapped opens on 15 December with the orders so far, and a small
+                hint on every page links to it until 31 January. Something big coming up, like a
+                Christmas party? Move the days here. It applies to everyone right away.
+            </p>
+        </div>
+        <div class="d-flex gap-2 flex-shrink-0">
+            <a th:href="@{/wrapped}" class="btn btn-outline-secondary btn-sm text-nowrap">
+                <i class="bi bi-gift"></i> Wrapped
+            </a>
+            <a th:href="@{/orders/dashboard}" class="btn btn-outline-secondary btn-sm text-nowrap">
+                <i class="bi bi-arrow-left"></i> Dashboard
+            </a>
+        </div>
+    </div>
+
+    <div th:if="${message != null}" class="alert alert-success py-2" role="status">
+        <i class="bi bi-check-circle"></i> <span th:text="${message}">Saved.</span>
+    </div>
+    <div th:if="${error != null}" class="alert alert-danger py-2" role="alert">
+        <i class="bi bi-exclamation-triangle"></i> <span th:text="${error}">Error</span>
+    </div>
+
+    <div th:each="y : ${years}" class="card shadow-sm mb-3" th:with="year=${y.season.year}">
+        <div class="card-header d-flex flex-wrap align-items-center gap-2">
+            <span class="fw-bold fs-5" th:text="'Wrapped ' + ${year}">Wrapped 2026</span>
+            <span th:if="${y.hintShowing}" class="badge bg-success">Open · hint showing</span>
+            <span th:if="${y.open and !y.hintShowing}" class="badge bg-secondary">Open</span>
+            <span th:unless="${y.open}" class="badge bg-warning text-dark">Not open yet</span>
+            <span th:if="${y.season.custom}" class="badge text-bg-light border">Own dates</span>
+        </div>
+        <div class="card-body">
+            <p class="mb-3" th:text="${y.status}">Wrapped 2026 opens in 7 days, on Monday, 21 December 2026.</p>
+
+            <form th:action="@{/wrapped/setup}" method="post" class="row g-3 align-items-start">
+                <input type="hidden" name="year" th:value="${year}"/>
+                <div class="col-sm-5">
+                    <label class="form-label fw-semibold" th:for="'start-' + ${year}">Opens on</label>
+                    <input type="date" class="form-control" name="start" required
+                           th:id="'start-' + ${year}" th:value="${y.season.start}"
+                           th:min="${y.earliestStart}" th:max="${y.latestStart}"/>
+                    <div class="form-text">From this day on, /wrapped shows the year, for good.</div>
+                </div>
+                <div class="col-sm-5">
+                    <label class="form-label fw-semibold" th:for="'end-' + ${year}">Hint until</label>
+                    <input type="date" class="form-control" name="end" required
+                           th:id="'end-' + ${year}" th:value="${y.season.end}"
+                           th:min="${y.earliestStart}" th:max="${y.latestEnd}"/>
+                    <div class="form-text">Up to and including this day, every page links to it.</div>
+                </div>
+                <div class="col-sm-2 d-grid">
+                    <label class="form-label d-none d-sm-block">&nbsp;</label>
+                    <button type="submit" class="btn btn-primary">Save</button>
+                </div>
+            </form>
+
+            <form th:if="${y.season.custom}" th:action="@{/wrapped/setup/reset}" method="post" class="mt-2">
+                <input type="hidden" name="year" th:value="${year}"/>
+                <button type="submit" class="btn btn-link btn-sm px-0"
+                        th:text="'Back to the usual ' + ${#temporals.format(y.season.defaultStart(),'d MMMM yyyy',en)} + ' – ' + ${#temporals.format(y.season.defaultEnd(),'d MMMM yyyy',en)}">
+                    Back to the usual 15 December 2026 – 31 January 2027
+                </button>
+            </form>
+            <div th:unless="${y.season.custom}" class="small text-muted mt-2">The usual days.</div>
+        </div>
+    </div>
+
+    <p class="small text-muted">
+        Want to see it before it opens? The <a th:href="@{/wrapped(preview='on')}">preview</a> shows
+        Wrapped as if it had already opened, only for you, until the browser session ends.
+    </p>
+</div>
+
+</body>
+</html>
