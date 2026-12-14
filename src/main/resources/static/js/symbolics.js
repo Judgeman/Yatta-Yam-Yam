@@ -1221,6 +1221,7 @@
     function back() {
         if (window.history.length <= 1) {
             print('NOWHERE TO GO BACK TO.', 'warn');
+            home();
             return;
         }
         print('GOING BACK...', 'ok');
