@@ -32,6 +32,9 @@ import java.util.stream.Collectors;
  *
  * The hall of fame names who spent the most and who ate the most broilers and fries
  * (see DishGroup), for everyone and per location.
+ *
+ * When a year's review is offered (by default from 15 December, adjustable per year
+ * on /wrapped/setup): see WrappedSeasons.
  */
 @Service
 @Transactional(readOnly = true)
@@ -51,59 +54,26 @@ public class WrappedService {
         this.thanksRepo = thanksRepo;
     }
 
-    // ── Season ────────────────────────────────────────────────────────────────
-    // A year's review opens before Christmas: Wrapped 2026 from
-    // 15 December 2026 on, with the orders so far. It stays through January,
-    // when its figures are final. The season is 15 December to 31 January.
-
-    /** Day in December from which the running year's review is offered. */
-    static final int SEASON_START_DAY = 15;
-
-    /** The day the review of this year opens: 15 December of that year. */
-    public static LocalDate seasonStart(int year) {
-        return LocalDate.of(year, 12, SEASON_START_DAY);
-    }
-
-    /** The newest year with a review: the running one from 15 December, else the past one. */
-    public static int defaultYear(LocalDate today) {
-        return today.isBefore(seasonStart(today.getYear())) ? today.getYear() - 1 : today.getYear();
-    }
-
-    /** Whether the review of this year may be shown: years that are over, the running one from 15 December. */
-    public static boolean isAvailable(int year, LocalDate today) {
-        return year <= defaultYear(today);
-    }
-
-    /** Whether the year is not over yet (its review shows the orders so far). */
-    public static boolean isRunning(int year, LocalDate today) {
-        return year >= today.getYear();
-    }
-
-    /** 15 December to 31 January: every page shows a small hint at the bottom right linking to the review. */
-    public static boolean isSeason(LocalDate today) {
-        return today.getMonthValue() == 1 || !today.isBefore(seasonStart(today.getYear()));
-    }
-
     /** Whether the year has at least one closed or archived order. */
     public boolean hasOrders(int year) {
         return orderRepo.existsByOrderDateBetweenAndStatusIn(
                 LocalDate.of(year, 1, 1), LocalDate.of(year, 12, 31), COMPLETED);
     }
 
-    /** Years with a review (see isAvailable) and at least one closed or archived order, newest first. */
-    public List<Integer> getYearsWithOrders(LocalDate today) {
+    /** Years whose review has opened (see WrappedSeasons.isAvailable) and that have at least one closed or archived order, newest first. */
+    public List<Integer> getYearsWithOrders(WrappedSeasons seasons, LocalDate today) {
         return orderRepo.findOrderDatesByStatusIn(COMPLETED).stream()
                 .map(LocalDate::getYear)
-                .filter(year -> isAvailable(year, today))
                 .distinct()
+                .filter(year -> seasons.isAvailable(year, today))
                 .sorted(Comparator.reverseOrder())
                 .collect(Collectors.toList());
     }
 
     /** One card per year with a review and orders for the overview on /wrapped, newest first. */
-    public List<YearSummary> getYearSummaries(AppUser user, LocalDate today) {
+    public List<YearSummary> getYearSummaries(AppUser user, WrappedSeasons seasons, LocalDate today) {
         List<YearSummary> summaries = new ArrayList<>();
-        for (int year : getYearsWithOrders(today)) {
+        for (int year : getYearsWithOrders(seasons, today)) {
             Wrapped wrapped = build(year, user);
             if (wrapped.overall.isEmpty()) continue;
             summaries.add(new YearSummary(year, wrapped.overall, wrapped.me));
