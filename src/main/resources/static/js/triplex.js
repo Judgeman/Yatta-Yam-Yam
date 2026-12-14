@@ -5,8 +5,8 @@
  *   - a stunt rider in a fur-collared coat jumps across the upper half on a motorbike,
  *     flames from the exhaust, and throws a backflip now and then (twice as likely),
  *   - a black muscle car with flames on its flanks rumbles along the bottom edge,
- *   - a glass of "Diesel" (cola and beer) on the rocks dances by in sunglasses:
- *     "No colleagues. Only family." (Vin Diesel),
+ *   - a jerry can of diesel dances by in sunglasses: "No colleagues. Only family."
+ *     (Vin Diesel),
  *   - an ice cube in sunglasses and a gold chain hops by: "Today was a good day."
  *     (Ice Cube),
  *   - a clapperboard ("LUNCH, TAKE XXX") peeks in from an edge and claps,
@@ -41,7 +41,7 @@
                 speed: 0.3, minMs: 3500, maxMs: 7000
             },
             {
-                name: 'diesel', weight: 1, motion: 'walk', svg: dieselSvg, inner: 'yy-v-dance',
+                name: 'jerry-can', weight: 1, motion: 'walk', svg: jerryCanSvg, inner: 'yy-v-dance',
                 size: function (vw, vh) {
                     var h = clamp(vh * 0.22, 120, 170);
                     return [h * 120 / 172, h];
@@ -174,40 +174,43 @@
             + wheel(54, 62, 16, '#c9ced3') + wheel(192, 63, 14, '#c9ced3'));
     }
 
-    // A glass of Diesel (cola and beer) on the rocks in sunglasses, with a lime and a
-    // straw: "No colleagues. Only family."; 120 x 172 box
-    function dieselSvg() {
+    // A jerry can of diesel in sunglasses, the X pressed into its side, three handles on
+    // top, a drop at the spout: "No colleagues. Only family."; 120 x 172 box
+    function jerryCanSvg() {
+        var CAN = '#f5c518';
+        var EDGE = '#a37e00';
+        var RIB = '#dcae0c';
         return svg('0 0 120 172', ''
-            + bubble(120, 34, 66, 'No colleagues.', 'Only family.')
+            + bubble(120, 34, 50, 'No colleagues.', 'Only family.')
             // legs and arms
-            + '<g class="yy-v-leg-l" style="transform-origin:48px 150px"><path d="M48 148 L44 164" stroke="' + GUN + '" stroke-width="4" stroke-linecap="round"/>'
-            + '<ellipse cx="40" cy="166" rx="8" ry="4" fill="' + ORANGE + '"/></g>'
-            + '<g class="yy-v-leg-r" style="transform-origin:72px 150px"><path d="M72 148 L76 164" stroke="' + GUN + '" stroke-width="4" stroke-linecap="round"/>'
-            + '<ellipse cx="80" cy="166" rx="8" ry="4" fill="' + ORANGE + '"/></g>'
-            + '<g class="yy-v-arm-l" style="transform-origin:30px 102px"><path d="M30 102 L12 86" stroke="' + GUN + '" stroke-width="4" stroke-linecap="round"/>'
-            + '<circle cx="11" cy="85" r="5" fill="#fff" stroke="' + GUN + '" stroke-width="1.5"/></g>'
-            + '<g class="yy-v-arm-r" style="transform-origin:90px 102px"><path d="M90 102 L108 86" stroke="' + GUN + '" stroke-width="4" stroke-linecap="round"/>'
-            + '<circle cx="109" cy="85" r="5" fill="#fff" stroke="' + GUN + '" stroke-width="1.5"/></g>'
-            // straw behind the glass
-            + '<path d="M80 40 L64 120" stroke="' + ORANGE + '" stroke-width="4.5" stroke-linecap="round"/>'
-            + '<path d="M80 40 L64 120" stroke="#fff" stroke-width="4.5" stroke-dasharray="4 6" stroke-linecap="butt"/>'
-            // the drink: foam, cola-beer, ice cubes, bubbles
-            + '<path d="M29.4 62 L90.6 62 L87.5 144 Q87 150 81 150 L39 150 Q33 150 32.5 144 Z" fill="#6b3410"/>'
-            + '<path d="M29 56 L91 56 L90.6 66 Q60 70 29.4 66 Z" fill="#f3e2c3"/>'
-            + '<rect x="36" y="58" width="18" height="18" rx="3" fill="#dff4ff" stroke="#a5d8ff" stroke-width="1.2" opacity=".9" transform="rotate(-12 45 67)"/>'
-            + '<rect x="62" y="62" width="16" height="16" rx="3" fill="#dff4ff" stroke="#a5d8ff" stroke-width="1.2" opacity=".85" transform="rotate(10 70 70)"/>'
-            + '<circle class="yy-v-sparkle" style="transform-origin:42px 132px" cx="42" cy="132" r="2" fill="#f3e2c3"/>'
-            + '<circle class="yy-v-sparkle" style="transform-origin:78px 124px;animation-delay:-.4s" cx="78" cy="124" r="1.6" fill="#f3e2c3"/>'
-            + '<circle class="yy-v-sparkle" style="transform-origin:58px 138px;animation-delay:-.2s" cx="58" cy="138" r="1.4" fill="#f3e2c3"/>'
-            // face
-            + shades(60, 96, 17)
-            + '<path d="M48 112 Q60 120 72 112" stroke="#f3e2c3" stroke-width="2.5" fill="none" stroke-linecap="round"/>'
-            // glass and the lime on its rim
-            + '<path d="M27 46 L93 46 L88 146 Q87.5 152 81 152 L39 152 Q32.5 152 32 146 Z" fill="#fff" fill-opacity=".14" stroke="#b9c4cc" stroke-width="2.4" stroke-linejoin="round"/>'
-            + '<path d="M33 54 L36 140" stroke="#fff" stroke-width="2.5" stroke-linecap="round" opacity=".55"/>'
-            + '<path d="M84 46 A13 13 0 0 1 108 46 Z" fill="#5c940d"/>'
-            + '<path d="M86.5 46 A10.5 10.5 0 0 1 105.5 46 Z" fill="#d8f5a2"/>'
-            + '<path d="M96 46 L96 37 M96 46 L89.5 40 M96 46 L102.5 40" stroke="#a9e34b" stroke-width="1"/>');
+            + '<g class="yy-v-leg-l" style="transform-origin:46px 150px"><path d="M46 148 L42 164" stroke="' + GUN + '" stroke-width="4" stroke-linecap="round"/>'
+            + '<ellipse cx="38" cy="166" rx="8" ry="4" fill="' + ORANGE + '"/></g>'
+            + '<g class="yy-v-leg-r" style="transform-origin:74px 150px"><path d="M74 148 L78 164" stroke="' + GUN + '" stroke-width="4" stroke-linecap="round"/>'
+            + '<ellipse cx="82" cy="166" rx="8" ry="4" fill="' + ORANGE + '"/></g>'
+            // three handles bridged across the top, the spout with its cap at the front corner
+            + '<rect x="30" y="44" width="44" height="8" rx="3.5" fill="' + CAN + '" stroke="' + EDGE + '" stroke-width="2"/>'
+            + '<rect x="32" y="48" width="6" height="12" fill="' + CAN + '" stroke="' + EDGE + '" stroke-width="2"/>'
+            + '<rect x="49" y="48" width="6" height="12" fill="' + CAN + '" stroke="' + EDGE + '" stroke-width="2"/>'
+            + '<rect x="66" y="48" width="6" height="12" fill="' + CAN + '" stroke="' + EDGE + '" stroke-width="2"/>'
+            + '<path d="M80 58 L84 46 L94 48 L92 60 Z" fill="' + EDGE + '"/>'
+            + '<rect x="81" y="39" width="15" height="9" rx="2" fill="' + GUN + '" transform="rotate(12 88 43)"/>'
+            + '<path class="yy-v-sparkle" style="transform-origin:99px 54px" d="M99 49 Q102.5 54 99 56.5 Q95.5 54 99 49 Z" fill="' + CAN + '" stroke="' + EDGE + '" stroke-width=".8"/>'
+            // the can, with the X pressed into its side
+            + '<rect x="24" y="56" width="72" height="94" rx="9" fill="' + CAN + '" stroke="' + EDGE + '" stroke-width="2.4"/>'
+            + '<rect x="31" y="63" width="58" height="80" rx="5" fill="none" stroke="' + RIB + '" stroke-width="2.5"/>'
+            + '<path d="M33 65 L87 141 M87 65 L33 141" stroke="' + RIB + '" stroke-width="7" stroke-linecap="round"/>'
+            + '<path d="M34 64 L88 140 M86 64 L32 140" stroke="#ffe680" stroke-width="1.6" stroke-linecap="round" opacity=".8"/>'
+            + '<path d="M28 66 L28 92" stroke="#fff" stroke-width="2.5" stroke-linecap="round" opacity=".6"/>'
+            // arms in front of the can
+            + '<g class="yy-v-arm-l" style="transform-origin:25px 102px"><path d="M25 102 L11 116" stroke="' + GUN + '" stroke-width="4" stroke-linecap="round"/>'
+            + '<circle cx="10" cy="117" r="5" fill="#fff" stroke="' + GUN + '" stroke-width="1.5"/></g>'
+            + '<g class="yy-v-arm-r" style="transform-origin:95px 102px"><path d="M95 102 L109 116" stroke="' + GUN + '" stroke-width="4" stroke-linecap="round"/>'
+            + '<circle cx="110" cy="117" r="5" fill="#fff" stroke="' + GUN + '" stroke-width="1.5"/></g>'
+            // face, and the label
+            + shades(60, 86, 17)
+            + '<path d="M49 101 Q60 108 71 101" stroke="' + GUN + '" stroke-width="2.6" fill="none" stroke-linecap="round"/>'
+            + '<rect x="35" y="114" width="50" height="17" rx="2.5" fill="' + INK + '"/>'
+            + '<text x="60" y="127" text-anchor="middle" font-family="Impact, Arial Black, Arial, sans-serif" font-weight="900" font-size="12.5" letter-spacing="1" fill="' + CAN + '">DIESEL</text>');
     }
 
     // An ice cube in sunglasses and a gold chain: "Today was a good day."; 120 x 150 box
@@ -219,10 +222,10 @@
             + '<ellipse cx="36" cy="141" rx="8" ry="4" fill="#fff" stroke="' + GUN + '" stroke-width="1.5"/></g>'
             + '<g class="yy-v-leg-r" style="transform-origin:68px 120px"><path d="M68 118 L72 138" stroke="' + GUN + '" stroke-width="4" stroke-linecap="round"/>'
             + '<ellipse cx="76" cy="141" rx="8" ry="4" fill="#fff" stroke="' + GUN + '" stroke-width="1.5"/></g>'
-            + '<g class="yy-v-arm-l" style="transform-origin:22px 90px"><path d="M22 90 L6 74" stroke="' + GUN + '" stroke-width="4" stroke-linecap="round"/>'
-            + '<circle cx="5" cy="73" r="5" fill="#fff" stroke="' + GUN + '" stroke-width="1.5"/></g>'
-            + '<g class="yy-v-arm-r" style="transform-origin:96px 88px"><path d="M96 88 L112 72" stroke="' + GUN + '" stroke-width="4" stroke-linecap="round"/>'
-            + '<circle cx="113" cy="71" r="5" fill="#fff" stroke="' + GUN + '" stroke-width="1.5"/></g>'
+            + '<g class="yy-v-arm-l" style="transform-origin:23px 90px"><path d="M23 90 L9 104" stroke="' + GUN + '" stroke-width="4" stroke-linecap="round"/>'
+            + '<circle cx="8" cy="105" r="5" fill="#fff" stroke="' + GUN + '" stroke-width="1.5"/></g>'
+            + '<g class="yy-v-arm-r" style="transform-origin:99px 88px"><path d="M99 88 L113 102" stroke="' + GUN + '" stroke-width="4" stroke-linecap="round"/>'
+            + '<circle cx="114" cy="103" r="5" fill="#fff" stroke="' + GUN + '" stroke-width="1.5"/></g>'
             // the cube: top, side, front
             + '<path d="M22 56 L36 44 L100 44 L86 56 Z" fill="#f2fbff" stroke="#6cb8de" stroke-width="2" stroke-linejoin="round"/>'
             + '<path d="M86 56 L100 44 L100 104 L86 118 Z" fill="#b5e2f7" stroke="#6cb8de" stroke-width="2" stroke-linejoin="round"/>'

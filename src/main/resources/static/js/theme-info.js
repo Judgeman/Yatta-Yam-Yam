@@ -132,11 +132,10 @@
             text: 'X for extra cheese, X for extra sauce, X for XXL. In 2002 an agent in a fur coat outran an '
                 + 'avalanche on a snowboard, and when the mission came round again, the new man came straight outta '
                 + 'Compton \u2013 the one who once told us that today was a good day. Today the mission is lunch: no '
-                + 'briefing, no safety net, ordered a quarter mile at a time. Pour yourself a Diesel on the rocks '
-                + '(cola, beer and plenty of ice \u2013 you know who we mean), check your order before you wreck your '
-                + 'order, and remember the one rule of every crew: nobody orders alone. This isn\u2019t lunch. '
-                + 'It\u2019s family.',
-            tip: 'A stunt rider, a muscle car, a Diesel on the rocks and a very cool ice cube drop by now and then. '
+                + 'briefing, no safety net, ordered a quarter mile at a time. Fill up with a full can of diesel '
+                + '(you know who we mean), keep it ice cold, check your order before you wreck your order, and '
+                + 'remember the one rule of every crew: nobody orders alone. This isn\u2019t lunch. It\u2019s family.',
+            tip: 'A stunt rider, a muscle car, a dancing can of diesel and a very cool ice cube drop by now and then. '
                 + 'Type \u201Cxxx\u201D to call them.'
         },
         mario: {

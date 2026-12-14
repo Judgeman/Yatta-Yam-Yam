@@ -66,10 +66,11 @@
  *      Styles: css/pokemon.css.
  *    - Triple-X (?theme=triplex, "Triple-X: Extreme Lunch"): a nod to the xXx action
  *      films as our own artwork, nothing from the films; the stars only as allusions
- *      (a Diesel on the rocks, ice cubes, "today was a good day"). Gunmetal menu bar with
- *      caution tape, stencilled-X avatars, falling ice cubes and lime slices, a stunt yard
- *      along the bottom edge. Visitors: a stunt rider, a muscle car, a Diesel on the
- *      rocks, a cool ice cube, a clapperboard, a triple burger (js/triplex.js).
+ *      (a can of diesel, ice cubes, "today was a good day"). A giant pulsing XXX behind
+ *      everything, gunmetal menu bar with caution tape, stencilled-X avatars, falling ice
+ *      cubes and drops of diesel, a stunt yard along the bottom edge. Visitors: a stunt
+ *      rider, a muscle car, a jerry can of diesel, a cool ice cube, a clapperboard, a
+ *      triple burger (js/triplex.js).
  *      Styles: css/triplex.css.
  *    - Money (?theme=money, "Payday"): money-green menu bar with a banknote guilloche and
  *      gold coins on a chain, gold-coin avatars, falling coins and banknotes, stacks of
