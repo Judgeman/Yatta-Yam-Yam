@@ -1,6 +1,6 @@
 /*
  * Seasonal visitors (built and moved by visitors.js, drawn by christmas.js,
- * easter.js, halloween.js, muertos.js, garlic.js, pizza.js, pelmeni.js, pasta.js, gta.js, pokemon.js, mario.js and money.js): the stage, the actors
+ * easter.js, halloween.js, muertos.js, garlic.js, pizza.js, pelmeni.js, pasta.js, gta.js, pokemon.js, triplex.js, mario.js and money.js): the stage, the actors
  * and the animations of their arms, legs, ears and wings. The stage only shows while
  * a seasonal look is on.
  */
@@ -19,6 +19,7 @@ html[data-yy-theme="pelmeni"] .yy-visitors,
 html[data-yy-theme="pasta"] .yy-visitors,
 html[data-yy-theme="gta"] .yy-visitors,
 html[data-yy-theme="pokemon"] .yy-visitors,
+html[data-yy-theme="triplex"] .yy-visitors,
 html[data-yy-theme="mario"] .yy-visitors,
 html[data-yy-theme="money"] .yy-visitors {
     display: block;
@@ -290,6 +291,52 @@ html[data-yy-theme="money"] .yy-visitors {
 @keyframes yy-v-siren {
     0%  { opacity: 1; }
     50% { opacity: 0.15; }
+}
+
+/* ── Triple-X ── */
+
+/* The stunt rider throws a backflip now and then */
+.yy-v-backflip {
+    animation: yy-v-backflip 3.4s ease-in-out infinite;
+}
+
+@keyframes yy-v-backflip {
+    0%, 55%   { transform: rotate(0deg); }
+    85%, 100% { transform: rotate(-360deg); }
+}
+
+/* The flame from the exhaust flickers */
+.yy-v-flame {
+    animation: yy-v-flame 0.12s ease-in-out infinite alternate;
+}
+
+@keyframes yy-v-flame {
+    from { transform: scale(1, 1); opacity: 1; }
+    to   { transform: scale(1.3, 0.8); opacity: 0.85; }
+}
+
+/* Exhaust puffs grow, drift back and fade */
+.yy-v-puff {
+    transform-box: fill-box;
+    transform-origin: 50% 50%;
+    animation: yy-v-puff 0.6s ease-out infinite;
+}
+
+@keyframes yy-v-puff {
+    from { transform: translate(0, 0) scale(0.5); opacity: 0.9; }
+    to   { transform: translate(-16px, -6px) scale(1.6); opacity: 0; }
+}
+
+/* The clapperboard claps */
+.yy-v-clap {
+    animation: yy-v-clap 0.7s ease-in infinite;
+}
+
+@keyframes yy-v-clap {
+    0%, 30%  { transform: rotate(-26deg); }
+    55%      { transform: rotate(0deg); }
+    75%      { transform: rotate(-8deg); }
+    100%     { transform: rotate(-26deg); }
 }
 
 /* No visitors for people who asked their system for less motion (visitors.js does not

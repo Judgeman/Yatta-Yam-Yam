@@ -64,6 +64,13 @@
  *      games. Handheld-screen greens, cartridges on a link cable, tall grass along the
  *      bottom edge. Visitors: made-up pixel lunch monsters (js/pokemon.js).
  *      Styles: css/pokemon.css.
+ *    - Triple-X (?theme=triplex, "Triple-X: Extreme Lunch"): a nod to the xXx action
+ *      films as our own artwork, nothing from the films; the stars only as allusions
+ *      (a Diesel on the rocks, ice cubes, "today was a good day"). Gunmetal menu bar with
+ *      caution tape, stencilled-X avatars, falling ice cubes and lime slices, a stunt yard
+ *      along the bottom edge. Visitors: a stunt rider, a muscle car, a Diesel on the
+ *      rocks, a cool ice cube, a clapperboard, a triple burger (js/triplex.js).
+ *      Styles: css/triplex.css.
  *    - Money (?theme=money, "Payday"): money-green menu bar with a banknote guilloche and
  *      gold coins on a chain, gold-coin avatars, falling coins and banknotes, stacks of
  *      coins, bundles of notes and gold bars along the bottom edge. Visitors: winged
@@ -108,10 +115,11 @@
     var PASTA = 'pasta';
     var GTA = 'gta';
     var POKEMON = 'pokemon';
+    var TRIPLEX = 'triplex';
     var MARIO = 'mario';
     var MONEY = 'money';
     var SEASONS = [XMAS, EASTER, HALLOWEEN, MUERTOS, GARLIC, PIZZA, MARIO];
-    var LINK_ONLY = [PELMENI, PASTA, GTA, POKEMON, MONEY]; // no season: only ever shown as a preview
+    var LINK_ONLY = [PELMENI, PASTA, GTA, POKEMON, TRIPLEX, MONEY]; // no season: only ever shown as a preview
     var PREVIEWABLE = SEASONS.concat(LINK_ONLY);
     var URL_PARAM = 'theme';
     var URL_OFF = 'default';
