@@ -1684,7 +1684,8 @@ html[data-yy-theme="symbolics"] .yy-towel-title {
     top: 50%;
     color: var(--neo-yellow);
     font-family: var(--neo-display);
-    font-size: clamp(56px, 16vw, 220px);
+    /* By width and height: on a portrait screen 16vw alone filled the whole width at scale(1.2) */
+    font-size: clamp(40px, min(13vw, 20vh), 220px);
     font-weight: 900;
     line-height: 0.9;
     letter-spacing: 0.03em;
@@ -1697,7 +1698,7 @@ html[data-yy-theme="symbolics"] .yy-towel-title {
 @supports (-webkit-text-stroke: 1px #000) {
     html[data-yy-theme="symbolics"] .yy-towel-title {
         color: #000;
-        -webkit-text-stroke: clamp(2px, 0.45vw, 5px) var(--neo-yellow);
+        -webkit-text-stroke: clamp(2px, 0.025em, 5px) var(--neo-yellow);
     }
 }
 
@@ -1705,7 +1706,9 @@ html[data-yy-theme="symbolics"] .yy-towel-crawl {
     position: absolute;
     inset: 0;
     overflow: hidden;
-    perspective: 400px;
+    /* The vanishing point sits at 20% of the height: on taller screens the perspective grows with
+       it (37vh = 400px at 1080px), or the letters near the bottom are stretched */
+    perspective: max(400px, 37vh);
     perspective-origin: 50% 20%;
     -webkit-mask-image: linear-gradient(to bottom, transparent 0%, transparent 6%, #000 42%);
     mask-image: linear-gradient(to bottom, transparent 0%, transparent 6%, #000 42%);
@@ -1784,6 +1787,7 @@ html[data-yy-theme="symbolics"] .yy-towel-shout {
     color: var(--neo-yellow);
     font-family: var(--neo-display);
     font-size: clamp(22px, 4.6vw, 72px);
+    line-height: 1.1; /* its own height: on a phone it wraps below Paul */
     white-space: nowrap;
     text-shadow: 0 0 18px rgba(var(--neo-yellow-rgb), 0.7);
     animation: yy-towel-shake 0.1s steps(2) infinite;
@@ -1831,9 +1835,11 @@ html[data-yy-theme="symbolics"] .yy-towel-banner {
     padding: 0 12px;
     color: var(--neo-yellow);
     font-family: var(--neo-display);
-    font-size: clamp(20px, 4.4vw, 54px);
+    font-size: clamp(20px, 3.6vw, 54px); /* the longest banner, pulsing, still fits a portrait screen */
+    line-height: 1.15; /* not the screen's 20px: on a phone the banner takes two lines */
     text-align: center;
     text-shadow: 0 0 16px rgba(var(--neo-yellow-rgb), 0.7);
+    transform-origin: 50% 0; /* the pulse grows down, away from the chapter */
     animation: yy-towel-pulse 0.64s ease-in-out infinite alternate;
 }
 
@@ -1907,6 +1913,7 @@ html[data-yy-theme="symbolics"] .yy-towel-end-big {
     color: var(--neo-yellow);
     font-family: var(--neo-display);
     font-size: clamp(22px, 4.6vw, 56px);
+    line-height: 1.2; /* not the screen's 20px: on a portrait screen it takes two lines */
     text-shadow: 0 0 16px rgba(var(--neo-yellow-rgb), 0.6);
 }
 
@@ -1987,7 +1994,7 @@ html[data-yy-theme="symbolics"] .yy-towel-page .yy-towel-crawl-text {
 
 @keyframes yy-towel-walk {
     from { left: -12%; }
-    to   { left: 64%; }
+    to   { left: min(64%, calc(98% - 26ch)); } /* stop in front of the sign (14ch) on narrow screens */
 }
 
 @keyframes yy-towel-shake {
