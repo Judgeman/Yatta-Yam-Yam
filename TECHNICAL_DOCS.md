@@ -1,6 +1,6 @@
 # Yatta-Yam-Yam – Technische Dokumentation
 
-**Version:** 1.16.0  
+**Version:** 1.17.0  
 **Stand:** Dezember 2026
 
 ---
@@ -48,9 +48,10 @@ Yatta-Yam-Yam ist eine interne Web-App zur kollektiven Essensbestellung. Nutzer 
 - Rotes Badge mit dem offenen Betrag neben dem eigenen Namen in der Menüleiste
 - Dark Mode, der der Einstellung des Betriebssystems folgt
 - Saisonale Looks mit gelegentlichen Besuchern: Pizza (6.–12. Februar), Ostern (zwei Wochen vor Ostern bis Ostermontag), Knoblauch (19. April und 6. Oktober), Halloween (18.–31. Oktober), Día de los Muertos (1.–7. November), Weihnachten (Montag nach Totensonntag bis 26. Dezember)
-- Jahresrückblick „Wrapped“ mit Statistik pro Standort und pro Person (`/wrapped`)
+- Jahresrückblick „Wrapped“ mit Statistik pro Standort und pro Person und einer Ruhmeshalle (wer am meisten ausgab, die meisten Broiler, die meisten Pommes; insgesamt, in Kassel und in Frankfurt) (`/wrapped`)
+- Bestenliste auf einer versteckten Seite (`/leaderboard`): filtern nach Zeitraum, Standort, Restaurants und Gerichten, sortieren nach Ausgaben, Gerichten, Bestellungen, Ø pro Bestellung oder Trinkgeld; Siegertreppchen für die Top 3, Balkendiagramm und Tabelle; teilbar als Link, Export als Excel, CSV und JSON
 - Jukebox: Songs, die auf einer versteckten Seite hochgeladen werden, laufen in einem kleinen Player unten rechts, den ein Link (`?music=1,2,3`) auf jeder Seite öffnet; zählt, wie oft jeder Song lief. Die Songs sind in Alben gruppiert, die von Hand angelegt werden; Songs ohne Album stehen unter „Unsorted“ (unsortiert)
-- Kleine Momente: „Say thanks“ an Ersteller und wer das Geld ausgelegt hat, „The usual?“ (das übliche Gericht mit einem Klick), Meilensteine (1., 10., 25., 50. … Bestellung), ein Jahrestag auf dem Dashboard und eine kleine Feier, wenn alle zurückgezahlt haben; in Wrapped der Mittagspartner und ein Dankeschön an alle, die das Geld ausgelegt haben
+- Kleine Momente: „Say thanks“ an Ersteller, wer telefoniert und wer das Geld ausgelegt hat, „The usual?“ (das übliche Gericht mit einem Klick), Meilensteine (1., 10., 25., 50. … Bestellung), ein Jahrestag auf dem Dashboard und eine kleine Feier, wenn alle zurückgezahlt haben; in Wrapped der Mittagspartner und ein Dankeschön an alle, die das Geld ausgelegt haben
 
 ---
 
@@ -134,6 +135,8 @@ ItemList ──── n:1 ──► Restaurant   (ein Restaurant kann mehrere Li
 Song ──── n:1 ──► AppUser   (addedBy: wer ihn hochgeladen hat; Songs für die Jukebox)
 
 Song ──── n:1 ──► SongAlbum ──── n:1 ──► AppUser   (Album optional: ohne steht der Song unter „Unsorted“; createdBy: wer das Album angelegt hat)
+
+WrappedSeason   (für sich: wann Wrapped eines Jahres öffnet und bis wann der Hinweis erscheint)
 ```
 
 ### AppUser
@@ -161,7 +164,8 @@ Song ──── n:1 ──► SongAlbum ──── n:1 ──► AppUser   (
 | `tipAmount`        | BigDecimal       | Gesamttrinkgeld (wird gleichmäßig aufgeteilt)        |
 | `paypalLink`       | String           | PayPal.me-Link des Erstellers                        |
 | `weroLink`         | String           | Wero-Link des Erstellers                             |
-| `orderedByContact` | String           | Name der Person, die telefonisch bestellt hat        |
+| `orderedByContact` | String           | Kontaktname, den der Anrufer beim „Mark as Ordered“ angibt; steht im Hinweis „Order already placed!“, solange die Bestellung ORDERED ist. Reopen leert ihn |
+| `caller`           | AppUser (FK)     | Wer telefonisch bestellt hat: der Nutzer, der „Mark as Ordered“ bestätigt hat (Spalte `caller_id`). Steht ab dem Bestellen im Kopf der Bestellseite („Called in by …“) und wird mitbedankt (siehe [Danke sagen](#danke-sagen)). Reopen behält ihn, erneutes „Mark as Ordered“ ersetzt ihn. Bestellungen von davor bekommen ihn einmalig aus `orderedByContact` (siehe *Als bestellt markieren*). `null` bei Kostenaufteilungen und wo der Kontaktname keinem Nutzer gehört |
 | `paidByName`       | String           | Name der Person, die das Geld ausgelegt hat (beim Anlegen, Schließen und Bearbeiten angebbar, per Knopf "I'm paying" mit dem eigenen Namen vorbelegbar) |
 | `orderType`        | OrderType        | ITEMS (Artikelauswahl aus Menüliste) oder SPLIT (Kostenaufteilung); `null` bei Altbestand = ITEMS |
 | `splitTotal`       | BigDecimal       | Nur SPLIT: Gesamtbetrag, der auf alle Teilnehmer aufgeteilt wird. Beim Anlegen optional, zum Schließen Pflicht |
@@ -347,7 +351,7 @@ Eine Änderung des Zahlungsstatus einer Teilnahme, für die versteckte Seite [Le
 
 ### OrderThanks
 
-Ein Danke für eine Bestellung (Tabelle `order_thanks`, eindeutig pro `order_id` und `user_id`), siehe [Danke sagen](#danke-sagen). Wem es gilt, wird nicht gespeichert, sondern aus der Bestellung abgeleitet (`ThanksService.recipientsOf`: der Ersteller und, falls jemand anderes, der Empfänger nach `OrderService.getPayee`). Ändert sich „Paid by“, gilt es also dem neuen Empfänger.
+Ein Danke für eine Bestellung (Tabelle `order_thanks`, eindeutig pro `order_id` und `user_id`), siehe [Danke sagen](#danke-sagen). Wem es gilt, wird nicht gespeichert, sondern aus der Bestellung abgeleitet (`ThanksService.recipientsOf`: der Ersteller, der Anrufer `FoodOrder.caller` und der Empfänger nach `OrderService.getPayee`, jeder nur einmal). Ändert sich „Paid by“ oder ruft jemand anderes an, gilt es also den neuen.
 
 | Feld        | Typ            | Beschreibung                          |
 |-------------|----------------|---------------------------------------|
@@ -385,6 +389,16 @@ Ein Album auf der versteckten Seite `/music` (Tabelle `song_album`), von Hand an
 | `name`      | String        | Höchstens 100 Zeichen, eindeutig (Groß-/Kleinschreibung und Leerzeichen egal); „Unsorted“ ist für die Songs ohne Album vergeben |
 | `createdAt` | LocalDateTime | Wann es angelegt wurde                                               |
 | `createdBy` | AppUser       | Wer es angelegt hat; nur diese Person darf es umbenennen oder löschen |
+
+### WrappedSeason
+
+Wann der Jahresrückblick eines Jahres abweichend vom Üblichen (15. Dezember bis 31. Januar) angeboten wird (Tabelle `wrapped_season`, eine Zeile pro Jahr), gesetzt auf der versteckten Seite `/wrapped/setup`, siehe [Zeitraum pro Jahr](#jahresrückblick-wrapped). Jahre ohne Zeile folgen dem Standard.
+
+| Feld         | Typ          | Beschreibung                                                             |
+|--------------|--------------|--------------------------------------------------------------------------|
+| `reviewYear` | Integer (PK) | Das Jahr des Rückblicks (Spalte `review_year`; `year` ist in H2 ein Schlüsselwort) |
+| `startDate`  | LocalDate    | Ab diesem Tag gibt es den Rückblick des Jahres (zwischen 1. November des Jahres und 31. März des Folgejahres) |
+| `endDate`    | LocalDate    | Bis einschließlich diesem Tag zeigt jede Seite den Hinweis (ab `startDate`, spätestens 31. Dezember des Folgejahres) |
 
 ---
 
@@ -459,6 +473,18 @@ Wer eine neue versteckte Seite oder Funktion einbaut, trägt sie auch in `links.
 |---------|--------------------|---------------------------------------------------|
 | GET     | `/wrapped`         | Übersicht aller Jahre mit Rückblick und Bestellungen |
 | GET     | `/wrapped?year=2025` | Story „Wrapped“ dieses Jahres                    |
+| GET     | `/wrapped/setup`   | Versteckte Seite: wann Wrapped pro Jahr öffnet und bis wann der Hinweis erscheint |
+| POST    | `/wrapped/setup`   | Beginn (`start`) und Ende des Hinweises (`end`) für ein Jahr (`year`) speichern |
+| POST    | `/wrapped/setup/reset` | Ein Jahr (`year`) zurück auf 15. Dezember bis 31. Januar           |
+
+### Bestenliste (`LeaderboardController`)
+
+Versteckte Seite, nirgends verlinkt (steht in `links.html`); nur für eingeloggte Nutzer.
+
+| Methode | Pfad                    | Beschreibung                                      |
+|---------|-------------------------|---------------------------------------------------|
+| GET     | `/leaderboard`          | Bestenliste. Parameter: `from`, `to` (ISO oder `1.3.2026`), `location` (`kassel`/`frankfurt`), `restaurant` (mehrfach), `group` (`broiler`/`fries`, mehrfach), `dish` (mehrfach), `sort` (`spent`, `dishes`, `orders`, `average`, `tip`), `dir=asc`. Ohne Parameter: aktuelles Jahr, keine Filter |
+| GET     | `/leaderboard/export`   | Download der aktuellen Ansicht: dieselben Parameter plus `format` (`xlsx`, `csv`, `json`) und `data` (`leaderboard`, `orders`, `dishes`; bei `xlsx` stehen alle drei und die Filter in einer Datei). Ohne Login 401 |
 
 ### Bestellungen (`OrderController`, Präfix `/orders`)
 
@@ -624,7 +650,7 @@ Alles nur mit Namens-Cookie: Die Seite schickt Besucher ohne ihn zur Namenseinga
 
 ```
 OPEN
-  │  Ersteller klickt „Als bestellt markieren"
+  │  Wer telefoniert, klickt „Als bestellt markieren"
   ▼
 ORDERED  ←──── (Reopen setzt Status zurück auf OPEN)
   │  Ersteller klickt „Bestellung schließen"
@@ -650,7 +676,7 @@ ARCHIVED
    - Mit „Fill it from a menu right away" geht es nach dem Anlegen direkt zum Menü-Import für die neue Liste.
    - Bei Listen mit tagesabhängigen Artikeln zeigt ein Badge, wie viele Artikel es am gewählten Datum gibt („4 on Monday“).
 2. **Teilnehmer wählen Speisen** — Jeder Nutzer wählt Menüpositionen mit Mengen aus, und zwar aus dem Angebot des Wochentags der Bestellung (siehe *Tagesabhängige Menüs*), bei Artikeln mit Optionen pro Gericht auch die Auswahl bzw. Extras (siehe *Extras und Auswahl*). Die Auswahl wird als `UserOrderSelection` mit `SelectionItem`-Einträgen gespeichert.
-3. **Als bestellt markieren** (ORDERED) — Ersteller gibt an, wer telefonisch bestellt hat. Nutzer sehen eine Warnung, wenn sie danach noch ihre Auswahl ändern.
+3. **Als bestellt markieren** (ORDERED) — Wer telefonisch bestellt hat, bestätigt im Telefon-Dialog „Mark as Ordered“ und gibt einen Kontaktnamen an (vorbelegt mit dem eigenen Namen). Der angemeldete Nutzer wird als Anrufer gespeichert (`FoodOrder.caller`): Ab dann steht im Kopf der Bestellseite „Called in by …“ (neben „Created by“ und „Paid by“), und er wird mitbedankt (siehe *Danke sagen*). Wird die Bestellung wiedereröffnet, bleibt der Anrufer gespeichert, wird aber erst wieder angezeigt, wenn sie erneut bestellt oder geschlossen ist; wer sie danach als bestellt markiert, wird der neue Anrufer. Bestellungen, die vor dieser Version bestellt wurden, bekommen den Anrufer beim ersten Start einmalig aus ihrem Kontaktnamen (`DatabaseMigration.backfillCallers`): wenn er der Name genau eines Nutzers ist (ohne Groß-/Kleinschreibung und Leerzeichen am Rand), der am Bestelltag schon registriert war. „Otto (Tel. 42)“ und Kostenaufteilungen bleiben ohne Anrufer. Die Migration läuft nur, solange noch keine Bestellung einen Anrufer hat, damit spätere Umbenennungen oder Registrierungen keine alten Bestellungen umhängen. Nutzer sehen eine Warnung, wenn sie danach noch ihre Auswahl ändern.
 4. **Bestellung schließen** (CLOSED) — Ersteller gibt optional das Gesamttrinkgeld **oder** den insgesamt bezahlten Betrag ein (das jeweils andere Feld wird berechnet: Trinkgeld = Gesamtbetrag − Bestellsumme) und kann „Paid By" sowie PayPal- und Wero-Link ergänzen oder korrigieren. Das Trinkgeld wird gleichmäßig auf alle Teilnehmer mit mindestens einem Artikel aufgeteilt.
 5. **Zahlungen verwalten** — Nutzer markieren sich selbst als bezahlt; Ersteller kann Zahlungen bestätigen oder widerrufen. In „All Participants“ fällt bei geschlossenen oder archivierten Bestellungen auf, wer noch zahlen muss: hellrote Zeile mit rotem Balken links, Betrag in Rot und rotes Badge „UNPAID“ (`.participant-unpaid` in `dashboard.css`). Zeilen ohne Artikel bei einer normalen Bestellung schulden nichts und behalten das graue Badge, ebenso alle Zeilen, solange die Bestellung noch offen oder bestellt ist.
 6. **Archivieren** (ARCHIVED) — Bestellung verschwindet aus dem Dashboard und landet im Archiv.
@@ -895,6 +921,42 @@ Bei vielen offenen Bestellungen verliert man leicht den Überblick, wer etwas al
 
 Technik: Die Daten liefert `TransactionService` (nur lesend), die Seite ist `last-transactions.html`; die Badges der Zahlungsarten kommen aus `fragments/payment-method.html`. Auf dem Handy wandern Zahlungsart und Status in die Nachbarzellen, damit die Tabelle nicht seitlich scrollt.
 
+### Bestenliste (versteckte Seite)
+
+Wer hat am meisten ausgegeben, wer die meisten Broiler gegessen? Die Seite `/leaderboard` (nirgends verlinkt, steht in `links.html`, nur nach Login) rankt alle Personen nach einer Kennzahl, gefiltert nach Zeitraum, Standort, Restaurants und Gerichten. Sie ändert keine Daten und steht allen Nutzern zur Verfügung.
+
+- **Standard:** keine Filter, Zeitraum = aktuelles Jahr (1.1.–31.12.), sortiert nach „Money spent“, die meisten zuerst.
+- **Zeitraum:** von/bis als Datumsfelder, dazu die Knöpfe *This year*, *Last year*, *Last 30 days* und *All time* (ab der ersten Bestellung überhaupt). **Das Enddatum zählt immer mit**, daneben steht dazu ein Hinweis („Both days count“), ebenso am Chip des Zeitraums („end date included“). Vertauschte Daten werden getauscht, und ein Hinweis sagt das.
+- **Standort:** Kassel oder Frankfurt (sonst alle).
+- **Restaurants:** Mehrfachauswahl mit Suche; angeboten werden die Restaurants des gewählten Standorts mit Bestellungen im Zeitraum, mit Zahl der Bestellungen und Standort. Restaurants werden über den Namen zusammengefasst (ohne Beachtung der Groß-/Kleinschreibung), Bestellungen ohne Restaurant über den eingetippten Ort.
+- **Gerichte:** Mehrfachauswahl mit Suche; Gerichte mit gleichem Namen zählen über Restaurants und Menülisten hinweg zusammen, die Liste zeigt die Menge und die Restaurants, aus denen sie kamen. Darüber zwei Gruppen „From every restaurant“: *All broilers* und *All fries* (siehe `DishGroup` unten). Wer ein Gericht wählt, bekommt die Sortierung „Dishes“, sofern die Sortierung nicht selbst gewählt wurde.
+- **Rank by:** *Money spent*, *Dishes* (Menge), *Orders joined*, *Ø per order*, *Tip* (eigener Trinkgeldanteil; nicht mit Gerichtsfilter), jeweils *Most first* oder *Fewest first*. Auch die Spaltenköpfe der Tabelle sortieren (zweiter Klick dreht die Richtung um).
+- **Ab wann die Daten gelten:** Liegt die erste gezählte Bestellung nach dem Beginn des Zeitraums, sagt ein Hinweis das: „With these filters the data only starts in March 2026. The first order that counts is from …“. Unter den Filtern steht immer, von wann bis wann die gezählten Bestellungen reichen, mit Zahl der Bestellungen und Personen.
+- **Darstellung:** Siegertreppchen für die Top 3 (Gleichstand = gleicher Platz, Zählung 1, 1, 3), ab vier Personen zusätzlich ein Balkendiagramm aller Personen (eine Farbe, Wert am Balkenende, eigene Farbe im Dark Mode), darunter die Tabelle mit allen Kennzahlen, Lieblingsgericht und erster/letzter Bestellung. Die eigene Zeile ist markiert. Aktive Filter stehen als Chips über dem Ergebnis; das × am Chip entfernt den Filter.
+- **Als Link teilen:** Alle Filter, Zeitraum und Sortierung stehen in der URL. Die Seite schreibt die Adresse beim Laden in eine einheitliche Form um (`history.replaceState`, z. B. `?from=2026-01-01&to=2026-12-31&location=kassel&group=broiler`); „Copy link“ kopiert sie (ohne Clipboard API erscheint ein Textfeld zum Kopieren). Die Parameter stehen in der Routentabelle oben und auf `/links`.
+- **Export:** Das Menü „Export“ lädt genau die aktuelle Ansicht herunter: *Excel* (`.xlsx` mit den Blättern Leaderboard, Orders, Dishes und Filters), *CSV* und *JSON* jeweils für die Bestenliste, die einzelnen Teilnahmen („Orders“) oder die einzelnen Gerichte („Dishes“). Zeitraum, Standort, Filter und Sortierung stehen im Dateinamen (`yatta-yam-yam-leaderboard_2026-01-01_2026-12-31_kassel_broilers_by-dishes.csv`) und in der Datei: im JSON unter `filters` und `data`, im Excel im Blatt *Filters*, mit erster und letzter gezählter Bestellung, dem Link zur Ansicht und der Zählregel. CSV: UTF-8 mit BOM, Komma, Beträge als `12.50`, Zellen, die mit `=`, `+`, `-` oder `@` beginnen, bekommen ein `'` davor (keine Formeln in Excel).
+
+**Was zählt** (`LeaderboardService`): wie bei Wrapped Bestellungen im Status CLOSED oder ARCHIVED mit Datum im Zeitraum, und je Bestellung die Teilnehmer nach `OrderService.isParticipant`.
+
+| Kennzahl | Ohne Gerichtsfilter | Mit Gerichtsfilter |
+|----------|---------------------|--------------------|
+| Money spent | eigene Artikel + `getPerPersonCharge` (Trinkgeld- bzw. Kostenanteil), bezahlt oder nicht | nur die Zeilen der gewählten Gerichte, ohne Trinkgeld |
+| Dishes | Summe der eigenen Artikelmengen | Menge der gewählten Gerichte |
+| Orders joined | Teilnahmen | Teilnahmen mit mindestens einem gewählten Gericht |
+| Ø per order | Money spent ÷ Orders joined | ebenso |
+| Tip | Summe der eigenen Trinkgeldanteile | – |
+
+Bei Gleichstand stehen die Namen alphabetisch. Mit Gerichtsfilter fehlen Personen, die keins der Gerichte hatten.
+
+**Broiler und Pommes erkennen** (`DishGroup`): Es gibt kein Feld „ist ein Broiler“, die Gruppen erkennen Gerichte am Namen des Artikels und an den gewählten Optionen. Verglichen wird kleingeschrieben, mit ä/ö/ü/ß als ae/oe/ue/ss und ½ als 1/2; was nach „ohne“, „statt“, „no“, „without“ … steht, zählt nicht („Salat ohne Pommes“ ist kein Pommes-Gericht).
+
+- *Broiler:* „Broiler“, „Hendl“, „Grillhähnchen“, „Brathähnchen“, „Grillhuhn“ … im Namen oder einer Option; ein Artikel, der nur „Hähnchen“ heißt; oder „Hähnchen“/„Huhn“/„Chicken“ zusammen mit „½“, „halb…“, „ganz…“, „half“ oder „whole“ (im Namen oder einer Option). „Chicken Nuggets“ oder „Hähnchen-Döner“ zählen nicht.
+- *Pommes:* „Pommes“, „Fritten“, „Frites“ oder „Fries“ im Namen oder einer Option („Currywurst mit Pommes“, Beilage „Pommes“).
+
+Gezählt wird die Menge der Zeile. Heißen die Gerichte anders, gehören die Wörter in `DishGroup`.
+
+Technik: `LeaderboardController` (Seite und Export), `LeaderboardService` (Filter parsen und als URL schreiben, Daten laden, ranken; nur lesend), `LeaderboardExport` (CSV, JSON und XLSX ohne Bibliothek: das XLSX ist ein von Hand geschriebenes Office-Open-XML-ZIP), `Ranking` (Platzierung mit Gleichstand, auch für Wrapped), `DishGroup`. Seite `leaderboard.html`, Styles `static/css/leaderboard.css`, Skript `static/js/leaderboard.js` (Adresse vereinheitlichen, Link kopieren, Suche in den Auswahllisten). Die Filter sind ein normales GET-Formular; die Auswahllisten und das Export-Menü sind Bootstrap-Dropdowns.
+
 ### Nutzerstatistiken
 
 Die Übersicht (`/`, `AppUserService.getStatsForUser`) und die Seite `/users` (`getAllUserStats`) zählen eine Bestellung, wenn `OrderService.isParticipant` zutrifft: bei Artikelbestellungen mit mindestens einem Artikel, bei Cost splits jede Anmeldung (die keine Artikel hat).
@@ -906,10 +968,10 @@ Die Übersicht (`/`, `AppUserService.getStatsForUser`) und die Seite `/users` (`
 
 ### Jahresrückblick „Wrapped“
 
-Ein Jahresrückblick im Story-Format (wie Spotify Wrapped): Folien zum Durchtippen mit den Zahlen eines Jahres, erst für alle und pro Standort, dann für den angemeldeten Nutzer. Angeboten werden abgeschlossene Jahre und, ab Mitte Dezember, das laufende: Wrapped 2026 gibt es ab dem 15.12.2026 mit den Bestellungen bis dahin („so far“) und im Januar mit den endgültigen Zahlen (`WrappedService.isAvailable`, Beginn `WrappedService.seasonStart`).
+Ein Jahresrückblick im Story-Format (wie Spotify Wrapped): Folien zum Durchtippen mit den Zahlen eines Jahres, erst für alle und pro Standort, dann für den angemeldeten Nutzer. Angeboten werden abgeschlossene Jahre und, ab Mitte Dezember, das laufende: Wrapped 2026 gibt es ab dem 15.12.2026 mit den Bestellungen bis dahin („so far“) und im Januar mit den endgültigen Zahlen (`WrappedSeasons.isAvailable`, Beginn `WrappedSeasons.start`). Beginn und Ende lassen sich pro Jahr verschieben, siehe [Zeitraum pro Jahr](#jahresrückblick-wrapped) unten.
 
 - `GET /wrapped` (`wrapped-years.html`) listet alle angebotenen Jahre mit Bestellungen als Karten, neuestes zuerst, je mit Bestellungen, insgesamt gezahlt, beliebtestem Gericht und den eigenen Bestellungen und Ausgaben (`WrappedService.getYearSummaries`). Die Karte des laufenden Jahres trägt „Orders so far · final figures in January“. Ein Klick startet die Story des Jahres. Gibt es noch kein Jahr mit Bestellungen, kündigt eine Karte das nächste Jahr mit seinem Starttag an („Coming on 15 December 2026“). Das × führt zum Dashboard.
-- `GET /wrapped?year=2025` (`wrapped.html`) spielt die Story dieses Jahres. Ist das Jahr noch nicht vorbei (ab dem 15. Dezember), zeigt die erste Folie „Orders so far · final figures in January“ und die Zusammenfassung „… of 2026 so far“. Das laufende Jahr vor dem 15. Dezember, ein zukünftiges, ein ungültiges oder kein Jahr führt zurück zur Übersicht. Das × und die letzte Folie („All years“) führen ebenfalls zur Übersicht.
+- `GET /wrapped?year=2025` (`wrapped.html`) spielt die Story dieses Jahres. Ist das Jahr noch nicht vorbei (ab seinem Beginn, üblich 15. Dezember), zeigt die erste Folie „Orders so far · final figures in January“ und die Zusammenfassung „… of 2026 so far“. Ein Jahr vor seinem Beginn, ein zukünftiges, ein ungültiges oder kein Jahr führt zurück zur Übersicht. Das × und die letzte Folie („All years“) führen ebenfalls zur Übersicht.
 
 **Was zählt** (`WrappedService`): Bestellungen mit Datum im gewählten Jahr im Status CLOSED oder ARCHIVED (die Beträge stehen fest) und mit mindestens einem Teilnehmer nach `OrderService.isParticipant`. Offene und bestellte Bestellungen zählen erst nach dem Schließen; Bestellungen ohne Standort zählen nur in der Gesamtfolie.
 
@@ -949,11 +1011,23 @@ Haben mindestens zwei Standorte Bestellungen, vergleicht eine Folie sie direkt (
 
 Bei Gleichstand gewinnt der Eintrag, der im Jahr zuerst vorkam. Der Standort, an dem der Nutzer am häufigsten bestellt hat, kommt zuerst. Wer im Jahr an keiner Bestellung teilgenommen hat, sieht statt der persönlichen Folien eine Hinweisfolie. Die Folien „Your lunch buddy“ und „A little thank you“ erscheinen nur, wenn es einen Mittagspartner bzw. jemanden gibt, der Geld ausgelegt hat; die Zusammenfassung nennt den Mittagspartner.
 
-**Hinweis vom 15. Dezember bis 31. Januar:** In dieser Zeit zeigt jede Seite mit angemeldetem Nutzer (Übersicht `/` und alle Unterseiten, nicht `/wrapped` selbst und nicht die öffentliche `/version`) unten rechts einen kleinen Hinweis „🎁 Your 2026 Wrapped“ mit Link direkt auf die Story (`/wrapped?year=2026`): im Dezember die des laufenden Jahres (bisherige Zahlen), im Januar die des Vorjahres (endgültige Zahlen). Dafür legt `WrappedHintAdvice` (`@ControllerAdvice`) `wrappedYear` (`WrappedService.defaultYear`) in jedes Model, sofern dieses Jahr Bestellungen hat; außerhalb dieser Zeit (`WrappedService.isSeason`) oder ohne Bestellungen ist es `null`. Dazu kommt `wrappedSoFar` (das Jahr läuft noch). Das Fragment `fragments/theme.html` rendert den Hinweis dann als `<template>` im `<head>`, `static/js/wrapped-hint.js` setzt ihn in den `<body>`. Das × verkleinert ihn auf das Geschenk-Symbol; das merkt sich der Browser in `localStorage` (`yy-wrapped-hint-min`) pro Jahr, im Dezember mit dem Zusatz `-so-far` (z. B. `2026-so-far`): Wer ihn im Dezember verkleinert, sieht ihn im Januar mit den endgültigen Zahlen wieder groß. Außerhalb dieser Zeit ist `/wrapped` weiter erreichbar, wird aber nirgends verlinkt.
+**Ruhmeshalle** (nach „Locations compared“, eine Folie je Auszeichnung):
 
-**Vorschau zum Testen:** `/wrapped?preview=on` lässt die Wrapped-Regeln für die eigene Browser-Sitzung so tun, als wäre schon der 15. Dezember des laufenden Jahres (`WrappedPreview`; ab dem 15. Dezember gilt das echte Datum). Das laufende Jahr erscheint dann in der Übersicht und als Story (mit den Bestellungen bis heute, gekennzeichnet mit „Preview · orders so far“), und der Hinweis erscheint auf allen Seiten. Die Übersicht zeigt einen Vorschau-Hinweis mit „End preview“ (`/wrapped?preview=off`); sonst endet die Vorschau mit der Sitzung. Andere Nutzer sind nicht betroffen. Der Parameter übersteht die Namenseingabe.
+| Auszeichnung | Wert je Person |
+|--------------|----------------|
+| 💸 Big spender – „Who spent the most?“ | eigene Artikel + `getPerPersonCharge`, wie „Ausgegeben“ |
+| 🍗 Broiler champion – „Who ate the most broilers?“ | Menge der Broiler-Gerichte (`DishGroup.BROILER`, siehe [Bestenliste](#bestenliste-versteckte-seite)) |
+| 🍟 Fries champion – „Who ate the most fries?“ | Menge der Pommes-Gerichte (`DishGroup.FRIES`) |
 
-**Release Notes:** Dort ist das Feature bewusst nur als „A secret statistics feature“ ohne Details erwähnt.
+Jede Folie zeigt ein Treppchen für alle („Everyone“) und darunter die Top 3 je Standort mit Bestellungen im Jahr (Kassel, Frankfurt; der Standort des Nutzers zuerst). Hat dort niemand eins gegessen, steht „Nobody yet“. Gleicher Wert = gleicher Platz, bei Gleichstand nach Namen; höchstens fünf Namen je Liste. Nur wer mehr als 0 hat, steht auf dem Treppchen; der angemeldete Nutzer ist mit „you“ markiert. Hat im Jahr niemand einen Broiler bzw. Pommes gegessen, entfällt die Folie. Berechnet in `WrappedService.buildHallOfFame` mit denselben Teilnahmen wie der Rest von Wrapped.
+
+**Hinweis vom 15. Dezember bis 31. Januar** (oder wie auf `/wrapped/setup` gesetzt)**:** In dieser Zeit zeigt jede Seite mit angemeldetem Nutzer (Übersicht `/` und alle Unterseiten, nicht `/wrapped` selbst und nicht die öffentliche `/version`) unten rechts einen kleinen Hinweis „🎁 Your 2026 Wrapped“ mit Link direkt auf die Story (`/wrapped?year=2026`): im Dezember die des laufenden Jahres (bisherige Zahlen), im Januar die des Vorjahres (endgültige Zahlen). Dafür legt `WrappedHintAdvice` (`@ControllerAdvice`) `wrappedYear` (`WrappedSeasons.hintYear`: das Jahr, in dessen Zeitraum heute liegt; überschneiden sich zwei, das neuere) in jedes Model, sofern dieses Jahr Bestellungen hat; außerhalb dieser Zeit oder ohne Bestellungen ist es `null`. Dazu kommt `wrappedSoFar` (das Jahr läuft noch). Das Fragment `fragments/theme.html` rendert den Hinweis dann als `<template>` im `<head>`, `static/js/wrapped-hint.js` setzt ihn in den `<body>`. Das × verkleinert ihn auf das Geschenk-Symbol; das merkt sich der Browser in `localStorage` (`yy-wrapped-hint-min`) pro Jahr, im Dezember mit dem Zusatz `-so-far` (z. B. `2026-so-far`): Wer ihn im Dezember verkleinert, sieht ihn im Januar mit den endgültigen Zahlen wieder groß. Außerhalb dieser Zeit ist `/wrapped` weiter erreichbar, wird aber nirgends verlinkt.
+
+**Zeitraum pro Jahr (`/wrapped/setup`):** Die versteckte Seite `wrapped-setup.html` zeigt das Vorjahr, solange sein Hinweis noch läuft, das laufende und das nächste Jahr, je mit Stand („Wrapped 2026 opens in 7 days, on Monday, 21 December 2026. …“), und setzt pro Jahr „Opens on“ (ab dann gibt es das Jahr auf `/wrapped`, für immer) und „Hint until“ (bis einschließlich dann erscheint der Hinweis). Gespeichert wird in `WrappedSeason` (`WrappedSeasonService.save`); „Back to the usual …“ löscht die Zeile wieder. Erlaubt ist ein Beginn zwischen 1. November des Jahres (gegen einen vertippten Monat) und 31. März des Folgejahres und ein Ende ab dem Beginn bis spätestens 31. Dezember des Folgejahres (`WrappedSeasons.problem`); sonst erklärt eine Meldung, was nicht passt. Die Regeln selbst stehen in `WrappedSeasons` (ohne Datenbank, damit testbar): ein Jahr ist ab seinem Beginn verfügbar, auch wenn der in den Januar fällt; vorher bleibt es auch nach Jahresende verborgen. Der Tag richtet sich nach der Uhr der Restaurants (`Clock` aus `TimeConfig`), Wrapped öffnet also um Mitternacht in Europe/Berlin, nicht um Mitternacht des Servers. Wie alles in der App ist die Seite für alle Angemeldeten offen und wirkt sofort für alle.
+
+**Vorschau zum Testen:** `/wrapped?preview=on` lässt die Wrapped-Regeln für die eigene Browser-Sitzung so tun, als hätte der nächste Rückblick schon geöffnet (`WrappedPreview`, `WrappedSeasons.previewDate`): üblich der 15. Dezember des laufenden Jahres, oder der auf `/wrapped/setup` gesetzte Beginn; ist der des laufenden Jahres (und eines verspäteten Vorjahres) schon erreicht, gilt das echte Datum. Das laufende Jahr erscheint dann in der Übersicht und als Story (mit den Bestellungen bis heute, gekennzeichnet mit „Preview · orders so far“), und der Hinweis erscheint auf allen Seiten. Die Übersicht zeigt einen Vorschau-Hinweis mit dem vorgespielten Tag und „End preview“ (`/wrapped?preview=off`); sonst endet die Vorschau mit der Sitzung. Andere Nutzer sind nicht betroffen. Der Parameter übersteht die Namenseingabe.
+
+**Release Notes:** Dort ist das Feature bewusst nur als „A secret statistics feature“ ohne Details erwähnt. Ruhmeshalle und Bestenliste deutet v1.17.0 nur an („And the medal goes to …“), ohne die versteckte Seite zu nennen.
 
 **Darstellung:** `wrapped.html` rendert jede Folie als `<section class="wr-slide">`. `static/js/wrapped.js` macht daraus eine Story: rechts tippen, Pfeil rechts, Leertaste oder nach links wischen geht weiter; das linke Drittel, Pfeil links oder nach rechts wischen geht zurück. Oben zeigen Balken den Fortschritt, die Foliennummer steht im URL-Hash (Neuladen bleibt auf der Folie), große Zahlen zählen beim Erscheinen hoch (nicht bei `prefers-reduced-motion`). Ohne JavaScript stehen die Folien untereinander. Styles: `static/css/wrapped.css`.
 
@@ -1040,7 +1114,7 @@ Anwendung erreichbar unter: `http://localhost:38443`
 
 ```bash
 mvn package
-java -DYATTA_YAM_YAM_PASSWORD=deinPasswort -jar target/yatta-yam-yam-1.16.0.jar
+java -DYATTA_YAM_YAM_PASSWORD=deinPasswort -jar target/yatta-yam-yam-1.17.0.jar
 ```
 
 ### Tests
@@ -1049,7 +1123,7 @@ java -DYATTA_YAM_YAM_PASSWORD=deinPasswort -jar target/yatta-yam-yam-1.16.0.jar
 mvn test
 ```
 
-Unit-Tests für Wochentage, Kategorien (Gruppierung, Anlegen, Verschieben, Löschen, Einsortieren, Import), wer Menülisten wo bearbeiten darf, Restaurants und ihre Listen, Listen kopieren, Preis- und Texterkennung, die Adressprüfung des Web-Imports sowie `ClaudeMenuReader` gegen einen lokalen Ersatz-Server (ohne Netz und ohne API-Key). Dazu die kleinen Momente: Danke sagen (wer wem, die Dashboard-Karte), Meilensteine, Jahrestag, „Alle haben zurückgezahlt“, „The usual?“ und die Wrapped-Folien Mittagspartner und Dankeschön.
+Unit-Tests für Wochentage, Kategorien (Gruppierung, Anlegen, Verschieben, Löschen, Einsortieren, Import), wer Menülisten wo bearbeiten darf, Restaurants und ihre Listen, Listen kopieren, Preis- und Texterkennung, die Adressprüfung des Web-Imports sowie `ClaudeMenuReader` gegen einen lokalen Ersatz-Server (ohne Netz und ohne API-Key). Dazu die kleinen Momente: Danke sagen (wer wem, die Dashboard-Karte), Meilensteine, Jahrestag, „Alle haben zurückgezahlt“, „The usual?“ und die Wrapped-Folien Mittagspartner und Dankeschön, und wann Wrapped öffnet (Standard und auf `/wrapped/setup` verschoben).
 
 ---
 
@@ -1059,19 +1133,25 @@ Unit-Tests für Wochentage, Kategorien (Gruppierung, Anlegen, Verschieben, Lösc
 Yatta-Yam-Yam/
 ├── pom.xml
 ├── src/test/java/com/nameapp/              # Unit-Tests (mvn test)
+│   ├── config/DatabaseMigrationCallerTest.java # Anrufer älterer Bestellungen aus dem Kontaktnamen, nur beim ersten Start
 │   ├── config/SecurityConfigRememberMeTest.java # Remember-Me übersteht Neustarts
 │   ├── config/TimeConfigTest.java          # Zeitzone der Restaurants, Standard Europe/Berlin
 │   ├── controller/ItemListAccessTest.java  # Wer Menülisten wo bearbeiten darf, Rückweg
+│   ├── controller/WrappedSetupStatusTest.java # /wrapped/setup: Stand eines Jahres („opens in 7 days …“)
 │   ├── model/ItemOptionsTest.java          # Preise und Namen mit Extras und Auswahl
 │   ├── model/WeekdaysTest.java
 │   ├── model/OpeningHoursTest.java         # Öffnungszeiten: eintragen, speichern, anzeigen, „Open now“, über Mitternacht
 │   ├── model/MenuSectionTest.java
 │   ├── model/ItemListRestaurantTest.java   # Zu welchem Restaurant eine Liste gehört, davon weg verschobene Bestellungen
 │   ├── model/RestaurantLocationTest.java   # Welche Restaurants zum Standort einer Bestellung passen
+│   ├── service/DishGroupTest.java          # Broiler und Pommes am Namen erkennen, „ohne Pommes“, andere Hähnchengerichte
 │   ├── service/ItemCategoryServiceTest.java
 │   ├── service/ItemListCopyServiceTest.java # Liste kopieren: Artikel, Optionen, Kategorien, Speisekarten-Dateien; die alte bleibt
+│   ├── service/LeaderboardExportTest.java  # Export: CSV (Formel-Schutz), JSON mit Filtern, XLSX-Teile, Dateinamen
+│   ├── service/LeaderboardServiceTest.java # Bestenliste: Standardfilter, Link hin und zurück, Zählregeln, Gleichstand, Enddatum inklusive, „starts later“
 │   ├── service/MenuAttachmentServiceTest.java
 │   ├── service/MomentServiceTest.java      # Meilensteine, Jahrestag (auch 29. Februar), „Alle haben zurückgezahlt“
+│   ├── service/OrderServiceCallerTest.java  # Anrufer: beim „Mark as Ordered“ gemerkt, bleibt beim Reopen
 │   ├── service/OrderServiceOptionsTest.java # Auswahl und Kommentare speichern, Telefonbestellung, Artikel- und Preisprüfung
 │   ├── service/OrderServiceSuggestionTest.java # Gericht vorschlagen: Prüfungen, wer entfernen darf, eins in die Bestellung
 │   ├── service/RestaurantServiceTest.java  # Restaurants, ältere Bestellungen zuordnen, die Listen der Restaurants
@@ -1080,6 +1160,9 @@ Yatta-Yam-Yam/
 │   ├── service/ThanksServiceTest.java      # Danke sagen: wer wem, einmal pro Bestellung, die Karte auf dem Dashboard
 │   ├── service/UsualDishServiceTest.java   # „The usual?“: häufigstes Gericht, Optionen, Kommentar, heutige Karte, kopierte Listen
 │   ├── service/WrappedBuddyTest.java       # Wrapped: Mittagspartner, gemeinsames Gericht, wer Geld ausgelegt hat, erhaltene Danke
+│   ├── service/WrappedHallOfFameTest.java  # Wrapped: Ruhmeshalle gesamt und je Standort, Gleichstand, leere Auszeichnungen
+│   ├── service/WrappedSeasonServiceTest.java # Wrapped-Zeitraum speichern, prüfen, zurücksetzen; Tag in Europe/Berlin
+│   ├── service/WrappedSeasonTest.java      # Wann Wrapped öffnet und der Hinweis erscheint, Standard und verschoben
 │   ├── service/WrappedVariantTest.java     # Wrapped: Top-Gerichte mit häufigster Variante
 │   └── service/menuimport/                 # Preise, Textparser, Adressprüfung, Claude-Anfrage, Kategorien im Import
 └── src/main/
@@ -1091,7 +1174,7 @@ Yatta-Yam-Yam/
     │   │   ├── SecurityConfig.java           # Spring Security Konfiguration
     │   │   ├── TimeConfig.java               # Uhr in der Zeitzone der Restaurants (yatta.time-zone) für „Open now“
     │   │   ├── WebConfig.java                # Web-Konfiguration (z. B. statische Ressourcen)
-    │   │   ├── WrappedHintAdvice.java        # wrappedYear vom 15.12. bis 31.01. für den Wrapped-Hinweis
+    │   │   ├── WrappedHintAdvice.java        # wrappedYear während der Wrapped-Zeit (üblich 15.12.–31.01.) für den Hinweis
     │   │   └── WrappedPreview.java           # Wrapped-Vorschau zum Testen (?preview=on, pro Sitzung)
     │   ├── controller/
     │   │   ├── ChatController.java           # Chat der Symbolics-Kommandozeile (JSON)
@@ -1099,13 +1182,14 @@ Yatta-Yam-Yam/
     │   │   ├── ItemCategoryController.java   # Kategorien einer Liste: anlegen, ändern, verschieben, löschen, einsortieren
     │   │   ├── ItemListAccess.java           # Wer eine Menüliste ändern darf (Bestellseite: Ersteller, versteckte Seite: alle) und der Rückweg
     │   │   ├── ItemListController.java       # Versteckte Seiten /orders/itemlists: Übersicht nach Restaurant, Sichtbarkeit, Restaurant, Kopieren, eine Liste bearbeiten
+    │   │   ├── LeaderboardController.java    # Versteckte Seite /leaderboard: Bestenliste mit Filtern, Export (XLSX, CSV, JSON)
     │   │   ├── LoginController.java          # Cookie-Login, Nutzer-Flow, /users, /version, /themes, /links
     │   │   ├── MenuAttachmentController.java # Speisekarte hinterlegen: Dateien hochladen, Links, entfernen
     │   │   ├── MenuImportController.java     # Menü-Import: hochladen/URL, prüfen, übernehmen
     │   │   ├── MusicController.java          # Jukebox: versteckte Seite /music, Alben, Song-Dateien, Playlist, Zähler
     │   │   ├── OrderController.java          # Bestellungen, Auswahl, Zahlungen, Artikelverwaltung
     │   │   ├── RestaurantController.java     # Restaurants: Liste, Anlegen, Bearbeiten, Löschen; versteckte Seite /restaurants/assign
-    │   │   └── WrappedController.java        # Jahresrückblick /wrapped
+    │   │   └── WrappedController.java        # Jahresrückblick /wrapped, Zeitraum pro Jahr /wrapped/setup
     │   ├── model/
     │   │   ├── AppUser.java                  # Nutzer-Entität
     │   │   ├── ChatMessage.java              # Nachricht im Chat #lunch
@@ -1126,7 +1210,8 @@ Yatta-Yam-Yam/
     │   │   ├── Song.java                     # Song für die Jukebox (Titel, Datum, Zähler, Album)
     │   │   ├── SongAlbum.java                # Album auf /music, gruppiert Songs
     │   │   ├── UserOrderSelection.java       # Nutzerauswahl für eine Bestellung
-    │   │   └── Weekdays.java                 # Wochentage eines Artikels: speichern, lesen, „Mon–Fri“
+    │   │   ├── Weekdays.java                 # Wochentage eines Artikels: speichern, lesen, „Mon–Fri“
+    │   │   └── WrappedSeason.java            # Abweichender Wrapped-Zeitraum eines Jahres (/wrapped/setup)
     │   ├── repository/
     │   │   ├── AppUserRepository.java
     │   │   ├── ChatMessageRepository.java
@@ -1143,25 +1228,32 @@ Yatta-Yam-Yam/
     │   │   ├── SelectionItemRepository.java
     │   │   ├── SongAlbumRepository.java
     │   │   ├── SongRepository.java
-    │   │   └── UserOrderSelectionRepository.java
+    │   │   ├── UserOrderSelectionRepository.java
+    │   │   └── WrappedSeasonRepository.java
     │   └── service/
     │       ├── AppUserService.java           # Nutzer anlegen, umbenennen, Statistiken
     │       ├── ChatService.java              # Chat: Nachrichten, Limits, Aufräumen, wer online ist
     │       ├── ContactService.java           # Kontakte speichern (inkl. Bild-Upload), löschen
+    │       ├── DishGroup.java                # Gerichtsgruppen „Broiler“ und „Pommes“: erkennt Gerichte an Name und Optionen
     │       ├── ItemCategoryService.java      # Kategorien: anlegen, umbenennen, Reihenfolge, löschen, einsortieren
     │       ├── ItemListCopyService.java      # Liste kopieren (z. B. für neue Preise), die alte bleibt
+    │       ├── LeaderboardExport.java        # Bestenliste als CSV, JSON und XLSX (ohne Bibliothek), Dateinamen
+    │       ├── LeaderboardService.java       # Bestenliste: Filter (aus und in die URL), zählen, ranken (nur lesend)
     │       ├── MenuAttachmentService.java    # Speisekarten-Dateien prüfen und speichern, Links, Duplikate, in eine andere Liste kopieren
     │       ├── MomentService.java            # Meilensteine, Jahrestag, „Alle haben zurückgezahlt“
     │       ├── OrderNoteService.java         # Notizen: speichern, löschen, Sichtbarkeit
     │       ├── OrderService.java             # Bestelllogik, Kostenberechnung, Zahlungen
     │       ├── PaymentCalculatorService.java # Daten für den Zahlungsrechner (nur lesend)
+    │       ├── Ranking.java                  # Platzierung mit Gleichstand (1, 1, 3) für Bestenliste und Wrapped
     │       ├── RestaurantService.java        # Restaurants: speichern mit Kontakt, Duplikate, ältere Bestellungen zuordnen, ihre Menülisten
     │       ├── SongAlbumService.java         # Alben: anlegen, umbenennen, löschen, Songs nach Album gruppiert
     │       ├── SongService.java              # Songs: Dateien prüfen und speichern, in Alben verschieben, Playlist eines Links, Zähler
     │       ├── ThanksService.java            # Danke sagen: wer wem, die Karte auf dem Dashboard, Zähler
     │       ├── TransactionService.java       # Daten für „Last transactions“ (nur lesend)
     │       ├── UsualDishService.java         # „The usual?“: das übliche Gericht für eine offene Bestellung
-    │       ├── WrappedService.java           # Zahlen für den Jahresrückblick
+    │       ├── WrappedSeasons.java           # Wann Wrapped eines Jahres öffnet und der Hinweis erscheint (Regeln)
+    │       ├── WrappedSeasonService.java     # Wrapped-Zeitraum lesen und speichern, heutiger Tag in Europe/Berlin
+    │       ├── WrappedService.java           # Zahlen für den Jahresrückblick, Ruhmeshalle
     │       └── menuimport/                   # Menü-Import
     │           ├── MenuImportService.java    # Ablauf: Quelle → Claude oder Textparser → Prüfformular → Artikel
     │           ├── MenuSourceLoader.java     # Upload/Webseite → PDF, Foto (verkleinert) oder Seitentext
@@ -1185,6 +1277,7 @@ Yatta-Yam-Yam/
         │   │   ├── halloween.css             # Halloween-Look (ohne Wirkung außerhalb der Saison)
         │   │   ├── jukebox.css               # Jukebox unten rechts (?music=…)
         │   │   ├── kaching.css               # Ka-ching!-Show beim Bestätigen einer Zahlung (nur Bestellseite)
+        │   │   ├── leaderboard.css           # Bestenliste: Filter, Treppchen, Balken, Tabelle
         │   │   ├── mario.css                 # Super-Mario-Hommage (MAR10-Tag, 10. März)
         │   │   ├── moments.css               # Kleine Momente: Danke-Knopf, Karten, „The usual?“, Feier-Dialog, Konfetti
         │   │   ├── money.css                 # Money-Look (nur per Link; außerdem über die Bezahldialoge)
@@ -1210,6 +1303,7 @@ Yatta-Yam-Yam/
         │       ├── item-options.js           # Optionen im Artikelformular: Zeilen hinzufügen/entfernen, Hinweise, Prüfung
         │       ├── jukebox.js                # Jukebox: Playlist aus ?music=…, bleibt im Tab, zählt Wiedergaben
         │       ├── kaching.js                # Ka-ching! beim Bestätigen einer Zahlung: Münzregen, Münzhaufen bei Bar, PAID-Stempel
+        │       ├── leaderboard.js            # Bestenliste: Adresse vereinheitlichen, Link kopieren, Suche in Restaurants und Gerichten
         │       ├── mario.js                  # Mario-Besucher: Pixel-Koch, Brokkoli, Vogel mit Pizza, Ziegelblock
         │       ├── moments.js                # Kleine Momente: Feiern nacheinander, schließbare Karten, Konfetti und Herzen
         │       ├── money.js                  # Money-Besucher: geflügelte Scheine, Sparschwein, rollende Münze, Münze an der Schnur, leeres Portemonnaie
@@ -1229,7 +1323,7 @@ Yatta-Yam-Yam/
         │       ├── theme-info.js             # (i)-Knopf in der Menüleiste mit Infos zum aktiven Look
         │       ├── theme.js                  # Hell/dunkel nach Systemeinstellung, Saison-Looks, Symbolics-Easter-Egg
         │       ├── visitors.js               # Besucher: Zeitplan, Bewegungen, Rufwort
-        │       ├── wrapped-hint.js           # 15.12.–31.01.: Hinweis auf den Jahresrückblick unten rechts
+        │       ├── wrapped-hint.js           # Wrapped-Zeit (üblich 15.12.–31.01.): Hinweis auf den Jahresrückblick unten rechts
         │       └── wrapped.js                # Story-Navigation des Jahresrückblicks
         └── templates/                        # Thymeleaf HTML-Templates
             ├── index.html                    # Namenseingabe
@@ -1256,10 +1350,12 @@ Yatta-Yam-Yam/
             ├── links.html                    # Versteckte Seite: Übersicht aller versteckten Seiten und Funktionen
             ├── music.html                    # Versteckte Seite: Songs für die Jukebox nach Album und der Link-Generator
             ├── last-transactions.html        # Versteckte Seite: letzte Bezahlt-Markierungen und Rücknahmen
+            ├── leaderboard.html              # Versteckte Seite: Bestenliste mit Treppchen, Balken, Tabelle und Export
             ├── themes.html                   # Versteckte Seite: alle Looks mit Vorschau-Links
             ├── users.html                    # Nutzerstatistiken
             ├── version.html                  # Versionsinfo
             ├── wrapped.html                  # Jahresrückblick „Wrapped“ (Story-Folien eines Jahres)
+            ├── wrapped-setup.html            # Wrapped: wann es pro Jahr öffnet (versteckte Seite)
             ├── wrapped-years.html            # Wrapped: Übersicht aller Jahre
             └── fragments/
                 ├── item-options.html         # Optionen eines Artikels bearbeiten (Name + Preis pro Zeile)
@@ -1268,7 +1364,7 @@ Yatta-Yam-Yam/
                 ├── payment-calculator.html   # Pop-up „Payment calculator“ auf dem Dashboard
                 ├── payment-method.html       # Badge für eine Zahlungsart (PayPal, Wero, Cash)
                 ├── restaurant-select.html    # Restaurantauswahl (nach Standort gruppiert, „New restaurant…“)
-                ├── theme.html                # Einbindung im <head>: Theme-Skripte und -Styles, die Jukebox, vom 15.12. bis 31.01. der Wrapped-Hinweis
+                ├── theme.html                # Einbindung im <head>: Theme-Skripte und -Styles, die Jukebox, in der Wrapped-Zeit der Wrapped-Hinweis
                 └── weekdays.html             # Wochentag-Knöpfe Mo–So für Artikel, Badge „Tue only“
 ```
 
@@ -1411,7 +1507,7 @@ Eine versteckte Musikecke: Songs werden auf der versteckten Seite `/music` hochg
 - **×** oder `?music=off` schließt sie für den Tab, **−** verkleinert sie zu einer Pille mit kleiner Platte und Titel (ein Klick öffnet sie wieder).
 - Bedienung: Play/Pause, zurück (an den Anfang des Songs, außer er hat gerade erst begonnen), weiter, Fortschrittsbalken, Songliste, Stummschalten und Lautstärke. Die Lautstärke gilt pro Browser (`localStorage`, `yy-jukebox-volume`); auf Touch-Geräten gibt es nur Stummschalten, den Rest machen die Tasten des Geräts. Nach dem letzten Song geht es zurück zum ersten und hält an; ein Song, der sich nicht abspielen lässt, wird beim Spielen übersprungen. Medientasten und Sperrbildschirm funktionieren über die Media Session API.
 - Songs brauchen beide Login-Stufen: davor (und auf `/login`) wartet die Jukebox auf die nächste Seite.
-- Position: fest unten rechts, unter Dialogen (`z-index` 1035). Vom 15. Dezember bis 31. Januar sitzt sie über dem Wrapped-Hinweis, im Symbolics-Modus über der Kommandozeile und schiebt den Saison-Hinweis nach oben (`--yy-jukebox-space`, per `ResizeObserver` aus ihrer Höhe gesetzt). Wird nicht gedruckt.
+- Position: fest unten rechts, unter Dialogen (`z-index` 1035). Solange der Wrapped-Hinweis erscheint (üblich 15. Dezember bis 31. Januar), sitzt sie über ihm, im Symbolics-Modus über der Kommandozeile und schiebt den Saison-Hinweis nach oben (`--yy-jukebox-space`, per `ResizeObserver` aus ihrer Höhe gesetzt). Wird nicht gedruckt.
 
 ### Der Look
 
@@ -1441,7 +1537,7 @@ Kleine Überraschungen, die sich gut anfühlen sollen: selten, verdient und ohne
 
 ### Danke sagen
 
-`ThanksService`. Wer bei einer Bestellung mitgegessen hat (`OrderService.isParticipant`), kann ab dem Bestellen (Status ORDERED, CLOSED oder ARCHIVED) unter „My Summary“ einmal „🙏 Say thanks to …“ klicken (`POST /orders/{id}/thanks`). Bedankt werden der Ersteller, der telefoniert hat, und, wenn jemand anderes das Geld ausgelegt hat (`OrderService.getPayee`), auch diese Person; man selbst nie. Wer alles selbst gemacht hat, sieht den Knopf nicht. Direkt nach dem eigenen „Paid“ leuchtet der Knopf kurz auf („Paid and done. Make their day:“). Beim Klick steigen ein paar Herzen auf, dann geht das Formular ab; danach steht dort „You said thanks to …“. Unter „All Participants“ steht ein 🙏 neben den Namen derer, die Danke gesagt haben.
+`ThanksService`. Wer bei einer Bestellung mitgegessen hat (`OrderService.isParticipant`), kann ab dem Bestellen (Status ORDERED, CLOSED oder ARCHIVED) unter „My Summary“ einmal „🙏 Say thanks to …“ klicken (`POST /orders/{id}/thanks`). Bedankt werden der Ersteller, wer telefoniert hat (`FoodOrder.caller`, siehe *Als bestellt markieren*), und wer das Geld ausgelegt hat (`OrderService.getPayee`), jeder nur einmal („Say thanks to Otto, Paula and Nik“); man selbst nie. Wer alles selbst gemacht hat, sieht den Knopf nicht. Direkt nach dem eigenen „Paid“ leuchtet der Knopf kurz auf („Paid and done. Make their day:“). Beim Klick steigen ein paar Herzen auf, dann geht das Formular ab; danach steht dort „You said thanks to …“. Unter „All Participants“ steht ein 🙏 neben den Namen derer, die Danke gesagt haben.
 
 Die Bedankten sehen auf dem Dashboard eine Karte „A little thank you“: pro Bestellung, wer Danke gesagt hat („Paula, Lea and 3 others say thank you for Pizzeria Roma“), neueste zuerst. „💛 Aww, thanks!“ schließt sie (`POST /orders/thanks/seen` setzt `AppUser.thanksSeenAt`); spätere Danke bringen sie zurück. Ohne Schließen fallen Danke nach 14 Tagen heraus (`ThanksService.CARD_DAYS`). Die Übersicht (`/`) zählt alle erhaltenen Danke („Thank-yous received“), Wrapped die des Jahres.
 
