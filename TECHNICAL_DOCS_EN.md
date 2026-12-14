@@ -160,7 +160,7 @@ Song ──── n:1 ──► AppUser   (addedBy: who uploaded it; songs for t
 | `paypalLink`       | String           | Creator's PayPal.me link                             |
 | `weroLink`         | String           | Creator's Wero link                                  |
 | `orderedByContact` | String           | Contact name the caller gives on "Mark as Ordered"; shown in the "Order already placed!" notice while the order is ORDERED. Reopen clears it |
-| `caller`           | AppUser (FK)     | Who phoned the order through: the user who confirmed "Mark as Ordered" (column `caller_id`). Shown in the order page's header once the order is placed ("Called in by …") and thanked along with the others (see [Say thanks](#say-thanks)). Reopen keeps it, marking as ordered again replaces it. `null` on cost splits and orders from before |
+| `caller`           | AppUser (FK)     | Who phoned the order through: the user who confirmed "Mark as Ordered" (column `caller_id`). Shown in the order page's header once the order is placed ("Called in by …") and thanked along with the others (see [Say thanks](#say-thanks)). Reopen keeps it, marking as ordered again replaces it. Orders from before get it once from `orderedByContact` (see *Mark as ordered*). `null` on cost splits and where the contact name isn't a user's |
 | `paidByName`       | String           | Name of the person who advanced/fronted the money (can be set when creating, closing and editing the order, pre-fillable with your own name via the "I'm paying" button) |
 | `orderType`        | OrderType        | ITEMS (pick items from a menu list) or SPLIT (cost split); `null` on older rows = ITEMS |
 | `splitTotal`       | BigDecimal       | SPLIT only: total amount split among all participants. Optional when creating, required to close |
@@ -631,7 +631,7 @@ ARCHIVED
    - With "Fill it from a menu right away", creating the order leads straight to the menu import for the new list.
    - For lists with weekday items, a badge shows how many items there are on the chosen date ("4 on Monday").
 2. **Participants select dishes** — Each user picks menu items with quantities, from what is on the menu on the order's weekday (see *Weekday menus*), and for items with options the choice or extras per dish (see *Extras and choices*). The selection is saved as a `UserOrderSelection` with `SelectionItem` entries.
-3. **Mark as ordered** (ORDERED) — Whoever phoned the order through confirms "Mark as Ordered" in the phone dialog and gives a contact name (prefilled with their own name). The signed-in user is stored as the caller (`FoodOrder.caller`): from then on the order page's header says "Called in by …" (next to "Created by" and "Paid by"), and the caller is thanked along with the others (see *Say thanks*). If the order is reopened, the caller is kept but only shown again once the order is placed or closed again; whoever marks it as ordered after that becomes the new caller. Users see a warning if they try to change their selection afterwards.
+3. **Mark as ordered** (ORDERED) — Whoever phoned the order through confirms "Mark as Ordered" in the phone dialog and gives a contact name (prefilled with their own name). The signed-in user is stored as the caller (`FoodOrder.caller`): from then on the order page's header says "Called in by …" (next to "Created by" and "Paid by"), and the caller is thanked along with the others (see *Say thanks*). If the order is reopened, the caller is kept but only shown again once the order is placed or closed again; whoever marks it as ordered after that becomes the new caller. Orders placed before this version get their caller once, on the first start, from their contact name (`DatabaseMigration.backfillCallers`): if it is the name of exactly one user (ignoring case and surrounding spaces) who was registered by the order's date. "Otto (ext. 42)" and cost splits stay without a caller. The migration only runs while no order has a caller yet, so later renames or new users don't move old orders to someone else. Users see a warning if they try to change their selection afterwards.
 4. **Close order** (CLOSED) — Creator optionally enters the total tip **or** the total amount paid (the other field is calculated: tip = total paid − order sum) and can fill in or correct "Paid By" as well as the PayPal and Wero links. The tip is split evenly among all participants who have at least one item.
 5. **Manage payments** — Users mark themselves as paid; the creator can confirm or revoke payments. In "All Participants", everyone who still has to pay on a closed or archived order stands out: light red row with a red bar on the left, amount in red and a red "UNPAID" badge (`.participant-unpaid` in `dashboard.css`). Rows without items on a regular order owe nothing and keep the grey badge, as do all rows while the order is still open or ordered.
 6. **Archive** (ARCHIVED) — Order disappears from the dashboard and moves to the archive.
@@ -1040,6 +1040,7 @@ Unit tests for weekdays, categories (grouping, adding, moving, deleting, sorting
 Yatta-Yam-Yam/
 ├── pom.xml
 ├── src/test/java/com/nameapp/              # Unit tests (mvn test)
+│   ├── config/DatabaseMigrationCallerTest.java # Callers of earlier orders from their contact name, first start only
 │   ├── config/SecurityConfigRememberMeTest.java # Remember-me survives restarts
 │   ├── config/TimeConfigTest.java          # The restaurants' time zone, default Europe/Berlin
 │   ├── controller/ItemListAccessTest.java  # Who may edit menu lists where, the way back
@@ -1053,6 +1054,7 @@ Yatta-Yam-Yam/
 │   ├── service/ItemListCopyServiceTest.java # Copying a list: items, options, categories, menu files; the old one stays
 │   ├── service/MenuAttachmentServiceTest.java
 │   ├── service/MomentServiceTest.java      # Milestones, anniversary (also 29 February), "everyone has paid you back"
+│   ├── service/OrderServiceCallerTest.java  # Caller: kept on "Mark as Ordered", stays on reopen
 │   ├── service/OrderServiceOptionsTest.java # Saving selections and comments, phone order, item and price checks
 │   ├── service/OrderServiceSuggestionTest.java # Suggest a dish: checks, who may remove it, one into the order
 │   ├── service/RestaurantServiceTest.java  # Restaurants, assigning older orders, the restaurants' lists

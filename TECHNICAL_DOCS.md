@@ -160,7 +160,7 @@ Song ──── n:1 ──► AppUser   (addedBy: wer ihn hochgeladen hat; Son
 | `paypalLink`       | String           | PayPal.me-Link des Erstellers                        |
 | `weroLink`         | String           | Wero-Link des Erstellers                             |
 | `orderedByContact` | String           | Kontaktname, den der Anrufer beim „Mark as Ordered“ angibt; steht im Hinweis „Order already placed!“, solange die Bestellung ORDERED ist. Reopen leert ihn |
-| `caller`           | AppUser (FK)     | Wer telefonisch bestellt hat: der Nutzer, der „Mark as Ordered“ bestätigt hat (Spalte `caller_id`). Steht ab dem Bestellen im Kopf der Bestellseite („Called in by …“) und wird mitbedankt (siehe [Danke sagen](#danke-sagen)). Reopen behält ihn, erneutes „Mark as Ordered“ ersetzt ihn. `null` bei Kostenaufteilungen und bei Bestellungen von davor |
+| `caller`           | AppUser (FK)     | Wer telefonisch bestellt hat: der Nutzer, der „Mark as Ordered“ bestätigt hat (Spalte `caller_id`). Steht ab dem Bestellen im Kopf der Bestellseite („Called in by …“) und wird mitbedankt (siehe [Danke sagen](#danke-sagen)). Reopen behält ihn, erneutes „Mark as Ordered“ ersetzt ihn. Bestellungen von davor bekommen ihn einmalig aus `orderedByContact` (siehe *Als bestellt markieren*). `null` bei Kostenaufteilungen und wo der Kontaktname keinem Nutzer gehört |
 | `paidByName`       | String           | Name der Person, die das Geld ausgelegt hat (beim Anlegen, Schließen und Bearbeiten angebbar, per Knopf "I'm paying" mit dem eigenen Namen vorbelegbar) |
 | `orderType`        | OrderType        | ITEMS (Artikelauswahl aus Menüliste) oder SPLIT (Kostenaufteilung); `null` bei Altbestand = ITEMS |
 | `splitTotal`       | BigDecimal       | Nur SPLIT: Gesamtbetrag, der auf alle Teilnehmer aufgeteilt wird. Beim Anlegen optional, zum Schließen Pflicht |
@@ -631,7 +631,7 @@ ARCHIVED
    - Mit „Fill it from a menu right away" geht es nach dem Anlegen direkt zum Menü-Import für die neue Liste.
    - Bei Listen mit tagesabhängigen Artikeln zeigt ein Badge, wie viele Artikel es am gewählten Datum gibt („4 on Monday“).
 2. **Teilnehmer wählen Speisen** — Jeder Nutzer wählt Menüpositionen mit Mengen aus, und zwar aus dem Angebot des Wochentags der Bestellung (siehe *Tagesabhängige Menüs*), bei Artikeln mit Optionen pro Gericht auch die Auswahl bzw. Extras (siehe *Extras und Auswahl*). Die Auswahl wird als `UserOrderSelection` mit `SelectionItem`-Einträgen gespeichert.
-3. **Als bestellt markieren** (ORDERED) — Wer telefonisch bestellt hat, bestätigt im Telefon-Dialog „Mark as Ordered“ und gibt einen Kontaktnamen an (vorbelegt mit dem eigenen Namen). Der angemeldete Nutzer wird als Anrufer gespeichert (`FoodOrder.caller`): Ab dann steht im Kopf der Bestellseite „Called in by …“ (neben „Created by“ und „Paid by“), und er wird mitbedankt (siehe *Danke sagen*). Wird die Bestellung wiedereröffnet, bleibt der Anrufer gespeichert, wird aber erst wieder angezeigt, wenn sie erneut bestellt oder geschlossen ist; wer sie danach als bestellt markiert, wird der neue Anrufer. Nutzer sehen eine Warnung, wenn sie danach noch ihre Auswahl ändern.
+3. **Als bestellt markieren** (ORDERED) — Wer telefonisch bestellt hat, bestätigt im Telefon-Dialog „Mark as Ordered“ und gibt einen Kontaktnamen an (vorbelegt mit dem eigenen Namen). Der angemeldete Nutzer wird als Anrufer gespeichert (`FoodOrder.caller`): Ab dann steht im Kopf der Bestellseite „Called in by …“ (neben „Created by“ und „Paid by“), und er wird mitbedankt (siehe *Danke sagen*). Wird die Bestellung wiedereröffnet, bleibt der Anrufer gespeichert, wird aber erst wieder angezeigt, wenn sie erneut bestellt oder geschlossen ist; wer sie danach als bestellt markiert, wird der neue Anrufer. Bestellungen, die vor dieser Version bestellt wurden, bekommen den Anrufer beim ersten Start einmalig aus ihrem Kontaktnamen (`DatabaseMigration.backfillCallers`): wenn er der Name genau eines Nutzers ist (ohne Groß-/Kleinschreibung und Leerzeichen am Rand), der am Bestelltag schon registriert war. „Otto (Tel. 42)“ und Kostenaufteilungen bleiben ohne Anrufer. Die Migration läuft nur, solange noch keine Bestellung einen Anrufer hat, damit spätere Umbenennungen oder Registrierungen keine alten Bestellungen umhängen. Nutzer sehen eine Warnung, wenn sie danach noch ihre Auswahl ändern.
 4. **Bestellung schließen** (CLOSED) — Ersteller gibt optional das Gesamttrinkgeld **oder** den insgesamt bezahlten Betrag ein (das jeweils andere Feld wird berechnet: Trinkgeld = Gesamtbetrag − Bestellsumme) und kann „Paid By" sowie PayPal- und Wero-Link ergänzen oder korrigieren. Das Trinkgeld wird gleichmäßig auf alle Teilnehmer mit mindestens einem Artikel aufgeteilt.
 5. **Zahlungen verwalten** — Nutzer markieren sich selbst als bezahlt; Ersteller kann Zahlungen bestätigen oder widerrufen. In „All Participants“ fällt bei geschlossenen oder archivierten Bestellungen auf, wer noch zahlen muss: hellrote Zeile mit rotem Balken links, Betrag in Rot und rotes Badge „UNPAID“ (`.participant-unpaid` in `dashboard.css`). Zeilen ohne Artikel bei einer normalen Bestellung schulden nichts und behalten das graue Badge, ebenso alle Zeilen, solange die Bestellung noch offen oder bestellt ist.
 6. **Archivieren** (ARCHIVED) — Bestellung verschwindet aus dem Dashboard und landet im Archiv.
@@ -1040,6 +1040,7 @@ Unit-Tests für Wochentage, Kategorien (Gruppierung, Anlegen, Verschieben, Lösc
 Yatta-Yam-Yam/
 ├── pom.xml
 ├── src/test/java/com/nameapp/              # Unit-Tests (mvn test)
+│   ├── config/DatabaseMigrationCallerTest.java # Anrufer älterer Bestellungen aus dem Kontaktnamen, nur beim ersten Start
 │   ├── config/SecurityConfigRememberMeTest.java # Remember-Me übersteht Neustarts
 │   ├── config/TimeConfigTest.java          # Zeitzone der Restaurants, Standard Europe/Berlin
 │   ├── controller/ItemListAccessTest.java  # Wer Menülisten wo bearbeiten darf, Rückweg
@@ -1053,6 +1054,7 @@ Yatta-Yam-Yam/
 │   ├── service/ItemListCopyServiceTest.java # Liste kopieren: Artikel, Optionen, Kategorien, Speisekarten-Dateien; die alte bleibt
 │   ├── service/MenuAttachmentServiceTest.java
 │   ├── service/MomentServiceTest.java      # Meilensteine, Jahrestag (auch 29. Februar), „Alle haben zurückgezahlt“
+│   ├── service/OrderServiceCallerTest.java  # Anrufer: beim „Mark as Ordered“ gemerkt, bleibt beim Reopen
 │   ├── service/OrderServiceOptionsTest.java # Auswahl und Kommentare speichern, Telefonbestellung, Artikel- und Preisprüfung
 │   ├── service/OrderServiceSuggestionTest.java # Gericht vorschlagen: Prüfungen, wer entfernen darf, eins in die Bestellung
 │   ├── service/RestaurantServiceTest.java  # Restaurants, ältere Bestellungen zuordnen, die Listen der Restaurants
