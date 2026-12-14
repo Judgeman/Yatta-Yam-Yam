@@ -56,9 +56,10 @@
     <script th:src="@{/js/symbolics-towel.js}" defer></script>
     <script th:src="@{/js/theme-info.js}" defer></script>
     <script th:src="@{/js/jukebox.js}" defer></script>
-    <!-- 15 December to 31 January only (wrappedYear from WrappedHintAdvice), for logged-in
-         users, not on the Wrapped pages themselves: a small hint at the bottom right linking
-         to the review (in December the running year so far, in January the past year).
+    <!-- During the Wrapped season only (wrappedYear from WrappedHintAdvice; by default
+         15 December to 31 January, see /wrapped/setup), for logged-in users, not on the
+         Wrapped pages themselves: a small hint at the bottom right linking to the review
+         (in December the running year so far, in January the past year).
          data-key: what shrinking it is remembered for, so the hint shows again in January.
          A <template> is allowed in <head>; wrapped-hint.js places it in <body>. -->
     <th:block th:if="${wrappedYear != null and user != null and hideWrappedHint == null}">

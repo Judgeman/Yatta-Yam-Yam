@@ -15,6 +15,7 @@ import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.format.TextStyle;
 import java.util.*;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
@@ -28,6 +29,12 @@ import java.util.stream.Collectors;
  * Places are counted by restaurant, not by the name an order was given. Orders from
  * before restaurants existed count by the place typed in until they get a restaurant
  * on the hidden page /restaurants/assign.
+ *
+ * The hall of fame names who spent the most and who ate the most broilers and fries
+ * (see DishGroup), for everyone and per location.
+ *
+ * When a year's review is offered (by default from 15 December, adjustable per year
+ * on /wrapped/setup): see WrappedSeasons.
  */
 @Service
 @Transactional(readOnly = true)
@@ -47,59 +54,26 @@ public class WrappedService {
         this.thanksRepo = thanksRepo;
     }
 
-    // ── Season ────────────────────────────────────────────────────────────────
-    // A year's review opens before Christmas: Wrapped 2026 from
-    // 15 December 2026 on, with the orders so far. It stays through January,
-    // when its figures are final. The season is 15 December to 31 January.
-
-    /** Day in December from which the running year's review is offered. */
-    static final int SEASON_START_DAY = 15;
-
-    /** The day the review of this year opens: 15 December of that year. */
-    public static LocalDate seasonStart(int year) {
-        return LocalDate.of(year, 12, SEASON_START_DAY);
-    }
-
-    /** The newest year with a review: the running one from 15 December, else the past one. */
-    public static int defaultYear(LocalDate today) {
-        return today.isBefore(seasonStart(today.getYear())) ? today.getYear() - 1 : today.getYear();
-    }
-
-    /** Whether the review of this year may be shown: years that are over, the running one from 15 December. */
-    public static boolean isAvailable(int year, LocalDate today) {
-        return year <= defaultYear(today);
-    }
-
-    /** Whether the year is not over yet (its review shows the orders so far). */
-    public static boolean isRunning(int year, LocalDate today) {
-        return year >= today.getYear();
-    }
-
-    /** 15 December to 31 January: every page shows a small hint at the bottom right linking to the review. */
-    public static boolean isSeason(LocalDate today) {
-        return today.getMonthValue() == 1 || !today.isBefore(seasonStart(today.getYear()));
-    }
-
     /** Whether the year has at least one closed or archived order. */
     public boolean hasOrders(int year) {
         return orderRepo.existsByOrderDateBetweenAndStatusIn(
                 LocalDate.of(year, 1, 1), LocalDate.of(year, 12, 31), COMPLETED);
     }
 
-    /** Years with a review (see isAvailable) and at least one closed or archived order, newest first. */
-    public List<Integer> getYearsWithOrders(LocalDate today) {
+    /** Years whose review has opened (see WrappedSeasons.isAvailable) and that have at least one closed or archived order, newest first. */
+    public List<Integer> getYearsWithOrders(WrappedSeasons seasons, LocalDate today) {
         return orderRepo.findOrderDatesByStatusIn(COMPLETED).stream()
                 .map(LocalDate::getYear)
-                .filter(year -> isAvailable(year, today))
                 .distinct()
+                .filter(year -> seasons.isAvailable(year, today))
                 .sorted(Comparator.reverseOrder())
                 .collect(Collectors.toList());
     }
 
     /** One card per year with a review and orders for the overview on /wrapped, newest first. */
-    public List<YearSummary> getYearSummaries(AppUser user, LocalDate today) {
+    public List<YearSummary> getYearSummaries(AppUser user, WrappedSeasons seasons, LocalDate today) {
         List<YearSummary> summaries = new ArrayList<>();
-        for (int year : getYearsWithOrders(today)) {
+        for (int year : getYearsWithOrders(seasons, today)) {
             Wrapped wrapped = build(year, user);
             if (wrapped.overall.isEmpty()) continue;
             summaries.add(new YearSummary(year, wrapped.overall, wrapped.me));
@@ -129,6 +103,7 @@ public class WrappedService {
             wrapped.locations.sort(Comparator.comparing((GroupStats g) -> !g.name.equals(home)));
         }
         wrapped.duel = buildDuel(wrapped.getActiveLocations());
+        wrapped.hallOfFame = buildHallOfFame(facts, wrapped.getActiveLocations(), user);
         return wrapped;
     }
 
@@ -372,6 +347,99 @@ public class WrappedService {
         return rows;
     }
 
+    // ── Hall of fame ──────────────────────────────────────────────────────────
+    // Who spent the most, ate the most broilers and the most fries: for everyone
+    // and per location (the user's own first, like the location slides).
+
+    /** Places shown per award and group of orders: the first three (more on a tie, at most five). */
+    static final int HALL_OF_FAME_PLACES = 3;
+    private static final int HALL_OF_FAME_MAX_NAMES = 5;
+
+    private List<Award> buildHallOfFame(List<OrderFacts> facts, List<GroupStats> activeLocations, AppUser user) {
+        List<String> scopeNames = new ArrayList<>();
+        List<Map<Long, Feaster>> scopes = new ArrayList<>();
+        scopeNames.add("Everyone");
+        scopes.add(feasters(facts));
+        for (GroupStats loc : activeLocations) {
+            List<OrderFacts> atLocation = facts.stream()
+                    .filter(f -> f.order.getLocation() != null && displayName(f.order.getLocation()).equals(loc.name))
+                    .collect(Collectors.toList());
+            scopeNames.add(loc.name);
+            scopes.add(feasters(atLocation));
+        }
+
+        List<Award> awards = new ArrayList<>();
+        awards.add(award("spent", "Big spender", "💸", "Who spent the most?", true,
+                Feaster::getSpent, scopeNames, scopes, user));
+        awards.add(award("broiler", "Broiler champion", DishGroup.BROILER.getEmoji(), "Who ate the most broilers?",
+                false, f -> BigDecimal.valueOf(f.broilers), scopeNames, scopes, user));
+        awards.add(award("fries", "Fries champion", DishGroup.FRIES.getEmoji(), "Who ate the most fries?",
+                false, f -> BigDecimal.valueOf(f.fries), scopeNames, scopes, user));
+        // Only awards somebody won: no broilers all year, no broiler slide
+        return awards.stream().filter(a -> !a.overall.isEmpty()).collect(Collectors.toList());
+    }
+
+    private static Award award(String key, String title, String emoji, String question, boolean money,
+                               Function<Feaster, BigDecimal> value,
+                               List<String> scopeNames, List<Map<Long, Feaster>> scopes, AppUser user) {
+        Award award = new Award(key, title, emoji, question, money);
+        for (int i = 0; i < scopes.size(); i++) {
+            Standings standings = standings(scopeNames.get(i), scopes.get(i).values(), value, user);
+            if (i == 0) award.overall = standings;
+            else award.locations.add(standings);
+        }
+        return award;
+    }
+
+    /** The first places by value (nobody with 0), competition ranking, ties by name. */
+    static Standings standings(String name, Collection<Feaster> feasters,
+                               Function<Feaster, BigDecimal> value, AppUser user) {
+        List<Feaster> withValue = feasters.stream()
+                .filter(f -> value.apply(f).signum() > 0)
+                .collect(Collectors.toList());
+        Standings standings = new Standings(name);
+        for (Ranking.Placed<Feaster> placed : Ranking.rank(withValue, value,
+                Comparator.comparing((Feaster f) -> f.name.toLowerCase(Locale.ROOT)), false)) {
+            if (placed.rank() > HALL_OF_FAME_PLACES || standings.places.size() >= HALL_OF_FAME_MAX_NAMES) break;
+            standings.places.add(new Place(placed.rank(), placed.item().name, placed.value(),
+                    user != null && user.getId() != null && user.getId().equals(placed.item().userId)));
+        }
+        return standings;
+    }
+
+    /** Per participant of these orders: amount (own items plus tip or cost share), broilers and fries. */
+    private static Map<Long, Feaster> feasters(List<OrderFacts> facts) {
+        Map<Long, Feaster> feasters = new LinkedHashMap<>();
+        for (OrderFacts f : facts) {
+            for (UserOrderSelection sel : f.participants) {
+                Feaster feaster = feasters.computeIfAbsent(sel.getUser().getId(),
+                        id -> new Feaster(id, sel.getUser().getName()));
+                feaster.spent = feaster.spent.add(sel.getSubtotal()).add(f.perPersonCharge);
+                for (SelectionItem si : sel.getItems()) {
+                    if (DishGroup.BROILER.matches(si)) feaster.broilers += si.getQuantity();
+                    if (DishGroup.FRIES.matches(si)) feaster.fries += si.getQuantity();
+                }
+            }
+        }
+        return feasters;
+    }
+
+    /** One person's figures for the hall of fame. */
+    static class Feaster {
+        final Long userId;
+        final String name;
+        BigDecimal spent = BigDecimal.ZERO;
+        long broilers;
+        long fries;
+
+        Feaster(Long userId, String name) {
+            this.userId = userId;
+            this.name = name;
+        }
+
+        BigDecimal getSpent() { return spent; }
+    }
+
     // ── Helpers ───────────────────────────────────────────────────────────────
 
     private static String displayName(FoodOrder.Location location) {
@@ -522,6 +590,7 @@ public class WrappedService {
         private GroupStats overall;
         private final List<GroupStats> locations = new ArrayList<>();
         private List<DuelRow> duel = new ArrayList<>();
+        private List<Award> hallOfFame = new ArrayList<>();
         private PersonalStats me;
 
         Wrapped(int year) { this.year = year; }
@@ -531,6 +600,8 @@ public class WrappedService {
         public List<GroupStats> getLocations() { return locations; }
         public PersonalStats getMe() { return me; }
         public List<DuelRow> getDuel() { return duel; }
+        /** Big spender, broiler and fries champion; only those somebody won. */
+        public List<Award> getHallOfFame() { return hallOfFame; }
 
         /** Locations with at least one order, the user's own location first. */
         public List<GroupStats> getActiveLocations() {
@@ -720,6 +791,83 @@ public class WrappedService {
         public long getCount() { return count; }
         public String getDetail() { return detail; }
         public String getVariant() { return variant; }
+    }
+
+    /**
+     * One award of the hall of fame, e.g. "Broiler champion": the first places of
+     * everyone, then of every location with orders.
+     */
+    public static class Award {
+        private final String key;
+        private final String title;
+        private final String emoji;
+        private final String question;
+        private final boolean money;
+        private Standings overall;
+        private final List<Standings> locations = new ArrayList<>();
+
+        Award(String key, String title, String emoji, String question, boolean money) {
+            this.key = key;
+            this.title = title;
+            this.emoji = emoji;
+            this.question = question;
+            this.money = money;
+        }
+
+        /** "spent", "broiler", "fries" */
+        public String getKey() { return key; }
+        public String getTitle() { return title; }
+        public String getEmoji() { return emoji; }
+        public String getQuestion() { return question; }
+        /** The values are amounts in euros (else counts of dishes). */
+        public boolean isMoney() { return money; }
+        public Standings getOverall() { return overall; }
+        /** Per location with orders, the user's own first; a location nobody won has no places. */
+        public List<Standings> getLocations() { return locations; }
+    }
+
+    /** The first places for one group of orders: everyone, or one location. */
+    public static class Standings {
+        private final String name;
+        private final List<Place> places = new ArrayList<>();
+
+        Standings(String name) { this.name = name; }
+
+        public String getName() { return name; }
+        public List<Place> getPlaces() { return places; }
+        public boolean isEmpty() { return places.isEmpty(); }
+        /** The places by rank 1 to 3, for the podium; a rank nobody holds (after a tie) is left out. */
+        public List<List<Place>> getSteps() {
+            List<List<Place>> steps = new ArrayList<>();
+            for (int rank = 1; rank <= HALL_OF_FAME_PLACES; rank++) {
+                final int r = rank;
+                List<Place> step = places.stream().filter(p -> p.rank == r).collect(Collectors.toList());
+                if (!step.isEmpty()) steps.add(step);
+            }
+            return steps;
+        }
+    }
+
+    /** One place in the hall of fame. */
+    public static class Place {
+        private final int rank;
+        private final String name;
+        private final BigDecimal value;
+        private final boolean me;
+
+        Place(int rank, String name, BigDecimal value, boolean me) {
+            this.rank = rank;
+            this.name = name;
+            this.value = value;
+            this.me = me;
+        }
+
+        public int getRank() { return rank; }
+        public String getName() { return name; }
+        public BigDecimal getValue() { return value; }
+        /** The logged-in user. */
+        public boolean isMe() { return me; }
+        public String getMedal() { return rank == 1 ? "🥇" : rank == 2 ? "🥈" : "🥉"; }
     }
 
     /** One line of the location comparison; leader is the index of the highest value, -1 on a tie. */
