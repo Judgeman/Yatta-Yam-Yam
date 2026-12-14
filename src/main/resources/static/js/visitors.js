@@ -3,7 +3,7 @@
  * screen every 1 to 5 minutes, picked at random from that season's cast, never the
  * same one twice in a row. The casts are registered by christmas.js, easter.js,
  * halloween.js, muertos.js, garlic.js, pizza.js, pelmeni.js, pasta.js, gta.js,
- * pokemon.js, mario.js and money.js:
+ * pokemon.js, triplex.js, mario.js and money.js:
  *
  *   yyVisitors.add('easter', { call: 'hoppel', visitors: [ ... ] });
  *
@@ -22,7 +22,7 @@
  * a look that switches on in place (the Money look when a pay dialog opens, a seasonal
  * look when Symbolics is switched off). Typing the season's call word ("hohoho",
  * "hoppel", "spuk", "calavera", "knoblauch", "pizza", "pelmeni", "pasta", "vicecity",
- * "pokemon", "mario", "kaching") outside a form field calls one at once.
+ * "pokemon", "xxx", "mario", "kaching") outside a form field calls one at once.
  *
  * Nothing appears with "reduce motion" switched on in the OS. The figures are inline
  * SVG, ignore the mouse (pointer-events: none) and are removed when they are done.
