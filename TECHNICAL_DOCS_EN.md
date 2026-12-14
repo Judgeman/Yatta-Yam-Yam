@@ -1,6 +1,6 @@
 # Yatta-Yam-Yam – Technical Documentation
 
-**Version:** 1.16.0  
+**Version:** 1.17.0  
 **Date:** December 2026
 
 ---
@@ -48,7 +48,8 @@ Yatta-Yam-Yam is an internal web application for collective food ordering. Users
 - Red badge with the open amount next to your own name in the navbar
 - Dark mode that follows the operating system setting
 - Seasonal looks with occasional visitors: Pizza (6–12 February), Easter (two weeks before Easter until Easter Monday), Garlic (19 April and 6 October), Halloween (18–31 October), Día de los Muertos (1–7 November), Christmas (Monday after Totensonntag until 26 December)
-- Year-end review "Wrapped" with statistics per location and per person (`/wrapped`)
+- Year-end review "Wrapped" with statistics per location and per person and a hall of fame (who spent the most, ate the most broilers, ate the most fries; overall, in Kassel and in Frankfurt) (`/wrapped`)
+- Leaderboard on a hidden page (`/leaderboard`): filter by time span, location, restaurants and dishes, rank by money spent, dishes, orders, average per order or tip; podium for the top 3, bar chart and table; shareable as a link, export as Excel, CSV and JSON
 - Jukebox: songs uploaded on a hidden page play in a small player at the bottom right that a link (`?music=1,2,3`) opens on any page; counts how often each song was played
 - Little moments: "Say thanks" to the creator and whoever advanced the money, "The usual?" (the usual dish in one click), milestones (1st, 10th, 25th, 50th … order), an anniversary card on the dashboard and a small celebration when everyone has paid back; in Wrapped the lunch buddy and a thank-you to everyone who advanced the money
 
@@ -460,6 +461,15 @@ Whoever adds a new hidden page or feature lists it in `links.html` too, so the o
 | GET    | `/wrapped/setup`     | Hidden page: when Wrapped opens per year and until when the hint shows |
 | POST   | `/wrapped/setup`     | Save start (`start`) and end of the hint (`end`) for a year (`year`) |
 | POST   | `/wrapped/setup/reset` | A year (`year`) back to 15 December to 31 January |
+
+### Leaderboard (`LeaderboardController`)
+
+Hidden page, not linked anywhere (listed in `links.html`); logged-in users only.
+
+| Method | Path                    | Description                                         |
+|--------|-------------------------|-----------------------------------------------------|
+| GET    | `/leaderboard`          | Leaderboard. Parameters: `from`, `to` (ISO or `1.3.2026`), `location` (`kassel`/`frankfurt`), `restaurant` (repeatable), `group` (`broiler`/`fries`, repeatable), `dish` (repeatable), `sort` (`spent`, `dishes`, `orders`, `average`, `tip`), `dir=asc`. Without parameters: the current year, no filters |
+| GET    | `/leaderboard/export`   | Download of the current view: the same parameters plus `format` (`xlsx`, `csv`, `json`) and `data` (`leaderboard`, `orders`, `dishes`; `xlsx` holds all three and the filters in one file). 401 without login |
 
 ### Orders (`OrderController`, prefix `/orders`)
 
@@ -890,6 +900,42 @@ With many open orders it is easy to lose track of who marked something as paid �
 
 Technical: the data comes from `TransactionService` (read-only), the page is `last-transactions.html`; the payment method badges come from `fragments/payment-method.html`. On phones the payment method and status move into the neighbouring cells so the table doesn't scroll sideways.
 
+### Leaderboard (hidden page)
+
+Who spent the most, who ate the most broilers? The page `/leaderboard` (not linked anywhere, listed in `links.html`, after login only) ranks everyone by one figure, filtered by time span, location, restaurants and dishes. It changes no data and is open to all users.
+
+- **Default:** no filters, time span = the current year (1 Jan–31 Dec), ranked by "Money spent", most first.
+- **Time span:** from/to date fields, plus the buttons *This year*, *Last year*, *Last 30 days* and *All time* (from the very first order). **The end date always counts**; a hint next to the fields says so ("Both days count"), and so does the chip of the time span ("end date included"). Dates in the wrong order are swapped, with a note saying so.
+- **Location:** Kassel or Frankfurt (otherwise all).
+- **Restaurants:** multiple choice with search; it offers the restaurants of the chosen location with orders in the time span, with their number of orders and location. Restaurants are grouped by name (case-insensitive), orders without a restaurant by the typed-in place.
+- **Dishes:** multiple choice with search; dishes with the same name count together across restaurants and item lists, and the list shows the quantity and the restaurants they came from. Above them, two groups "From every restaurant": *All broilers* and *All fries* (see `DishGroup` below). Picking a dish switches the ranking to "Dishes", unless the ranking was picked by hand.
+- **Rank by:** *Money spent*, *Dishes* (quantity), *Orders joined*, *Ø per order*, *Tip* (own tip share; not with a dish filter), each *Most first* or *Fewest first*. The table's column headers sort too (a second click turns the order around).
+- **When the data really starts:** if the first counted order comes after the start of the time span, a note says so: "With these filters the data only starts in March 2026. The first order that counts is from …". Below the filters it always says from when to when the counted orders run, with the number of orders and people.
+- **Display:** a podium for the top 3 (a tie = the same place, counted 1, 1, 3), from four people on also a bar chart of everyone (one colour, value at the end of the bar, its own colour in dark mode), and below it the table with all figures, favourite dish and first/last order. The user's own row is highlighted. Active filters show as chips above the result; the × on a chip removes the filter.
+- **Share as a link:** all filters, the time span and the ranking are in the URL. On load the page rewrites the address into one canonical form (`history.replaceState`, e.g. `?from=2026-01-01&to=2026-12-31&location=kassel&group=broiler`); "Copy link" copies it (without the Clipboard API a text field to copy from appears). The parameters are in the route table above and on `/links`.
+- **Export:** the "Export" menu downloads exactly the current view: *Excel* (`.xlsx` with the sheets Leaderboard, Orders, Dishes and Filters), and *CSV* and *JSON* each for the leaderboard, the single participations ("Orders") or the single dishes ("Dishes"). Time span, location, filters and ranking are in the file name (`yatta-yam-yam-leaderboard_2026-01-01_2026-12-31_kassel_broilers_by-dishes.csv`) and in the file: in JSON under `filters` and `data`, in Excel on the *Filters* sheet, with the first and last counted order, the link to the view and the counting rule. CSV: UTF-8 with BOM, comma, amounts as `12.50`; cells starting with `=`, `+`, `-` or `@` get a leading `'` (no formulas in Excel).
+
+**What counts** (`LeaderboardService`): as in Wrapped, orders in status CLOSED or ARCHIVED dated within the time span, and per order the participants per `OrderService.isParticipant`.
+
+| Figure | Without a dish filter | With a dish filter |
+|--------|-----------------------|--------------------|
+| Money spent | own items + `getPerPersonCharge` (tip or cost share), paid or not | only the lines of the chosen dishes, without tip |
+| Dishes | sum of the user's item quantities | quantity of the chosen dishes |
+| Orders joined | participations | participations with at least one chosen dish |
+| Ø per order | money spent ÷ orders joined | the same |
+| Tip | sum of the user's tip shares | – |
+
+On a tie, names are listed alphabetically. With a dish filter, people who had none of the dishes are left out.
+
+**Telling broilers and fries apart** (`DishGroup`): there is no "is a broiler" field; the groups recognise dishes by the item's name and the chosen options. Comparison is lower-case, with ä/ö/ü/ß as ae/oe/ue/ss and ½ as 1/2; whatever follows "ohne", "statt", "no", "without" … doesn't count ("Salat ohne Pommes" is no fries dish).
+
+- *Broiler:* "Broiler", "Hendl", "Grillhähnchen", "Brathähnchen", "Grillhuhn" … in the name or an option; an item called just "Hähnchen"; or "Hähnchen"/"Huhn"/"Chicken" together with "½", "halb…", "ganz…", "half" or "whole" (in the name or an option). "Chicken Wings" or "Döner mit Hähnchen" don't count.
+- *Fries:* "Pommes", "Fritten", "Frites" or "Fries" in the name or an option ("Currywurst mit Pommes", side "Pommes").
+
+The line's quantity is what counts. If the dishes go by other names, the words belong in `DishGroup`.
+
+Technical: `LeaderboardController` (page and export), `LeaderboardService` (parse the filters and write them as a URL, load the data, rank; read-only), `LeaderboardExport` (CSV, JSON and XLSX without a library: the XLSX is a hand-written Office Open XML zip), `Ranking` (places with ties, also used by Wrapped), `DishGroup`. Page `leaderboard.html`, styles `static/css/leaderboard.css`, script `static/js/leaderboard.js` (canonical address, copy link, search in the pickers). The filters are a plain GET form; the pickers and the export menu are Bootstrap dropdowns.
+
 ### User statistics
 
 The overview (`/`, `AppUserService.getStatsForUser`) and the `/users` page (`getAllUserStats`) count an order when `OrderService.isParticipant` is true: on item orders with at least one item, on cost splits every person who joined (they have no items).
@@ -944,13 +990,23 @@ If at least two locations have orders, one slide compares them directly (orders,
 
 On a tie, the entry that came up first in the year wins. The location where the user ordered most often comes first. Anyone who took part in no order that year gets a short note instead of the personal slides. The slides "Your lunch buddy" and "A little thank you" only show if there is a lunch buddy or someone who advanced the money; the summary names the lunch buddy.
 
+**Hall of fame** (after "Locations compared", one slide per award):
+
+| Award | Value per person |
+|-------|------------------|
+| 💸 Big spender – "Who spent the most?" | own items + `getPerPersonCharge`, as for "Spent" |
+| 🍗 Broiler champion – "Who ate the most broilers?" | quantity of broiler dishes (`DishGroup.BROILER`, see [Leaderboard](#leaderboard-hidden-page)) |
+| 🍟 Fries champion – "Who ate the most fries?" | quantity of fries dishes (`DishGroup.FRIES`) |
+
+Each slide shows a podium for everyone ("Everyone") and below it the top 3 per location with orders that year (Kassel, Frankfurt; the user's location first). If nobody there had one, it says "Nobody yet". The same value = the same place, ties sorted by name; at most five names per list. Only people above 0 make the podium; the logged-in user is marked "you". If nobody ate a broiler or fries that year, the slide is left out. Calculated in `WrappedService.buildHallOfFame` from the same participations as the rest of Wrapped.
+
 **Hint from 15 December to 31 January** (or as set on `/wrapped/setup`)**:** During this time, every page with a logged-in user (the overview `/` and all subpages, but not `/wrapped` itself and not the public `/version`) shows a small hint "🎁 Your 2026 Wrapped" at the bottom right, linking straight to the story (`/wrapped?year=2026`): in December the running year's (figures so far), in January the past year's (final figures). For this, `WrappedHintAdvice` (`@ControllerAdvice`) adds `wrappedYear` (`WrappedSeasons.hintYear`: the year whose season today falls in; if two overlap, the newer one) to every model if that year has orders; outside this time or without orders it is `null`. It also adds `wrappedSoFar` (the year is still running). The fragment `fragments/theme.html` then renders the hint as a `<template>` in `<head>`, and `static/js/wrapped-hint.js` places it in `<body>`. The × shrinks it to the gift icon; the browser remembers that in `localStorage` (`yy-wrapped-hint-min`) per year, in December with the suffix `-so-far` (e.g. `2026-so-far`): whoever shrinks it in December sees it full-size again in January with the final figures. Outside this time, `/wrapped` stays reachable but is not linked anywhere.
 
 **Days per year (`/wrapped/setup`):** The hidden page `wrapped-setup.html` shows last year while its hint still runs, the running and the next year, each with where it stands ("Wrapped 2026 opens in 7 days, on Monday, 21 December 2026. …"), and sets per year "Opens on" (from then on the year is on `/wrapped`, for good) and "Hint until" (up to and including then the hint shows). It is stored in `WrappedSeason` (`WrappedSeasonService.save`); "Back to the usual …" deletes the row again. A start between 1 November of the year (against a slip of the month) and 31 March of the next is allowed, and an end from the start up to 31 December of the next year at the latest (`WrappedSeasons.problem`); otherwise a message explains what doesn't fit. The rules themselves are in `WrappedSeasons` (no database, so they can be tested): a year is available from its start on, even if that falls in January; before then it stays hidden even after the year is over. The day goes by the restaurants' clock (`Clock` from `TimeConfig`), so Wrapped opens at midnight in Europe/Berlin, not at midnight of the server. Like everything in the app, the page is open to everyone logged in and applies to everyone right away.
 
 **Preview for testing:** `/wrapped?preview=on` makes the Wrapped rules act, for the user's own browser session, as if the next review had already opened (`WrappedPreview`, `WrappedSeasons.previewDate`): usually 15 December of the running year, or the start set on `/wrapped/setup`; once the running year's (and a late last year's) start has been reached, the real date applies. The running year then shows up in the overview and as a story (with the orders so far, marked "Preview · orders so far"), and the hint appears on every page. The overview shows a preview notice with the day it acts as and "End preview" (`/wrapped?preview=off`); otherwise the preview ends with the session. Other users are not affected. The parameter survives the name entry.
 
-**Release notes:** There the feature is deliberately only mentioned as "A secret statistics feature", without details.
+**Release notes:** There the feature is deliberately only mentioned as "A secret statistics feature", without details. v1.17.0 only hints at the hall of fame and the leaderboard ("And the medal goes to …"), without naming the hidden page.
 
 **Rendering:** `wrapped.html` renders each slide as a `<section class="wr-slide">`. `static/js/wrapped.js` turns them into a story: tapping on the right, arrow right, space or swiping left moves on; the left third, arrow left or swiping right goes back. Bars at the top show the progress, the slide number is kept in the URL hash (reloading stays on the slide), and big numbers count up when they appear (not with `prefers-reduced-motion`). Without JavaScript the slides are shown one below the other. Styles: `static/css/wrapped.css`.
 
@@ -1037,7 +1093,7 @@ Application available at: `http://localhost:38443`
 
 ```bash
 mvn package
-java -DYATTA_YAM_YAM_PASSWORD=yourPassword -jar target/yatta-yam-yam-1.16.0.jar
+java -DYATTA_YAM_YAM_PASSWORD=yourPassword -jar target/yatta-yam-yam-1.17.0.jar
 ```
 
 ### Tests
@@ -1066,8 +1122,11 @@ Yatta-Yam-Yam/
 │   ├── model/MenuSectionTest.java
 │   ├── model/ItemListRestaurantTest.java   # Which restaurant a list belongs to, orders moved away from it
 │   ├── model/RestaurantLocationTest.java   # Which restaurants fit an order's location
+│   ├── service/DishGroupTest.java          # Telling broilers and fries by name, "ohne Pommes", other chicken dishes
 │   ├── service/ItemCategoryServiceTest.java
 │   ├── service/ItemListCopyServiceTest.java # Copying a list: items, options, categories, menu files; the old one stays
+│   ├── service/LeaderboardExportTest.java  # Export: CSV (formulas defused), JSON with filters, XLSX parts, file names
+│   ├── service/LeaderboardServiceTest.java # Leaderboard: default filter, link round trip, counting rules, ties, end date included, "starts later"
 │   ├── service/MenuAttachmentServiceTest.java
 │   ├── service/MomentServiceTest.java      # Milestones, anniversary (also 29 February), "everyone has paid you back"
 │   ├── service/OrderServiceOptionsTest.java # Saving selections and comments, phone order, item and price checks
@@ -1077,6 +1136,7 @@ Yatta-Yam-Yam/
 │   ├── service/ThanksServiceTest.java      # Say thanks: who thanks whom, once per order, the dashboard card
 │   ├── service/UsualDishServiceTest.java   # "The usual?": most common dish, options, comment, today's menu, copied lists
 │   ├── service/WrappedBuddyTest.java       # Wrapped: lunch buddy, shared dish, who advanced the money, thanks received
+│   ├── service/WrappedHallOfFameTest.java  # Wrapped: hall of fame overall and per location, ties, empty awards
 │   ├── service/WrappedSeasonServiceTest.java # Wrapped days: save, check, reset; the day in Europe/Berlin
 │   ├── service/WrappedSeasonTest.java      # When Wrapped opens and the hint shows, default and moved
 │   ├── service/WrappedVariantTest.java     # Wrapped: top dishes with the variant picked most
@@ -1098,6 +1158,7 @@ Yatta-Yam-Yam/
     │   │   ├── ItemCategoryController.java   # Categories of a list: add, change, move, delete, sort items
     │   │   ├── ItemListAccess.java           # Who may change a menu list (order page: creator, hidden page: everyone) and the way back
     │   │   ├── ItemListController.java       # Hidden pages /orders/itemlists: overview by restaurant, visibility, restaurant, copy, edit one list
+    │   │   ├── LeaderboardController.java    # Hidden page /leaderboard: leaderboard with filters, export (XLSX, CSV, JSON)
     │   │   ├── LoginController.java          # Cookie login, user flow, /users, /version, /themes, /links
     │   │   ├── MenuAttachmentController.java # Restaurant menu: upload files, links, remove
     │   │   ├── MenuImportController.java     # Menu import: upload/URL, review, add
@@ -1147,13 +1208,17 @@ Yatta-Yam-Yam/
     │       ├── AppUserService.java           # Create/rename users, statistics
     │       ├── ChatService.java              # Chat: messages, limits, cleanup, who is online
     │       ├── ContactService.java           # Save contacts (incl. image upload), delete
+    │       ├── DishGroup.java                # Dish groups "broiler" and "fries": recognises dishes by name and options
     │       ├── ItemCategoryService.java      # Categories: add, rename, order, delete, sort items
     │       ├── ItemListCopyService.java      # Copy a list (e.g. for new prices), the old one stays
+    │       ├── LeaderboardExport.java        # Leaderboard as CSV, JSON and XLSX (no library), file names
+    │       ├── LeaderboardService.java       # Leaderboard: filters (from and to the URL), count, rank (read-only)
     │       ├── MenuAttachmentService.java    # Check and store menu files, links, duplicates, copy them to another list
     │       ├── MomentService.java            # Milestones, anniversary, "everyone has paid you back"
     │       ├── OrderNoteService.java         # Notes: save, delete, visibility
     │       ├── OrderService.java             # Order logic, cost calculation, payments
     │       ├── PaymentCalculatorService.java # Data for the payment calculator (read-only)
+    │       ├── Ranking.java                  # Places with ties (1, 1, 3) for the leaderboard and Wrapped
     │       ├── RestaurantService.java        # Restaurants: save with contact, duplicates, assign older orders, their item lists
     │       ├── SongService.java              # Songs: check and store files, playlist of a link, play count
     │       ├── ThanksService.java            # Say thanks: who thanks whom, the dashboard card, counts
@@ -1161,7 +1226,7 @@ Yatta-Yam-Yam/
     │       ├── UsualDishService.java         # "The usual?": the usual dish for an open order
     │       ├── WrappedSeasons.java           # When a year's Wrapped opens and the hint shows (the rules)
     │       ├── WrappedSeasonService.java     # Read and store the Wrapped days, today in Europe/Berlin
-    │       ├── WrappedService.java           # Figures for the year-end review
+    │       ├── WrappedService.java           # Figures for the year-end review, hall of fame
     │       └── menuimport/                   # Menu import
     │           ├── MenuImportService.java    # Flow: source → Claude or text parser → review form → items
     │           ├── MenuSourceLoader.java     # Upload/web page → PDF, photo (scaled down) or page text
@@ -1185,6 +1250,7 @@ Yatta-Yam-Yam/
         │   │   ├── halloween.css             # Halloween look (inert outside the season)
         │   │   ├── jukebox.css               # Jukebox at the bottom right (?music=…)
         │   │   ├── kaching.css               # Ka-ching! show on confirming a payment (order page only)
+        │   │   ├── leaderboard.css           # Leaderboard: filters, podium, bars, table
         │   │   ├── mario.css                 # Super Mario homage (MAR10 Day, 10 March)
         │   │   ├── moments.css               # Little moments: thanks button, cards, "The usual?", celebration dialog, confetti
         │   │   ├── money.css                 # Money look (link-only; also switched on by the pay dialogs)
@@ -1210,6 +1276,7 @@ Yatta-Yam-Yam/
         │       ├── item-options.js           # Options in the item form: add/remove rows, hints, checks
         │       ├── jukebox.js                # Jukebox: playlist from ?music=…, kept for the tab, play count
         │       ├── kaching.js                # Ka-ching! on confirming a payment: coin burst, coin heap for cash, PAID stamp
+        │       ├── leaderboard.js            # Leaderboard: canonical address, copy link, search in restaurants and dishes
         │       ├── mario.js                  # Mario visitors: pixel chef, broccoli, bird with pizza, brick block
         │       ├── moments.js                # Little moments: celebrations one after another, closable cards, confetti and hearts
         │       ├── money.js                  # Money visitors: winged banknotes, piggy bank, rolling coin, coin on a line, empty wallet
@@ -1256,6 +1323,7 @@ Yatta-Yam-Yam/
             ├── links.html                    # Hidden page: overview of all hidden pages and features
             ├── music.html                    # Hidden page: songs for the jukebox and the link generator
             ├── last-transactions.html        # Hidden page: latest markings as paid and take-backs
+            ├── leaderboard.html              # Hidden page: leaderboard with podium, bars, table and export
             ├── themes.html                   # Hidden page: all looks with preview links
             ├── users.html                    # User statistics
             ├── version.html                  # Version info

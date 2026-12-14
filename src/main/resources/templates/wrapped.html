@@ -187,6 +187,47 @@
                 </table>
             </div>
         </section>
+
+        <!-- ── Hall of fame: big spender, broiler and fries champion (WrappedService.buildHallOfFame).
+             A podium for everyone, then the first places per location. Only awards somebody won. ── -->
+        <section th:each="award : ${wrapped.hallOfFame}" class="wr-slide" tabindex="-1"
+                 th:classappend="${award.key == 'spent'} ? 'wr-theme-forest' : (${award.key == 'broiler'} ? 'wr-theme-sunset' : 'wr-theme-berry')"
+                 th:aria-label="'Hall of fame: ' + ${award.title}">
+            <div class="wr-content wr-center">
+                <div class="wr-kicker">Hall of fame · <span th:text="${award.title}">Big spender</span></div>
+                <div class="wr-emoji" th:text="${award.emoji}" aria-hidden="true">💸</div>
+                <h2 class="wr-title" th:text="${award.question}">Who spent the most?</h2>
+
+                <ol class="wr-podium" aria-label="Everyone">
+                    <li th:each="step : ${award.overall.steps}" class="wr-step"
+                        th:classappend="'wr-step-' + ${step[0].rank}">
+                        <div th:each="p : ${step}" class="wr-step-person" th:classappend="${p.me} ? 'is-me'">
+                            <span class="wr-step-name"><span th:text="${p.name}">Nik</span><span
+                                    th:if="${p.me}" class="wr-you">you</span></span>
+                            <span class="wr-step-value" th:insert="~{:: hofValue(${award}, ${p.value})}">€0.00</span>
+                        </div>
+                        <div class="wr-step-block" th:aria-label="'Place ' + ${step[0].rank}">
+                            <span th:text="${step[0].medal}" aria-hidden="true">🥇</span>
+                        </div>
+                    </li>
+                </ol>
+
+                <div class="wr-hof-locations" th:unless="${award.locations.empty}">
+                    <div th:each="loc : ${award.locations}" class="wr-hof-location">
+                        <div class="wr-tile-label" th:text="'📍 ' + ${loc.name}">📍 Kassel</div>
+                        <ol th:unless="${loc.empty}" class="wr-hof-list">
+                            <li th:each="p : ${loc.places}" th:classappend="${p.me} ? 'is-me'">
+                                <span th:text="${p.medal}" th:aria-label="'Place ' + ${p.rank}">🥇</span>
+                                <span class="wr-hof-name" th:text="${p.name}">Nik</span><span
+                                    th:if="${p.me}" class="wr-you">you</span>
+                                <span class="wr-hof-value" th:insert="~{:: hofValue(${award}, ${p.value})}">0×</span>
+                            </li>
+                        </ol>
+                        <div th:if="${loc.empty}" class="wr-hof-none">Nobody yet</div>
+                    </div>
+                </div>
+            </div>
+        </section>
     </th:block>
 
     <!-- ── You ───────────────────────────────────────────────────────────── -->
@@ -434,6 +475,14 @@
         <button type="button" class="wr-nav-btn" data-wr-next aria-label="Next slide">&rsaquo;</button>
     </nav>
 </main>
+
+<!-- A value of the hall of fame: an amount ("€312.50") or how often ("12×").
+     Only included via th:insert; never rendered here. -->
+<th:block th:if="false">
+    <th:block th:fragment="hofValue(award, value)"><th:block th:if="${award.money}"
+            th:text="'€' + ${#numbers.formatDecimal(value,1,'COMMA',2,'POINT')}">€0.00</th:block><th:block
+            th:unless="${award.money}" th:text="${#numbers.formatInteger(value,1,'COMMA')} + '×'">0×</th:block></th:block>
+</th:block>
 
 <script th:src="@{/js/wrapped.js}"></script>
 </body>
