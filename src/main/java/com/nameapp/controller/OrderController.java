@@ -1164,7 +1164,7 @@ public class OrderController {
         model.addAttribute("myNote", noteService.findNote(order, currentUser).orElse(null));
         model.addAttribute("noteMaxLength", OrderNote.MAX_LENGTH);
 
-        // Saying thanks to the creator (and whoever advanced the money); 🙏 next to everyone who did
+        // Saying thanks to the creator (and whoever phoned it through or advanced the money); 🙏 next to everyone who did
         boolean mayThank = thanksService.mayThank(order, mySelection.orElse(null), currentUser);
         model.addAttribute("mayThank", mayThank);
         model.addAttribute("hasThanked", mayThank && thanksService.hasThanked(order, currentUser));
@@ -1330,7 +1330,7 @@ public class OrderController {
         orderService.findOrder(id).ifPresent(order -> {
             if (!order.isSplitOrder() && (order.getStatus() == FoodOrder.OrderStatus.OPEN ||
                     order.getStatus() == FoodOrder.OrderStatus.ORDERED))
-                orderService.markAsOrdered(id, contactName);
+                orderService.markAsOrdered(id, contactName, user.get());
         });
         return "redirect:/orders/" + id;
     }
