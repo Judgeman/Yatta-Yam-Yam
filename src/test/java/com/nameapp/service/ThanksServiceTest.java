@@ -108,6 +108,27 @@ class ThanksServiceTest {
     }
 
     @Test
+    void whoeverPhonedItThroughIsThankedToo() {
+        order.setCaller(paula);
+        assertEquals(List.of("Otto", "Paula"), ThanksService.recipientsOf(order));
+
+        // Creator, caller and payee: the order of the work
+        order.setPaidByName("Nik");
+        assertEquals(List.of("Otto", "Paula", "Nik"), ThanksService.recipientsOf(order));
+        assertEquals(List.of("Otto", "Nik"), ThanksService.recipientsFor(order, paula));
+        assertTrue(ThanksService.isRecipient(order, paula));
+
+        // Whoever called and paid is thanked once
+        order.setPaidByName("PAULA");
+        assertEquals(List.of("Otto", "Paula"), ThanksService.recipientsOf(order));
+
+        // The creator who called himself is thanked once
+        order.setPaidByName(null);
+        order.setCaller(otto);
+        assertEquals(List.of("Otto"), ThanksService.recipientsOf(order));
+    }
+
+    @Test
     void nobodyThanksThemselves() {
         order.setPaidByName("Nik");
         assertEquals(List.of("Nik"), ThanksService.recipientsFor(order, otto));
@@ -151,6 +172,16 @@ class ThanksServiceTest {
         // With someone else having advanced the money, the creator can thank them
         order.setPaidByName("Nik");
         assertTrue(service.mayThank(order, selection(order, otto, true), otto));
+    }
+
+    @Test
+    void theCreatorCanThankWhoeverPhonedForHim() {
+        order.setCaller(paula);
+        assertTrue(service.mayThank(order, selection(order, otto, true), otto));
+        assertEquals(List.of("Paula"), ThanksService.recipientsFor(order, otto));
+
+        // And the caller who ate along thanks the creator
+        assertTrue(service.mayThank(order, selection(order, paula, true), paula));
     }
 
     @Test
@@ -214,6 +245,26 @@ class ThanksServiceTest {
         assertEquals(List.of("Paula", "Nik"), forLea.get(0).getNames());
 
         assertTrue(service.unseenFor(paula, NOW).isEmpty());
+    }
+
+    @Test
+    void theCallerFindsTheThanksOnTheCardAndInTheOverview() {
+        order.setCaller(nik);
+        when(thanksRepo.findByCreatedAtAfterOrderByCreatedAtAscIdAsc(any())).thenReturn(List.of(
+                thanks(order, paula, NOW.minusDays(1)),
+                // His own thanks to Otto aren't for him
+                thanks(order, nik, NOW.minusHours(2))));
+        when(thanksRepo.findAll()).thenReturn(List.of(
+                thanks(order, paula, NOW.minusDays(1)),
+                thanks(order, nik, NOW.minusHours(2))));
+
+        List<ThanksGroup> forNik = service.unseenFor(nik, NOW);
+        assertEquals(1, forNik.size());
+        assertEquals(List.of("Paula"), forNik.get(0).getNames());
+        assertEquals(1, service.countReceived(nik));
+
+        // Otto, the creator, still gets both
+        assertEquals(List.of("Paula", "Nik"), service.unseenFor(otto, NOW).get(0).getNames());
     }
 
     @Test

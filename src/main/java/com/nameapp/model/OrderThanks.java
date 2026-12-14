@@ -6,8 +6,9 @@ import java.time.LocalDateTime;
 
 /**
  * Someone who ate along says thank you for an order: at most once per person and
- * order. The thanks goes to the people who did the work, the order's creator and
- * whoever advanced the money (see ThanksService.recipientsOf). They see it as a card
+ * order. The thanks goes to the people who did the work, the order's creator, whoever
+ * phoned it through and whoever advanced the money (see ThanksService.recipientsOf),
+ * as the order says now: it isn't stored whom it was for. They see it as a card
  * on the dashboard; the order page shows 🙏 next to everyone who said thanks.
  */
 @Entity

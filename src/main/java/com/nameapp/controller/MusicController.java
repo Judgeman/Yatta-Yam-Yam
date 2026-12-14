@@ -2,7 +2,9 @@ package com.nameapp.controller;
 
 import com.nameapp.model.AppUser;
 import com.nameapp.model.Song;
+import com.nameapp.model.SongAlbum;
 import com.nameapp.service.AppUserService;
+import com.nameapp.service.SongAlbumService;
 import com.nameapp.service.SongService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.core.io.FileSystemResource;
@@ -26,16 +28,21 @@ import java.util.*;
  * download them, and build links with ?music=1,2,3 that open a small jukebox at the
  * bottom right of any page (js/jukebox.js, which also reports each play here).
  * Everyone with the name login can listen; only the uploader may rename or delete a song.
+ * Songs are grouped in albums that anyone can create; anyone may upload into an album or
+ * move songs between albums and "Unsorted" (songs without an album). Only an album's
+ * creator may rename or delete it; deleting it puts its songs back under "Unsorted".
  */
 @Controller
 @RequestMapping("/music")
 public class MusicController {
 
     private final SongService songService;
+    private final SongAlbumService albumService;
     private final AppUserService userService;
 
-    public MusicController(SongService songService, AppUserService userService) {
+    public MusicController(SongService songService, SongAlbumService albumService, AppUserService userService) {
         this.songService = songService;
+        this.albumService = albumService;
         this.userService = userService;
     }
 
@@ -59,6 +66,25 @@ public class MusicController {
         return song.getAddedBy() != null && song.getAddedBy().getId().equals(user.getId());
     }
 
+    private static boolean isCreator(SongAlbum album, AppUser user) {
+        return album.getCreatedBy() != null && album.getCreatedBy().getId().equals(user.getId());
+    }
+
+    /** The album of a form field ("3"); null for "" (Unsorted), a missing or an unknown album */
+    private SongAlbum album(String albumId) {
+        if (albumId == null || albumId.isBlank()) return null;
+        try {
+            return albumService.find(Long.valueOf(albumId.trim())).orElse(null);
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    /** Where to show an album on the page */
+    private static String anchor(SongAlbum album) {
+        return album != null ? "album-" + album.getId() : "unsorted";
+    }
+
     /** "2026-12-04" from the date field; null if empty or not a date */
     private static LocalDate parseDate(String value) {
         if (value == null || value.isBlank()) return null;
@@ -71,8 +97,10 @@ public class MusicController {
 
     // ── The hidden page ──────────────────────────────────────────────────────
 
+    /** album: preselected in the upload form (from an album's "Upload here") */
     @GetMapping
-    public String page(HttpServletRequest request, Model model) {
+    public String page(@RequestParam(required = false) String album,
+                       HttpServletRequest request, Model model) {
         Optional<AppUser> user = currentUser(request);
         if (user.isEmpty()) {
             // Come back here after the name login
@@ -80,27 +108,38 @@ public class MusicController {
             return "redirect:/";
         }
         model.addAttribute("user", user.get());
-        model.addAttribute("songs", songService.findAll());
+        List<Song> songs = songService.findAll();
+        SongAlbum uploadAlbum = album(album);
+        model.addAttribute("songs", songs);
+        model.addAttribute("shelves", albumService.shelves(songs));
+        model.addAttribute("albums", albumService.findAll());
+        model.addAttribute("uploadAlbumId", uploadAlbum != null ? uploadAlbum.getId() : null);
         model.addAttribute("today", LocalDate.now());
         model.addAttribute("maxPlaylist", SongService.MAX_PLAYLIST);
         return "music";
     }
 
+    /** albumId: the album to upload into; empty for "Unsorted" */
     @PostMapping("/upload")
     public String upload(@RequestParam(required = false) List<MultipartFile> files,
                          @RequestParam(required = false) String songDate,
+                         @RequestParam(required = false) String albumId,
                          HttpServletRequest request, RedirectAttributes redirect) {
         Optional<AppUser> user = currentUser(request);
         if (user.isEmpty()) return "redirect:/";
 
-        SongService.UploadResult result = songService.addFiles(files, parseDate(songDate), user.get());
+        SongAlbum album = album(albumId);
+        SongService.UploadResult result = songService.addFiles(files, parseDate(songDate), album, user.get());
         List<String> notes = new ArrayList<>();
-        if (result.getAdded() > 0) notes.add(result.getAdded() == 1 ? "1 song added." : result.getAdded() + " songs added.");
+        if (result.getAdded() > 0) {
+            String where = album != null ? " to “" + album.getName() + "”." : ".";
+            notes.add((result.getAdded() == 1 ? "1 song added" : result.getAdded() + " songs added") + where);
+        }
         for (String title : result.getDuplicates()) notes.add("“" + title + "” was already there.");
         if (notes.isEmpty() && result.getErrors().isEmpty()) notes.add("Please choose a song.");
         redirect.addFlashAttribute("musicNotice", String.join(" ", notes));
         redirect.addFlashAttribute("musicErrors", result.getErrors());
-        return "redirect:/music";
+        return result.getAdded() > 0 ? "redirect:/music#" + anchor(album) : "redirect:/music";
     }
 
     @PostMapping("/{id}/edit")
@@ -124,6 +163,87 @@ public class MusicController {
         songService.find(id).filter(song -> isUploader(song, user.get())).ifPresent(song -> {
             songService.delete(song);
             redirect.addFlashAttribute("musicNotice", "“" + song.getTitle() + "” deleted.");
+        });
+        return "redirect:/music";
+    }
+
+    /** Into an album (albumId), or back to "Unsorted" (albumId empty). Anyone may sort songs. */
+    @PostMapping("/{id}/move")
+    public String move(@PathVariable Long id, @RequestParam(required = false) String albumId,
+                       HttpServletRequest request, RedirectAttributes redirect) {
+        Optional<AppUser> user = currentUser(request);
+        if (user.isEmpty()) return "redirect:/";
+        Optional<Song> song = songService.find(id);
+        if (song.isEmpty()) return "redirect:/music";
+        SongAlbum album = album(albumId);
+        songService.move(song.get(), album);
+        redirect.addFlashAttribute("musicNotice", "“" + song.get().getTitle() + "” moved to “"
+                + (album != null ? album.getName() : SongAlbumService.UNSORTED) + "”.");
+        return "redirect:/music#song-" + id;
+    }
+
+    /** The songs ticked on the page (ids=3,7,12) into an album, or back to "Unsorted". */
+    @PostMapping("/move")
+    public String moveSeveral(@RequestParam(required = false) String ids,
+                              @RequestParam(required = false) String albumId,
+                              HttpServletRequest request, RedirectAttributes redirect) {
+        Optional<AppUser> user = currentUser(request);
+        if (user.isEmpty()) return "redirect:/";
+        SongAlbum album = album(albumId);
+        int moved = songService.moveAll(SongService.parseIds(ids, Integer.MAX_VALUE), album);
+        if (moved == 0) {
+            redirect.addFlashAttribute("musicNotice", "Please tick the songs to move first.");
+            return "redirect:/music";
+        }
+        redirect.addFlashAttribute("musicNotice", (moved == 1 ? "1 song" : moved + " songs") + " moved to “"
+                + (album != null ? album.getName() : SongAlbumService.UNSORTED) + "”.");
+        return "redirect:/music#" + anchor(album);
+    }
+
+    // ── Albums ───────────────────────────────────────────────────────────────
+
+    @PostMapping("/albums")
+    public String createAlbum(@RequestParam(required = false) String name,
+                              HttpServletRequest request, RedirectAttributes redirect) {
+        Optional<AppUser> user = currentUser(request);
+        if (user.isEmpty()) return "redirect:/";
+        try {
+            SongAlbum album = albumService.create(name, user.get());
+            redirect.addFlashAttribute("musicNotice", "Album “" + album.getName()
+                    + "” created. Upload songs into it or move songs there.");
+            return "redirect:/music#" + anchor(album);
+        } catch (SongAlbumService.AlbumException e) {
+            redirect.addFlashAttribute("musicErrors", List.of(e.getMessage()));
+            return "redirect:/music";
+        }
+    }
+
+    @PostMapping("/albums/{id}/rename")
+    public String renameAlbum(@PathVariable Long id, @RequestParam(required = false) String name,
+                              HttpServletRequest request, RedirectAttributes redirect) {
+        Optional<AppUser> user = currentUser(request);
+        if (user.isEmpty()) return "redirect:/";
+        Optional<SongAlbum> album = albumService.find(id).filter(a -> isCreator(a, user.get()));
+        if (album.isEmpty()) return "redirect:/music";
+        try {
+            albumService.rename(album.get(), name);
+            redirect.addFlashAttribute("musicNotice", "Album “" + album.get().getName() + "” saved.");
+        } catch (SongAlbumService.AlbumException e) {
+            redirect.addFlashAttribute("musicErrors", List.of(e.getMessage()));
+        }
+        return "redirect:/music#" + anchor(album.get());
+    }
+
+    @PostMapping("/albums/{id}/delete")
+    public String deleteAlbum(@PathVariable Long id, HttpServletRequest request, RedirectAttributes redirect) {
+        Optional<AppUser> user = currentUser(request);
+        if (user.isEmpty()) return "redirect:/";
+        albumService.find(id).filter(album -> isCreator(album, user.get())).ifPresent(album -> {
+            int songs = albumService.delete(album);
+            String moved = songs == 0 ? "" : songs == 1
+                    ? " Its song is under “" + SongAlbumService.UNSORTED + "” now."
+                    : " Its " + songs + " songs are under “" + SongAlbumService.UNSORTED + "” now.";
+            redirect.addFlashAttribute("musicNotice", "Album “" + album.getName() + "” deleted." + moved);
         });
         return "redirect:/music";
     }

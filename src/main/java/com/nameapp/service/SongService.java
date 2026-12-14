@@ -2,6 +2,7 @@ package com.nameapp.service;
 
 import com.nameapp.model.AppUser;
 import com.nameapp.model.Song;
+import com.nameapp.model.SongAlbum;
 import com.nameapp.repository.SongRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -27,6 +28,7 @@ import java.util.stream.Collectors;
  * extension that matches their actual content, so nothing but audio is ever served.
  * That folder is not under uploads/ on purpose: /uploads/** is reachable without the
  * password, the songs only via MusicController for logged-in users.
+ * Albums (SongAlbumService) group the songs; a song without an album is "Unsorted".
  */
 @Service
 @Transactional
@@ -150,8 +152,11 @@ public class SongService {
 
     // ── Changing ─────────────────────────────────────────────────────────────
 
-    /** Uploads several files; songDate (may be null: today) applies to all of them. */
-    public UploadResult addFiles(List<MultipartFile> files, LocalDate songDate, AppUser user) {
+    /**
+     * Uploads several files; songDate (may be null: today) and album (may be null:
+     * "Unsorted") apply to all of them.
+     */
+    public UploadResult addFiles(List<MultipartFile> files, LocalDate songDate, SongAlbum album, AppUser user) {
         UploadResult result = new UploadResult();
         if (files == null) return result;
         for (MultipartFile file : files) {
@@ -161,7 +166,7 @@ public class SongService {
                 if (file.getSize() > MAX_FILE_BYTES) {
                     throw new SongException("“" + cleanFileName(name) + "” is larger than 50 MB.");
                 }
-                Added added = addFile(file.getBytes(), name, songDate, user);
+                Added added = addFile(file.getBytes(), name, songDate, album, user);
                 if (added.isDuplicate()) result.duplicates.add(added.getSong().getTitle());
                 else result.added++;
             } catch (SongException e) {
@@ -173,7 +178,11 @@ public class SongService {
         return result;
     }
 
-    public Added addFile(byte[] bytes, String fileName, LocalDate songDate, AppUser user) {
+    /**
+     * Stores one song in the album (null: "Unsorted"). A file that is already there is not
+     * stored again and stays where it is.
+     */
+    public Added addFile(byte[] bytes, String fileName, LocalDate songDate, SongAlbum album, AppUser user) {
         String shown = cleanFileName(fileName);
         String type = detectType(bytes);
         if (type == null) {
@@ -203,6 +212,7 @@ public class SongService {
         song.setSha256(sha256);
         song.setAddedAt(LocalDateTime.now());
         song.setAddedBy(user);
+        song.setAlbum(album);
         return new Added(repo.save(song), false);
     }
 
@@ -212,6 +222,21 @@ public class SongService {
         if (!cleaned.isEmpty()) song.setTitle(cleaned);
         if (songDate != null) song.setSongDate(songDate);
         return repo.save(song);
+    }
+
+    /** Into the album, or back to "Unsorted" with null. Anyone may sort songs; it changes nothing else. */
+    public Song move(Song song, SongAlbum album) {
+        song.setAlbum(album);
+        return repo.save(song);
+    }
+
+    /** Moves the songs with these ids (unknown ones are left out); returns how many there were. */
+    public int moveAll(List<Long> ids, SongAlbum album) {
+        if (ids == null || ids.isEmpty()) return 0;
+        List<Song> songs = repo.findAllById(ids);
+        for (Song song : songs) song.setAlbum(album);
+        repo.saveAll(songs);
+        return songs.size();
     }
 
     public void delete(Song song) {
@@ -238,13 +263,18 @@ public class SongService {
      * "3 7 12"). Repeated ids count once, at most MAX_PLAYLIST.
      */
     public static List<Long> parseIds(String value) {
+        return parseIds(value, MAX_PLAYLIST);
+    }
+
+    /** Like {@link #parseIds(String)}, with at most max ids (for moving the ticked songs). */
+    public static List<Long> parseIds(String value, int max) {
         if (value == null) return List.of();
         LinkedHashSet<Long> ids = new LinkedHashSet<>();
         for (String part : value.split("[^0-9]+")) {
             if (part.isEmpty() || part.length() > 18) continue;
             long id = Long.parseLong(part);
             if (id > 0) ids.add(id);
-            if (ids.size() >= MAX_PLAYLIST) break;
+            if (ids.size() >= max) break;
         }
         return new ArrayList<>(ids);
     }
