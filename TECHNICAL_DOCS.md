@@ -132,6 +132,8 @@ FoodOrder ──── n:1 ──► Restaurant ──── n:1 ──► Conta
 ItemList ──── n:1 ──► Restaurant   (ein Restaurant kann mehrere Listen haben, z. B. eine neue nach einer Preisänderung; Listen von vorher haben keins, bis es zugeordnet wird)
 
 Song ──── n:1 ──► AppUser   (addedBy: wer ihn hochgeladen hat; Songs für die Jukebox)
+
+WrappedSeason   (für sich: wann Wrapped eines Jahres öffnet und bis wann der Hinweis erscheint)
 ```
 
 ### AppUser
@@ -372,6 +374,16 @@ Ein Song für die [Jukebox](#13-jukebox) (Tabelle `song`), hochgeladen auf der v
 | `addedAt`      | LocalDateTime | Zeitpunkt des Uploads                                            |
 | `addedBy`      | AppUser       | Wer ihn hochgeladen hat; nur diese Person darf ihn bearbeiten oder löschen |
 
+### WrappedSeason
+
+Wann der Jahresrückblick eines Jahres abweichend vom Üblichen (15. Dezember bis 31. Januar) angeboten wird (Tabelle `wrapped_season`, eine Zeile pro Jahr), gesetzt auf der versteckten Seite `/wrapped/setup`, siehe [Zeitraum pro Jahr](#jahresrückblick-wrapped). Jahre ohne Zeile folgen dem Standard.
+
+| Feld         | Typ          | Beschreibung                                                             |
+|--------------|--------------|--------------------------------------------------------------------------|
+| `reviewYear` | Integer (PK) | Das Jahr des Rückblicks (Spalte `review_year`; `year` ist in H2 ein Schlüsselwort) |
+| `startDate`  | LocalDate    | Ab diesem Tag gibt es den Rückblick des Jahres (zwischen 1. November des Jahres und 31. März des Folgejahres) |
+| `endDate`    | LocalDate    | Bis einschließlich diesem Tag zeigt jede Seite den Hinweis (ab `startDate`, spätestens 31. Dezember des Folgejahres) |
+
 ---
 
 ## 5. Authentifizierung & Session
@@ -445,6 +457,9 @@ Wer eine neue versteckte Seite oder Funktion einbaut, trägt sie auch in `links.
 |---------|--------------------|---------------------------------------------------|
 | GET     | `/wrapped`         | Übersicht aller Jahre mit Rückblick und Bestellungen |
 | GET     | `/wrapped?year=2025` | Story „Wrapped“ dieses Jahres                    |
+| GET     | `/wrapped/setup`   | Versteckte Seite: wann Wrapped pro Jahr öffnet und bis wann der Hinweis erscheint |
+| POST    | `/wrapped/setup`   | Beginn (`start`) und Ende des Hinweises (`end`) für ein Jahr (`year`) speichern |
+| POST    | `/wrapped/setup/reset` | Ein Jahr (`year`) zurück auf 15. Dezember bis 31. Januar           |
 
 ### Bestellungen (`OrderController`, Präfix `/orders`)
 
@@ -886,10 +901,10 @@ Die Übersicht (`/`, `AppUserService.getStatsForUser`) und die Seite `/users` (`
 
 ### Jahresrückblick „Wrapped“
 
-Ein Jahresrückblick im Story-Format (wie Spotify Wrapped): Folien zum Durchtippen mit den Zahlen eines Jahres, erst für alle und pro Standort, dann für den angemeldeten Nutzer. Angeboten werden abgeschlossene Jahre und, ab Mitte Dezember, das laufende: Wrapped 2026 gibt es ab dem 15.12.2026 mit den Bestellungen bis dahin („so far“) und im Januar mit den endgültigen Zahlen (`WrappedService.isAvailable`, Beginn `WrappedService.seasonStart`).
+Ein Jahresrückblick im Story-Format (wie Spotify Wrapped): Folien zum Durchtippen mit den Zahlen eines Jahres, erst für alle und pro Standort, dann für den angemeldeten Nutzer. Angeboten werden abgeschlossene Jahre und, ab Mitte Dezember, das laufende: Wrapped 2026 gibt es ab dem 15.12.2026 mit den Bestellungen bis dahin („so far“) und im Januar mit den endgültigen Zahlen (`WrappedSeasons.isAvailable`, Beginn `WrappedSeasons.start`). Beginn und Ende lassen sich pro Jahr verschieben, siehe [Zeitraum pro Jahr](#jahresrückblick-wrapped) unten.
 
 - `GET /wrapped` (`wrapped-years.html`) listet alle angebotenen Jahre mit Bestellungen als Karten, neuestes zuerst, je mit Bestellungen, insgesamt gezahlt, beliebtestem Gericht und den eigenen Bestellungen und Ausgaben (`WrappedService.getYearSummaries`). Die Karte des laufenden Jahres trägt „Orders so far · final figures in January“. Ein Klick startet die Story des Jahres. Gibt es noch kein Jahr mit Bestellungen, kündigt eine Karte das nächste Jahr mit seinem Starttag an („Coming on 15 December 2026“). Das × führt zum Dashboard.
-- `GET /wrapped?year=2025` (`wrapped.html`) spielt die Story dieses Jahres. Ist das Jahr noch nicht vorbei (ab dem 15. Dezember), zeigt die erste Folie „Orders so far · final figures in January“ und die Zusammenfassung „… of 2026 so far“. Das laufende Jahr vor dem 15. Dezember, ein zukünftiges, ein ungültiges oder kein Jahr führt zurück zur Übersicht. Das × und die letzte Folie („All years“) führen ebenfalls zur Übersicht.
+- `GET /wrapped?year=2025` (`wrapped.html`) spielt die Story dieses Jahres. Ist das Jahr noch nicht vorbei (ab seinem Beginn, üblich 15. Dezember), zeigt die erste Folie „Orders so far · final figures in January“ und die Zusammenfassung „… of 2026 so far“. Ein Jahr vor seinem Beginn, ein zukünftiges, ein ungültiges oder kein Jahr führt zurück zur Übersicht. Das × und die letzte Folie („All years“) führen ebenfalls zur Übersicht.
 
 **Was zählt** (`WrappedService`): Bestellungen mit Datum im gewählten Jahr im Status CLOSED oder ARCHIVED (die Beträge stehen fest) und mit mindestens einem Teilnehmer nach `OrderService.isParticipant`. Offene und bestellte Bestellungen zählen erst nach dem Schließen; Bestellungen ohne Standort zählen nur in der Gesamtfolie.
 
@@ -929,9 +944,11 @@ Haben mindestens zwei Standorte Bestellungen, vergleicht eine Folie sie direkt (
 
 Bei Gleichstand gewinnt der Eintrag, der im Jahr zuerst vorkam. Der Standort, an dem der Nutzer am häufigsten bestellt hat, kommt zuerst. Wer im Jahr an keiner Bestellung teilgenommen hat, sieht statt der persönlichen Folien eine Hinweisfolie. Die Folien „Your lunch buddy“ und „A little thank you“ erscheinen nur, wenn es einen Mittagspartner bzw. jemanden gibt, der Geld ausgelegt hat; die Zusammenfassung nennt den Mittagspartner.
 
-**Hinweis vom 15. Dezember bis 31. Januar:** In dieser Zeit zeigt jede Seite mit angemeldetem Nutzer (Übersicht `/` und alle Unterseiten, nicht `/wrapped` selbst und nicht die öffentliche `/version`) unten rechts einen kleinen Hinweis „🎁 Your 2026 Wrapped“ mit Link direkt auf die Story (`/wrapped?year=2026`): im Dezember die des laufenden Jahres (bisherige Zahlen), im Januar die des Vorjahres (endgültige Zahlen). Dafür legt `WrappedHintAdvice` (`@ControllerAdvice`) `wrappedYear` (`WrappedService.defaultYear`) in jedes Model, sofern dieses Jahr Bestellungen hat; außerhalb dieser Zeit (`WrappedService.isSeason`) oder ohne Bestellungen ist es `null`. Dazu kommt `wrappedSoFar` (das Jahr läuft noch). Das Fragment `fragments/theme.html` rendert den Hinweis dann als `<template>` im `<head>`, `static/js/wrapped-hint.js` setzt ihn in den `<body>`. Das × verkleinert ihn auf das Geschenk-Symbol; das merkt sich der Browser in `localStorage` (`yy-wrapped-hint-min`) pro Jahr, im Dezember mit dem Zusatz `-so-far` (z. B. `2026-so-far`): Wer ihn im Dezember verkleinert, sieht ihn im Januar mit den endgültigen Zahlen wieder groß. Außerhalb dieser Zeit ist `/wrapped` weiter erreichbar, wird aber nirgends verlinkt.
+**Hinweis vom 15. Dezember bis 31. Januar** (oder wie auf `/wrapped/setup` gesetzt)**:** In dieser Zeit zeigt jede Seite mit angemeldetem Nutzer (Übersicht `/` und alle Unterseiten, nicht `/wrapped` selbst und nicht die öffentliche `/version`) unten rechts einen kleinen Hinweis „🎁 Your 2026 Wrapped“ mit Link direkt auf die Story (`/wrapped?year=2026`): im Dezember die des laufenden Jahres (bisherige Zahlen), im Januar die des Vorjahres (endgültige Zahlen). Dafür legt `WrappedHintAdvice` (`@ControllerAdvice`) `wrappedYear` (`WrappedSeasons.hintYear`: das Jahr, in dessen Zeitraum heute liegt; überschneiden sich zwei, das neuere) in jedes Model, sofern dieses Jahr Bestellungen hat; außerhalb dieser Zeit oder ohne Bestellungen ist es `null`. Dazu kommt `wrappedSoFar` (das Jahr läuft noch). Das Fragment `fragments/theme.html` rendert den Hinweis dann als `<template>` im `<head>`, `static/js/wrapped-hint.js` setzt ihn in den `<body>`. Das × verkleinert ihn auf das Geschenk-Symbol; das merkt sich der Browser in `localStorage` (`yy-wrapped-hint-min`) pro Jahr, im Dezember mit dem Zusatz `-so-far` (z. B. `2026-so-far`): Wer ihn im Dezember verkleinert, sieht ihn im Januar mit den endgültigen Zahlen wieder groß. Außerhalb dieser Zeit ist `/wrapped` weiter erreichbar, wird aber nirgends verlinkt.
 
-**Vorschau zum Testen:** `/wrapped?preview=on` lässt die Wrapped-Regeln für die eigene Browser-Sitzung so tun, als wäre schon der 15. Dezember des laufenden Jahres (`WrappedPreview`; ab dem 15. Dezember gilt das echte Datum). Das laufende Jahr erscheint dann in der Übersicht und als Story (mit den Bestellungen bis heute, gekennzeichnet mit „Preview · orders so far“), und der Hinweis erscheint auf allen Seiten. Die Übersicht zeigt einen Vorschau-Hinweis mit „End preview“ (`/wrapped?preview=off`); sonst endet die Vorschau mit der Sitzung. Andere Nutzer sind nicht betroffen. Der Parameter übersteht die Namenseingabe.
+**Zeitraum pro Jahr (`/wrapped/setup`):** Die versteckte Seite `wrapped-setup.html` zeigt das Vorjahr, solange sein Hinweis noch läuft, das laufende und das nächste Jahr, je mit Stand („Wrapped 2026 opens in 7 days, on Monday, 21 December 2026. …“), und setzt pro Jahr „Opens on“ (ab dann gibt es das Jahr auf `/wrapped`, für immer) und „Hint until“ (bis einschließlich dann erscheint der Hinweis). Gespeichert wird in `WrappedSeason` (`WrappedSeasonService.save`); „Back to the usual …“ löscht die Zeile wieder. Erlaubt ist ein Beginn zwischen 1. November des Jahres (gegen einen vertippten Monat) und 31. März des Folgejahres und ein Ende ab dem Beginn bis spätestens 31. Dezember des Folgejahres (`WrappedSeasons.problem`); sonst erklärt eine Meldung, was nicht passt. Die Regeln selbst stehen in `WrappedSeasons` (ohne Datenbank, damit testbar): ein Jahr ist ab seinem Beginn verfügbar, auch wenn der in den Januar fällt; vorher bleibt es auch nach Jahresende verborgen. Der Tag richtet sich nach der Uhr der Restaurants (`Clock` aus `TimeConfig`), Wrapped öffnet also um Mitternacht in Europe/Berlin, nicht um Mitternacht des Servers. Wie alles in der App ist die Seite für alle Angemeldeten offen und wirkt sofort für alle.
+
+**Vorschau zum Testen:** `/wrapped?preview=on` lässt die Wrapped-Regeln für die eigene Browser-Sitzung so tun, als hätte der nächste Rückblick schon geöffnet (`WrappedPreview`, `WrappedSeasons.previewDate`): üblich der 15. Dezember des laufenden Jahres, oder der auf `/wrapped/setup` gesetzte Beginn; ist der des laufenden Jahres (und eines verspäteten Vorjahres) schon erreicht, gilt das echte Datum. Das laufende Jahr erscheint dann in der Übersicht und als Story (mit den Bestellungen bis heute, gekennzeichnet mit „Preview · orders so far“), und der Hinweis erscheint auf allen Seiten. Die Übersicht zeigt einen Vorschau-Hinweis mit dem vorgespielten Tag und „End preview“ (`/wrapped?preview=off`); sonst endet die Vorschau mit der Sitzung. Andere Nutzer sind nicht betroffen. Der Parameter übersteht die Namenseingabe.
 
 **Release Notes:** Dort ist das Feature bewusst nur als „A secret statistics feature“ ohne Details erwähnt.
 
@@ -1029,7 +1046,7 @@ java -DYATTA_YAM_YAM_PASSWORD=deinPasswort -jar target/yatta-yam-yam-1.16.0.jar
 mvn test
 ```
 
-Unit-Tests für Wochentage, Kategorien (Gruppierung, Anlegen, Verschieben, Löschen, Einsortieren, Import), wer Menülisten wo bearbeiten darf, Restaurants und ihre Listen, Listen kopieren, Preis- und Texterkennung, die Adressprüfung des Web-Imports sowie `ClaudeMenuReader` gegen einen lokalen Ersatz-Server (ohne Netz und ohne API-Key). Dazu die kleinen Momente: Danke sagen (wer wem, die Dashboard-Karte), Meilensteine, Jahrestag, „Alle haben zurückgezahlt“, „The usual?“ und die Wrapped-Folien Mittagspartner und Dankeschön.
+Unit-Tests für Wochentage, Kategorien (Gruppierung, Anlegen, Verschieben, Löschen, Einsortieren, Import), wer Menülisten wo bearbeiten darf, Restaurants und ihre Listen, Listen kopieren, Preis- und Texterkennung, die Adressprüfung des Web-Imports sowie `ClaudeMenuReader` gegen einen lokalen Ersatz-Server (ohne Netz und ohne API-Key). Dazu die kleinen Momente: Danke sagen (wer wem, die Dashboard-Karte), Meilensteine, Jahrestag, „Alle haben zurückgezahlt“, „The usual?“ und die Wrapped-Folien Mittagspartner und Dankeschön, und wann Wrapped öffnet (Standard und auf `/wrapped/setup` verschoben).
 
 ---
 
@@ -1042,6 +1059,7 @@ Yatta-Yam-Yam/
 │   ├── config/SecurityConfigRememberMeTest.java # Remember-Me übersteht Neustarts
 │   ├── config/TimeConfigTest.java          # Zeitzone der Restaurants, Standard Europe/Berlin
 │   ├── controller/ItemListAccessTest.java  # Wer Menülisten wo bearbeiten darf, Rückweg
+│   ├── controller/WrappedSetupStatusTest.java # /wrapped/setup: Stand eines Jahres („opens in 7 days …“)
 │   ├── model/ItemOptionsTest.java          # Preise und Namen mit Extras und Auswahl
 │   ├── model/WeekdaysTest.java
 │   ├── model/OpeningHoursTest.java         # Öffnungszeiten: eintragen, speichern, anzeigen, „Open now“, über Mitternacht
@@ -1059,6 +1077,8 @@ Yatta-Yam-Yam/
 │   ├── service/ThanksServiceTest.java      # Danke sagen: wer wem, einmal pro Bestellung, die Karte auf dem Dashboard
 │   ├── service/UsualDishServiceTest.java   # „The usual?“: häufigstes Gericht, Optionen, Kommentar, heutige Karte, kopierte Listen
 │   ├── service/WrappedBuddyTest.java       # Wrapped: Mittagspartner, gemeinsames Gericht, wer Geld ausgelegt hat, erhaltene Danke
+│   ├── service/WrappedSeasonServiceTest.java # Wrapped-Zeitraum speichern, prüfen, zurücksetzen; Tag in Europe/Berlin
+│   ├── service/WrappedSeasonTest.java      # Wann Wrapped öffnet und der Hinweis erscheint, Standard und verschoben
 │   ├── service/WrappedVariantTest.java     # Wrapped: Top-Gerichte mit häufigster Variante
 │   └── service/menuimport/                 # Preise, Textparser, Adressprüfung, Claude-Anfrage, Kategorien im Import
 └── src/main/
@@ -1070,7 +1090,7 @@ Yatta-Yam-Yam/
     │   │   ├── SecurityConfig.java           # Spring Security Konfiguration
     │   │   ├── TimeConfig.java               # Uhr in der Zeitzone der Restaurants (yatta.time-zone) für „Open now“
     │   │   ├── WebConfig.java                # Web-Konfiguration (z. B. statische Ressourcen)
-    │   │   ├── WrappedHintAdvice.java        # wrappedYear vom 15.12. bis 31.01. für den Wrapped-Hinweis
+    │   │   ├── WrappedHintAdvice.java        # wrappedYear während der Wrapped-Zeit (üblich 15.12.–31.01.) für den Hinweis
     │   │   └── WrappedPreview.java           # Wrapped-Vorschau zum Testen (?preview=on, pro Sitzung)
     │   ├── controller/
     │   │   ├── ChatController.java           # Chat der Symbolics-Kommandozeile (JSON)
@@ -1084,7 +1104,7 @@ Yatta-Yam-Yam/
     │   │   ├── MusicController.java          # Jukebox: versteckte Seite /music, Song-Dateien, Playlist, Zähler
     │   │   ├── OrderController.java          # Bestellungen, Auswahl, Zahlungen, Artikelverwaltung
     │   │   ├── RestaurantController.java     # Restaurants: Liste, Anlegen, Bearbeiten, Löschen; versteckte Seite /restaurants/assign
-    │   │   └── WrappedController.java        # Jahresrückblick /wrapped
+    │   │   └── WrappedController.java        # Jahresrückblick /wrapped, Zeitraum pro Jahr /wrapped/setup
     │   ├── model/
     │   │   ├── AppUser.java                  # Nutzer-Entität
     │   │   ├── ChatMessage.java              # Nachricht im Chat #lunch
@@ -1104,7 +1124,8 @@ Yatta-Yam-Yam/
     │   │   ├── SelectionItem.java            # Verbindet UserOrderSelection mit Item + gewählten Optionen + Kommentar + Menge
     │   │   ├── Song.java                     # Song für die Jukebox (Titel, Datum, Zähler)
     │   │   ├── UserOrderSelection.java       # Nutzerauswahl für eine Bestellung
-    │   │   └── Weekdays.java                 # Wochentage eines Artikels: speichern, lesen, „Mon–Fri“
+    │   │   ├── Weekdays.java                 # Wochentage eines Artikels: speichern, lesen, „Mon–Fri“
+    │   │   └── WrappedSeason.java            # Abweichender Wrapped-Zeitraum eines Jahres (/wrapped/setup)
     │   ├── repository/
     │   │   ├── AppUserRepository.java
     │   │   ├── ChatMessageRepository.java
@@ -1120,7 +1141,8 @@ Yatta-Yam-Yam/
     │   │   ├── RestaurantRepository.java
     │   │   ├── SelectionItemRepository.java
     │   │   ├── SongRepository.java
-    │   │   └── UserOrderSelectionRepository.java
+    │   │   ├── UserOrderSelectionRepository.java
+    │   │   └── WrappedSeasonRepository.java
     │   └── service/
     │       ├── AppUserService.java           # Nutzer anlegen, umbenennen, Statistiken
     │       ├── ChatService.java              # Chat: Nachrichten, Limits, Aufräumen, wer online ist
@@ -1137,6 +1159,8 @@ Yatta-Yam-Yam/
     │       ├── ThanksService.java            # Danke sagen: wer wem, die Karte auf dem Dashboard, Zähler
     │       ├── TransactionService.java       # Daten für „Last transactions“ (nur lesend)
     │       ├── UsualDishService.java         # „The usual?“: das übliche Gericht für eine offene Bestellung
+    │       ├── WrappedSeasons.java           # Wann Wrapped eines Jahres öffnet und der Hinweis erscheint (Regeln)
+    │       ├── WrappedSeasonService.java     # Wrapped-Zeitraum lesen und speichern, heutiger Tag in Europe/Berlin
     │       ├── WrappedService.java           # Zahlen für den Jahresrückblick
     │       └── menuimport/                   # Menü-Import
     │           ├── MenuImportService.java    # Ablauf: Quelle → Claude oder Textparser → Prüfformular → Artikel
@@ -1205,7 +1229,7 @@ Yatta-Yam-Yam/
         │       ├── theme-info.js             # (i)-Knopf in der Menüleiste mit Infos zum aktiven Look
         │       ├── theme.js                  # Hell/dunkel nach Systemeinstellung, Saison-Looks, Symbolics-Easter-Egg
         │       ├── visitors.js               # Besucher: Zeitplan, Bewegungen, Rufwort
-        │       ├── wrapped-hint.js           # 15.12.–31.01.: Hinweis auf den Jahresrückblick unten rechts
+        │       ├── wrapped-hint.js           # Wrapped-Zeit (üblich 15.12.–31.01.): Hinweis auf den Jahresrückblick unten rechts
         │       └── wrapped.js                # Story-Navigation des Jahresrückblicks
         └── templates/                        # Thymeleaf HTML-Templates
             ├── index.html                    # Namenseingabe
@@ -1236,6 +1260,7 @@ Yatta-Yam-Yam/
             ├── users.html                    # Nutzerstatistiken
             ├── version.html                  # Versionsinfo
             ├── wrapped.html                  # Jahresrückblick „Wrapped“ (Story-Folien eines Jahres)
+            ├── wrapped-setup.html            # Wrapped: wann es pro Jahr öffnet (versteckte Seite)
             ├── wrapped-years.html            # Wrapped: Übersicht aller Jahre
             └── fragments/
                 ├── item-options.html         # Optionen eines Artikels bearbeiten (Name + Preis pro Zeile)
@@ -1244,7 +1269,7 @@ Yatta-Yam-Yam/
                 ├── payment-calculator.html   # Pop-up „Payment calculator“ auf dem Dashboard
                 ├── payment-method.html       # Badge für eine Zahlungsart (PayPal, Wero, Cash)
                 ├── restaurant-select.html    # Restaurantauswahl (nach Standort gruppiert, „New restaurant…“)
-                ├── theme.html                # Einbindung im <head>: Theme-Skripte und -Styles, die Jukebox, vom 15.12. bis 31.01. der Wrapped-Hinweis
+                ├── theme.html                # Einbindung im <head>: Theme-Skripte und -Styles, die Jukebox, in der Wrapped-Zeit der Wrapped-Hinweis
                 └── weekdays.html             # Wochentag-Knöpfe Mo–So für Artikel, Badge „Tue only“
 ```
 
@@ -1385,7 +1410,7 @@ Eine versteckte Musikecke: Songs werden auf der versteckten Seite `/music` hochg
 - **×** oder `?music=off` schließt sie für den Tab, **−** verkleinert sie zu einer Pille mit kleiner Platte und Titel (ein Klick öffnet sie wieder).
 - Bedienung: Play/Pause, zurück (an den Anfang des Songs, außer er hat gerade erst begonnen), weiter, Fortschrittsbalken, Songliste, Stummschalten und Lautstärke. Die Lautstärke gilt pro Browser (`localStorage`, `yy-jukebox-volume`); auf Touch-Geräten gibt es nur Stummschalten, den Rest machen die Tasten des Geräts. Nach dem letzten Song geht es zurück zum ersten und hält an; ein Song, der sich nicht abspielen lässt, wird beim Spielen übersprungen. Medientasten und Sperrbildschirm funktionieren über die Media Session API.
 - Songs brauchen beide Login-Stufen: davor (und auf `/login`) wartet die Jukebox auf die nächste Seite.
-- Position: fest unten rechts, unter Dialogen (`z-index` 1035). Vom 15. Dezember bis 31. Januar sitzt sie über dem Wrapped-Hinweis, im Symbolics-Modus über der Kommandozeile und schiebt den Saison-Hinweis nach oben (`--yy-jukebox-space`, per `ResizeObserver` aus ihrer Höhe gesetzt). Wird nicht gedruckt.
+- Position: fest unten rechts, unter Dialogen (`z-index` 1035). Solange der Wrapped-Hinweis erscheint (üblich 15. Dezember bis 31. Januar), sitzt sie über ihm, im Symbolics-Modus über der Kommandozeile und schiebt den Saison-Hinweis nach oben (`--yy-jukebox-space`, per `ResizeObserver` aus ihrer Höhe gesetzt). Wird nicht gedruckt.
 
 ### Der Look
 
