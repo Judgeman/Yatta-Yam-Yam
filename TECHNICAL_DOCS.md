@@ -1,6 +1,6 @@
 # Yatta-Yam-Yam – Technische Dokumentation
 
-**Version:** 1.16.0  
+**Version:** 1.17.0  
 **Stand:** Dezember 2026
 
 ---
@@ -989,7 +989,7 @@ Jede Folie zeigt ein Treppchen für alle („Everyone“) und darunter die Top 3
 
 **Vorschau zum Testen:** `/wrapped?preview=on` lässt die Wrapped-Regeln für die eigene Browser-Sitzung so tun, als wäre schon der 15. Dezember des laufenden Jahres (`WrappedPreview`; ab dem 15. Dezember gilt das echte Datum). Das laufende Jahr erscheint dann in der Übersicht und als Story (mit den Bestellungen bis heute, gekennzeichnet mit „Preview · orders so far“), und der Hinweis erscheint auf allen Seiten. Die Übersicht zeigt einen Vorschau-Hinweis mit „End preview“ (`/wrapped?preview=off`); sonst endet die Vorschau mit der Sitzung. Andere Nutzer sind nicht betroffen. Der Parameter übersteht die Namenseingabe.
 
-**Release Notes:** Dort ist das Feature bewusst nur als „A secret statistics feature“ ohne Details erwähnt. Ruhmeshalle und Bestenliste deutet v1.16.0 nur an („And the medal goes to …“), ohne die versteckte Seite zu nennen.
+**Release Notes:** Dort ist das Feature bewusst nur als „A secret statistics feature“ ohne Details erwähnt. Ruhmeshalle und Bestenliste deutet v1.17.0 nur an („And the medal goes to …“), ohne die versteckte Seite zu nennen.
 
 **Darstellung:** `wrapped.html` rendert jede Folie als `<section class="wr-slide">`. `static/js/wrapped.js` macht daraus eine Story: rechts tippen, Pfeil rechts, Leertaste oder nach links wischen geht weiter; das linke Drittel, Pfeil links oder nach rechts wischen geht zurück. Oben zeigen Balken den Fortschritt, die Foliennummer steht im URL-Hash (Neuladen bleibt auf der Folie), große Zahlen zählen beim Erscheinen hoch (nicht bei `prefers-reduced-motion`). Ohne JavaScript stehen die Folien untereinander. Styles: `static/css/wrapped.css`.
 
@@ -1076,7 +1076,7 @@ Anwendung erreichbar unter: `http://localhost:38443`
 
 ```bash
 mvn package
-java -DYATTA_YAM_YAM_PASSWORD=deinPasswort -jar target/yatta-yam-yam-1.16.0.jar
+java -DYATTA_YAM_YAM_PASSWORD=deinPasswort -jar target/yatta-yam-yam-1.17.0.jar
 ```
 
 ### Tests

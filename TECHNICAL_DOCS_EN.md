@@ -1,6 +1,6 @@
 # Yatta-Yam-Yam – Technical Documentation
 
-**Version:** 1.16.0  
+**Version:** 1.17.0  
 **Date:** December 2026
 
 ---
@@ -989,7 +989,7 @@ Each slide shows a podium for everyone ("Everyone") and below it the top 3 per l
 
 **Preview for testing:** `/wrapped?preview=on` makes the Wrapped rules act, for the user's own browser session, as if it were already 15 December of the running year (`WrappedPreview`; from 15 December on, the real date applies). The running year then shows up in the overview and as a story (with the orders so far, marked "Preview · orders so far"), and the hint appears on every page. The overview shows a preview notice with "End preview" (`/wrapped?preview=off`); otherwise the preview ends with the session. Other users are not affected. The parameter survives the name entry.
 
-**Release notes:** There the feature is deliberately only mentioned as "A secret statistics feature", without details. v1.16.0 only hints at the hall of fame and the leaderboard ("And the medal goes to …"), without naming the hidden page.
+**Release notes:** There the feature is deliberately only mentioned as "A secret statistics feature", without details. v1.17.0 only hints at the hall of fame and the leaderboard ("And the medal goes to …"), without naming the hidden page.
 
 **Rendering:** `wrapped.html` renders each slide as a `<section class="wr-slide">`. `static/js/wrapped.js` turns them into a story: tapping on the right, arrow right, space or swiping left moves on; the left third, arrow left or swiping right goes back. Bars at the top show the progress, the slide number is kept in the URL hash (reloading stays on the slide), and big numbers count up when they appear (not with `prefers-reduced-motion`). Without JavaScript the slides are shown one below the other. Styles: `static/css/wrapped.css`.
 
@@ -1076,7 +1076,7 @@ Application available at: `http://localhost:38443`
 
 ```bash
 mvn package
-java -DYATTA_YAM_YAM_PASSWORD=yourPassword -jar target/yatta-yam-yam-1.16.0.jar
+java -DYATTA_YAM_YAM_PASSWORD=yourPassword -jar target/yatta-yam-yam-1.17.0.jar
 ```
 
 ### Tests
